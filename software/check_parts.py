@@ -18,7 +18,7 @@ import time
 import numpy as np
 
 import codec
-from link import Demo, GapLink, NoSignal, Pico, find_pico
+from link import Demo, EdgeLink, NoSignal, Pico, find_pico
 from receive import find_flashes
 
 FLASHES = 220
@@ -265,7 +265,7 @@ def check(beam, stage, say=print):
         say(f"GP16 was high {m['lit']:.0%} of the time (about 16% is right)")
     problem = judge(m, stage)
     if problem == "pass":
-        link = GapLink(beam)
+        link = EdgeLink(beam)
         try:
             link.tune()
             if not messages(link):

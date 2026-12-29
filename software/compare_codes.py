@@ -1,9 +1,9 @@
-"""Gap code against on-off keying on the same laser, sensor, repair code and recording.
+"""Edge code and gap code against on-off keying on the same laser, sensor, repair code and recording.
 
 python compare_codes.py --rounds 50 --note "30 cm, no film"
 python compare_codes.py --demo
 
-The two take turns, so a drifting beam affects both. Results go to a new file in
+They take turns, so a drifting beam affects both. Results go to a new file in
 ../measurements, with a few raw recordings, so anyone can check them later.
 """
 import json
@@ -13,8 +13,9 @@ import time
 import numpy as np
 
 import codec
+import edgecode
 import onoff
-from link import BURST, gap_pulses
+from link import BURST, GapLink, NoSignal, gap_pulses
 from receive import find_flashes
 from talk import connect, options
 
@@ -28,8 +29,9 @@ def interval(good, n):
     return max(0.0, (mid - half) / (1 + z * z / n)), min(1.0, (mid + half) / (1 + z * z / n))
 
 
-def compare(link, rounds, steps, keep=3, progress=None):
-    ways = [f"gap {s * codec.TICK_US:.1f} us" for s in steps] + ["on-off keying"]
+def compare(link, rounds, steps, edge_steps=(), keep=3, progress=None):
+    """steps: gap code speeds to test. edge_steps: edge code speeds to test."""
+    ways = [f"gap {s * codec.TICK_US:.1f} us" for s in steps] + ["on-off keying"] + [f"edge {s * codec.TICK_US:.1f} us" for s in edge_steps]
     tally = {w: dict(sent=0, arrived=0, wrong=0, air_us=0.0, lit_us=0.0) for w in ways}
     raw = {}
     for n in range(rounds):
@@ -38,11 +40,17 @@ def compare(link, rounds, steps, keep=3, progress=None):
             if k < len(steps):
                 c = codec.get(steps[k])
                 pulses = gap_pulses(c.burst(c.split(b"".join(data))), steps[k])
+            elif k > len(steps):
+                e = edgecode.get(edge_steps[k - len(steps) - 1])
+                sent = e.burst(e.split(b"".join(data)))
+                pulses = e.pulses(sent)
             else:
                 pulses = onoff.pulses(onoff.burst([codec._block_symbols(i, i == BURST - 1, d) for i, d in enumerate(data)]))
             x, rate = link.beam.record(pulses)
             if k < len(steps):
                 got, _ = c.decode(np.diff(link.fix(*find_flashes(x, rate))) / c.step_us)
+            elif k > len(steps):
+                got, _ = e.decode(*edgecode.find_edges(x, rate))
             else:
                 got = onoff.decode(x, rate, BURST)
             t = tally[ways[k]]
@@ -50,7 +58,7 @@ def compare(link, rounds, steps, keep=3, progress=None):
             t["sent"] += BURST
             t["arrived"] += good
             t["wrong"] += len(got) - good
-            t["air_us"] += sum(p for _, p in pulses[:-1]) * codec.TICK_US + (0 if k < len(steps) else pulses[-1][0] * codec.TICK_US)
+            t["air_us"] += sum(p for _, p in pulses[:-1]) * codec.TICK_US + (0 if k < len(steps) else pulses[-1][0] * codec.TICK_US)     # both ends of the light
             t["lit_us"] += sum(on for on, _ in pulses) * codec.TICK_US
             if n < keep:
                 raw[f"{ways[k]} {n}".replace(" ", "_")] = np.packbits(np.asarray(x, np.uint8))
@@ -65,13 +73,18 @@ def compare(link, rounds, steps, keep=3, progress=None):
 
 
 def main():
-    ap = options("Compare the gap code with on-off keying")
+    ap = options("Compare the edge code and the gap code with on-off keying")
     ap.add_argument("--rounds", type=int, default=50, help="bursts sent each way (default 50)")
     ap.add_argument("--note", default="", help="what was set up: distance, film, room light")
     a = ap.parse_args()
-    link = connect(a)
-    steps = sorted({link.step, 5})
-    tally, raw = compare(link, a.rounds, steps, progress=lambda n: print(f"\r   round {n} of {a.rounds}", end="", flush=True))
+    edge = connect(a)
+    link = GapLink(edge.beam)
+    try:
+        link.tune()
+    except NoSignal:
+        raise SystemExit("The signal was lost during the test. Check the aim and run it again.")
+    steps, edge_steps = sorted({link.step, 5}), sorted({edge.step, 5})
+    tally, raw = compare(link, a.rounds, steps, edge_steps, progress=lambda n: print(f"\r   round {n} of {a.rounds}", end="", flush=True))
     print(f"\n\n{'':14} {'speed':>12} {'blocks arriving (95% range)':>30} {'wrong':>6} {'laser on per bit':>17}")
     for w, t in tally.items():
         lit = "-" if t["lit_us_per_bit"] is None else f"{t['lit_us_per_bit']:.2f} us"
@@ -82,7 +95,7 @@ def main():
     name = os.path.join(folder, time.strftime("%Y-%m-%d_%H%M%S") + ("_demo" if a.demo else ""))
     with open(name + ".json", "x") as f:
         json.dump(dict(when=time.strftime("%Y-%m-%d %H:%M"), simulated=a.demo or "://" in (a.port or ""), note=a.note, rounds=a.rounds,
-                       wobble_ns=link.wobble_ns, timing_fix=list(link.fix.w), beam_test=link.log, results=tally), f, indent=1)
+                       wobble_ns=link.wobble_ns, timing_fix=list(link.fix.w), beam_test=link.log, edge_beam_test=edge.log, results=tally), f, indent=1)
     np.savez_compressed(name + ".npz", **raw)
     print("\nSaved", os.path.relpath(name + ".json"))
 

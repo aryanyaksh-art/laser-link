@@ -1,4 +1,4 @@
-"""Talks to the Pico, or to a simulated beam, and tunes the gap code to it."""
+"""Talks to the Pico, or to a simulated beam, and tunes the code to it."""
 import base64
 import os
 import time
@@ -6,6 +6,7 @@ import time
 import numpy as np
 
 import codec
+import edgecode
 from receive import find_flashes
 
 BURST = 4                   # blocks per burst
@@ -130,10 +131,14 @@ class GapLink:
         self.wobble_ns = self.speed = None
         self.log = []                       # (step in us, blocks arriving, kbit/s) for each speed tested
 
-    def exchange(self, gaps, step):
-        """-> gaps seen, in steps"""
-        x, rate = self.beam.record(gap_pulses(gaps, step))
-        return np.diff(self.fix(*find_flashes(x, rate))) / (step * codec.TICK_US)
+    code = staticmethod(codec.get)
+
+    def exchange(self, blocks, c, tries):
+        """Send blocks as one burst. -> (blocks that arrived, flashes rebuilt, us of laser time, flashes sent, flashes seen)"""
+        gaps = c.burst(blocks)
+        x, rate = self.beam.record(gap_pulses(gaps, c.step))
+        start = self.fix(*find_flashes(x, rate))
+        return *c.decode(np.diff(start) / c.step_us, tries), c.air_us(gaps), len(gaps) + 1, len(start)
 
     def tune(self):
         """Test the beam and choose the fastest step that works well."""
@@ -152,13 +157,12 @@ class GapLink:
             self.wobble_ns = float(np.sqrt(np.mean(off ** 2) / 2) * 1000)       # two flashes make a gap
         self.speed, tested = 0, []
         for step in codec.STEPS:
-            c, arrived, air = codec.get(step), 0, 0
+            c, arrived, air = self.code(step), 0, 0
             for _ in range(TEST_BURSTS):
                 data = [os.urandom(codec.PAYLOAD) for _ in range(BURST)]
-                gaps = c.burst(c.split(b"".join(data)))
-                got, _ = c.decode(self.exchange(gaps, step), tries=300)
+                got, _, us, _, _ = self.exchange(c.split(b"".join(data)), c, 300)
                 arrived += sum(got.get(i, (0, None))[1] == d for i, d in enumerate(data))
-                air += c.air_us(gaps)
+                air += us
             speed = arrived * codec.PAYLOAD * 8000 / air
             self.log.append((c.step_us, arrived / (BURST * TEST_BURSTS), speed))
             tested.append((step, speed))
@@ -179,17 +183,15 @@ class GapLink:
         todo, got = list(range(count)), {}
         st = {"flashes": 0, "lost": 0, "rebuilt": 0, "resent": 0, "air_us": 0, "seconds": time.time()}
         for attempt in range(tries):
-            c = codec.get(speeds[min(attempt, len(speeds) - 1)])
+            c = self.code(speeds[min(attempt, len(speeds) - 1)])
             blocks = c.split(message)
             for i in range(0, len(todo), BURST):
-                gaps = c.burst([blocks[b] for b in todo[i:i + BURST]])
-                seen = self.exchange(gaps, c.step)
-                new, rebuilt = c.decode(seen)
+                new, rebuilt, us, sent, seen = self.exchange([blocks[b] for b in todo[i:i + BURST]], c, codec.MAX_TRIES)
                 got.update(new)
-                st["flashes"] += len(gaps) + 1
-                st["lost"] += max(0, len(gaps) - len(seen))
+                st["flashes"] += sent
+                st["lost"] += max(0, sent - seen)
                 st["rebuilt"] += rebuilt
-                st["air_us"] += c.air_us(gaps)
+                st["air_us"] += us
                 if on_blocks:
                     on_blocks(new, count)
             todo = [b for b in range(count) if b not in got]
@@ -199,3 +201,14 @@ class GapLink:
                 st["resent"] += len(todo)
         st["seconds"] = time.time() - st["seconds"]
         return codec.join(got)[0], st
+
+
+class EdgeLink(GapLink):
+    """The edge code over a beam: the length of each flash carries data too. Faster than the gap code."""
+
+    code = staticmethod(edgecode.get)
+
+    def exchange(self, blocks, c, tries):
+        burst = c.burst(blocks)
+        on, off = edgecode.find_edges(*self.beam.record(c.pulses(burst)))
+        return *c.decode(on, off), c.air_us(burst), len(burst), len(on)

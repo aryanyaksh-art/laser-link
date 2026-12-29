@@ -238,3 +238,24 @@
 - The final total is $143.57 CAD with tax. Both orders were placed on 2026-12-29.
 
 **Idea for later:** the spares are nearly enough for a second station, so the link could send both ways. One-way comes first.
+
+### Edge code
+
+**Did**
+- Built a faster code (`software/edgecode.py`). Each flash's length now carries data too, not only the gap after it.
+- Made it the code the laptop app, the photo window and the parts checker use. The Pico needed no changes.
+- Stress-tested it (`software/test_edgecode.py`): lost, false and blocked flashes, clock drift, and flashes that always look too long or too short.
+- Measured the light it needs, how much wobble it takes, and how slow the laser may switch (`tests/link/light_range.py`, `tests/link/edge_limits.py`).
+- Sent messages and a 1,500-byte file with it through emulated Picos.
+- Redrew the chart and pictures, and added it to the reviewer notebook and the automatic tests.
+
+**Learned** (all simulated)
+1. At its top speed the edge code reaches 232 kbit/s, 3.1 times on-off keying and 71% faster than the gap code. It needs 4.3 times the light per bit of on-off keying.
+2. At 1.0 µs steps it reaches 173 kbit/s for 88 fJ per bit. That is faster than the gap code's best setting, with about half the light.
+3. The first version accepted one wrong block on a very dim beam. Keeping one spare symbol to confirm each guess fixed it, at no cost in speed or light.
+4. It depends on the laser switching off cleanly. If the switching time constant is 5 µs, the edge code mostly fails and the gap code at 1.0 µs steps still works.
+5. The idea is known as digital pulse interval and width modulation (Ghassemlooy et al., 1996).
+
+**Decisions**
+- The headline is now "3 times as fast as on-off keying, in simulation".
+- The real laser gets all three codes. If it switches too slowly for the edge code, the gap code is the backup.

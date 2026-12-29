@@ -13,7 +13,7 @@ import os
 import sys
 
 import codec
-from link import Demo, GapLink, NoSignal, Pico, find_pico
+from link import Demo, EdgeLink, NoSignal, Pico, find_pico
 
 
 def connect(a):
@@ -27,7 +27,7 @@ def connect(a):
             sys.exit("No Pico found on USB. Plug it in, or try: python talk.py --demo")
         beam = Pico(port)
         print("Connected to the Pico on", port)
-    link = GapLink(beam)
+    link = EdgeLink(beam)
     try:
         link.tune()
     except NoSignal:

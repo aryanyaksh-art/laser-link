@@ -6,9 +6,9 @@ changing either. Nothing is uploaded.
 import json, os
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
-FILES = ["software/codec.py", "software/receive.py", "software/onoff.py", "software/link.py", "software/talk.py", "software/compare_codes.py",
-         "software/test_codec.py", "software/test_link.py", "tests/link/compare.py", "tests/link/with_repair.py",
-         "tests/link/fair_repair.py", "tests/link/ppm_repair.py", "tests/link/light_range.py", "tests/link/chart.py"]
+FILES = ["software/codec.py", "software/edgecode.py", "software/receive.py", "software/onoff.py", "software/link.py", "software/talk.py", "software/compare_codes.py",
+         "software/test_codec.py", "software/test_link.py", "software/test_edgecode.py", "tests/link/compare.py", "tests/link/with_repair.py",
+         "tests/link/fair_repair.py", "tests/link/ppm_repair.py", "tests/link/edge_light.py", "tests/link/light_range.py", "tests/link/chart.py"]
 read = lambda p: open(os.path.join(ROOT, p), encoding="utf-8").read().replace("\r\n", "\n")
 cells = []
 
@@ -21,33 +21,39 @@ def add(kind, text, **meta):
 add("markdown", """
 # Laser link: check our results
 
-This runs our simulations from scratch. In Colab, choose **Runtime > Run all**. It takes about 15 minutes and needs no GPU.
+This runs our simulations from scratch. In Colab, choose **Runtime > Run all**. It takes about 20 minutes and needs no GPU.
 
-We send data in the time between laser flashes. This is a known method, called digital pulse interval modulation (DPIM). Our part is fitting it to a cheap laser that can flash at most 50,000 times a second, with repair for lost flashes.
+We send data in the timing of laser flashes, in two ways:
 
-**The claim:** with the same laser, sensor and repair code, it is faster than on-off keying and pulse-position modulation (PPM). It needs more light per bit than on-off keying.
+- **Gap code:** the time between flashes carries the data. This is a known method, called digital pulse interval modulation (DPIM).
+- **Edge code:** the length of each flash carries data too. This is also a known idea, called digital pulse interval and width modulation (DPIWM).
+
+Our part is fitting them to a cheap laser that can flash at most 50,000 times a second, with repair for lost flashes.
+
+**The claim:** with the same laser, sensor and repair code, both are faster than on-off keying and pulse-position modulation (PPM), and the edge code is the fastest. Both need more light per bit than on-off keying.
 
 Everything here is simulated. Speeds count laser time only.
 """)
-add("markdown", "## 1. The code\n\nThese cells write our files to disk. `codec.py` holds the code itself, `receive.py` finds the flashes, and `onoff.py` is on-off keying.")
+add("markdown", "## 1. The code\n\nThese cells write our files to disk. `codec.py` holds the gap code and the repair, `edgecode.py` holds the edge code, `receive.py` finds the flashes, and `onoff.py` is on-off keying.")
 add("code", "import os\nTOP = os.getcwd()\nfor d in ('software', 'tests/link'):\n    os.makedirs(d, exist_ok=True)")
 for f in FILES:
     add("code", f"%%writefile {f}\n" + read(f), jupyter={"source_hidden": True}, cellView="form")
 add("markdown", "## 2. Tests\n\nLost flashes, false flashes, blocked beams, timing errors and empty signals. \"Wrong data\" counts blocks accepted with bad contents, and must be 0.")
 add("code", "!cd software && python test_codec.py")
 add("code", "!cd software && python test_link.py")
-add("markdown", "## 3. Both methods on the same simulated beam\n\n1% of flashes lost and 60 ns of timing wobble. They take turns, burst by burst.")
+add("code", "!cd software && python test_edgecode.py")
+add("markdown", "## 3. All three methods on the same simulated beam\n\n1% of flashes lost and 60 ns of timing wobble. They take turns, burst by burst.")
 add("code", "!cd software && python compare_codes.py --demo --rounds 25 --drop 1 --wobble 60 | tr '\\r' '\\n' | grep -v round")
 add("markdown", "## 4. How much light each needs\n\nThe least light at which 99% of blocks arrive, with a model of the sensor, the amplifier and their noise. This is the slow step, about 10 minutes on Colab.")
 add("code", "!cd tests/link && python fair_repair.py && python with_repair.py")
-add("markdown", "Now two rows with 1,200 blocks at each brightness: PPM and the gap code, at the same 1 us step. Remove the names to run every pattern, which takes much longer.")
-add("code", "!cd tests/link && python light_range.py '16-PPM, 1.0 us' 'Gap code, 1.0 us'")
+add("markdown", "Now three rows with 1,200 blocks at each brightness: PPM, the gap code and the edge code, at the same 1 us step. Remove the names to run every pattern, which takes much longer.")
+add("code", "!cd tests/link && python light_range.py '16-PPM, 1.0 us' 'Gap code, 1.0 us' 'Edge code, 1.0 us'")
 add("code", "!cd tests/link && python chart.py\nfrom IPython.display import Image, display\ndisplay(Image(os.path.join(TOP, 'tests/link/comparison.png')))")
 add("markdown", "## 5. Do you get our numbers?\n\nOur published values, against the ones you just made.")
 ours = {k: json.loads(read(f"tests/link/{k}.json")) for k in ("fair_repair", "with_repair")}
 ours = {k: [{x: r.get(x) for x in ("receiver", "step_us", "wobble_ns", "kbps", "fj_per_bit")} for r in v] for k, v in ours.items()}
 wide = json.loads(read("tests/link/light_range.json"))
-wide = {k: {x: wide[k][x] for x in ("kbps", "fj_per_bit", "low", "high")} for k in ("16-PPM, 1.0 us", "Gap code, 1.0 us")}
+wide = {k: {x: wide[k][x] for x in ("kbps", "fj_per_bit", "low", "high")} for k in ("16-PPM, 1.0 us", "Gap code, 1.0 us", "Edge code, 1.0 us")}
 add("code", "import json\nours = json.loads('''" + json.dumps(ours) + "''')\nwide = json.loads('''" + json.dumps(wide) + "''')\n" + """
 same = total = 0
 for name, rows in ours.items():

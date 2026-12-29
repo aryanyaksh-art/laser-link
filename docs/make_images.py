@@ -3,6 +3,7 @@ import os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "software"))
 import codec
+import edgecode
 BG, INK, DIM, RED, GREY = "#101216", "#e8eaed", "#8b919a", "#ff4d3d", "#6b727c"
 FONT = "font-family=\"'Segoe UI', 'Helvetica Neue', Arial, sans-serif\""
 
@@ -19,15 +20,15 @@ def flashes(times, x0, scale, y, h, colour):
     return "".join(f'<rect x="{x0 + t * scale:.1f}" y="{y}" width="{w * scale:.1f}" height="{h}" fill="{colour}"/>' for t, w in times)
 
 def banner():
-    c = codec.get(3)
+    c = edgecode.get(3)
     t, times = 0, []
-    for g in [0] + c.burst(c.split(b"HI SPACE")):
-        t += g * c.step_us
-        times.append((t, 10))
-    times = [(t, w) for t, w in times if t + 10 < 1120 / 1.25]
+    for on, dark in c.burst(c.split(b"HI SPACE")):
+        times.append((t, on * c.step_us))
+        t += (on + dark) * c.step_us
+    times = [(t, w) for t, w in times if t + w < 1120 / 1.25]
     save("banner.svg", 1200, 300, text(40, 112, "Laser Link", 64, extra='font-weight="600"')
-         + text(42, 156, "Data in the time between laser flashes, for under $150", 25, DIM)
-         + flashes(times, 40, 1.25, 205, 46, RED), "Laser Link: data in the time between laser flashes")
+         + text(42, 156, "Data in the timing of laser flashes, for under $150", 25, DIM)
+         + flashes(times, 40, 1.25, 205, 46, RED), "Laser Link: data in the timing of laser flashes")
 
 def same_message():
     msg = b"photon"
@@ -45,13 +46,23 @@ def same_message():
             onoff.append((i * 10, (j - i) * 10)); i = j
         else: i += 1
     end = gap[-1][0] + 10
+    e = edgecode.get(3)
+    edge, at = [], 0
+    for i in range(0, 48, 8):
+        on, dark = (e.base + edgecode.UNGRAY[int(bits[j:j + 4], 2)] for j in (i, i + 4))
+        edge.append((at, on * e.step_us))
+        at += (on + dark) * e.step_us
+    edge.append((at, 10))                                       # the next flash ends the last gap
+    at += 10
     k = 1100 / 480
     body = (text(40, 48, "On-off keying: each 10 µs is a 1 or a 0", 22) + flashes(onoff, 40, k, 68, 50, GREY)
             + f'<path d="M40 130H1140" stroke="{GREY}"/>' + text(1140, 158, "480 µs", 20, DIM, 'text-anchor="end"')
             + text(40, 214, "Gap code: each wait carries 6 bits", 22) + flashes(gap, 40, k, 234, 50, RED)
-            + f'<path d="M40 296H{40 + end * k:.0f}" stroke="{RED}"/>' + text(40 + end * k, 324, f"{end:.0f} µs", 20, DIM, 'text-anchor="end"'))
-    save("same-message.svg", 1180, 350, body, "The same six letters sent both ways")
-    print("gap code", round(end), "us, on-off keying 480 us")
+            + f'<path d="M40 296H{40 + end * k:.0f}" stroke="{RED}"/>' + text(40 + end * k, 324, f"{end:.0f} µs", 20, DIM, 'text-anchor="end"')
+            + text(40, 380, "Edge code: each flash carries 4 bits, and so does each wait", 22) + flashes(edge, 40, k, 400, 50, RED)
+            + f'<path d="M40 462H{40 + at * k:.0f}" stroke="{RED}"/>' + text(40 + at * k, 490, f"{at:.0f} µs", 20, DIM, 'text-anchor="end"'))
+    save("same-message.svg", 1180, 516, body, "The same six letters sent three ways")
+    print("edge code", round(at), "us, gap code", round(end), "us, on-off keying 480 us")
 
 def how_it_works():
     def box(x, y, name, does):
@@ -63,7 +74,7 @@ def how_it_works():
         return (f'<path d="M{x1} {y}H{x2}M{x2 - 9 * d} {y - 6}L{x2} {y}L{x2 - 9 * d} {y + 6}" fill="none" stroke="{DIM}" stroke-width="2"/>'
                 + text((x1 + x2) / 2, y - 12, label, 17, DIM, 'text-anchor="middle"'))
     body = (box(40, 40, "Laptop", "adds repair data") + arrow(312, 448, 82, "USB") + box(460, 40, "Pico", "times each flash")
-            + arrow(732, 868, 82) + box(880, 40, "Laser", "10 µs flashes")
+            + arrow(732, 868, 82) + box(880, 40, "Laser", "timed flashes")
             + f'<path d="M1010 136V214" stroke="{RED}" stroke-width="6" stroke-dasharray="10 9"/>' + text(1034, 181, "light", 18, RED)
             + box(880, 226, "Light sensor", "and amplifier") + arrow(868, 732, 268) + box(460, 226, "Pico", "records the signal")
             + arrow(448, 312, 268, "USB") + box(40, 226, "Laptop", "finds, repairs, checks"))

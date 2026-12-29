@@ -9,6 +9,7 @@ To redo only some rows, name them: python light_range.py "PPM, 0.4 us"
 """
 import json, os, sys
 from concurrent.futures import ProcessPoolExecutor
+import edge_light as e
 import fair_repair as f
 import ppm_repair as q
 import with_repair as w
@@ -20,6 +21,10 @@ ROWS = {"On-off keying": ("onoff", [5, 6, 7, 8, 9, 10, 11, 12]),
         "Gap code, 0.8 us": (4, [22, 24, 26, 28, 30, 32, 35, 38]),
         "Gap code, 0.6 us": (3, [28, 31, 34, 37, 40, 44, 48, 53]),
         "Gap code, 0.4 us": (2, [58, 65, 72, 80, 90, 100, 115, 130]),
+        "Edge code, 1.0 us": (("edge", 5), [24, 27, 30, 33, 36, 40, 44, 50]),
+        "Edge code, 0.8 us": (("edge", 4), [30, 33, 36, 40, 44, 48, 53, 60]),
+        "Edge code, 0.6 us": (("edge", 3), [40, 44, 48, 53, 58, 64, 72, 80]),
+        "Edge code, 0.4 us": (("edge", 2), [65, 72, 80, 90, 100, 115, 130, 150]),
         "64-PPM, 1.0 us": (("fine", 1.0, 6), [13, 14, 15, 16, 18, 20, 23]),
         "64-PPM, 0.6 us": (("fine", 0.6, 6), [18, 20, 22, 24, 26, 29, 32]),
         "64-PPM, 0.4 us": (("fine", 0.4, 6), [26, 29, 32, 36, 40, 45, 52]),
@@ -35,6 +40,8 @@ def job(a):
     kind, p, part = a
     if kind == "onoff":
         return f.run(p, WOBBLE, BURSTS, (part + 1,))
+    if isinstance(kind, tuple) and kind[0] == "edge":
+        return e.run(kind[1], p, WOBBLE, BURSTS, (part + 1,))
     if isinstance(kind, tuple):
         return q.run(kind, p, WOBBLE, BURSTS, (part + 1,))
     return w.run("shape", kind, p, WOBBLE, BURSTS, (part + 1,))
