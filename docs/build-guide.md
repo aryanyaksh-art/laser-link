@@ -10,15 +10,16 @@ Prices are in CAD before tax, checked on 2026-12-29. All of it was in stock.
 
 | Buy | Part | Used for | Each |
 |---|---|---|---|
-| 1 | [Raspberry Pi Pico H](https://www.digikey.ca/en/products/detail/raspberry-pi/SC0917/16608257) | Sends and receives | $7.53 |
-| 1 | [Micro-USB data cable, 1 m](https://www.digikey.ca/en/products/detail/cvilux-usa/DH-20M50055/13175849) | Connects the Pico | $2.54 |
-| 1 | [Laser, Adafruit 1056](https://www.digikey.ca/en/products/detail/adafruit-industries-llc/1056/7035009) | The beam | $30.41 |
+| 2 | [Raspberry Pi Pico H](https://www.digikey.ca/en/products/detail/raspberry-pi/SC0917/16608257) (one spare) | Sends and receives | $7.53 |
+| 2 | [Micro-USB data cable, 1 m](https://www.digikey.ca/en/products/detail/cvilux-usa/DH-20M50055/13175849) (one spare) | Connects the Pico | $2.54 |
+| 2 | [Laser, Adafruit 1056](https://www.digikey.ca/en/products/detail/adafruit-industries-llc/1056/7035009) (one spare) | The beam | $30.41 |
+| 1 | [Laser mounting stand, Adafruit 1094](https://www.digikey.ca/en/products/detail/adafruit-industries-llc/1094/9685335) | Keeps the laser aimed | $7.94 |
 | 2 | [SFH 213](https://www.digikey.ca/en/products/detail/ams-osram-ag/SFH-213/607286) (one spare) | Light sensor | $1.54 |
 | 2 | [MCP6022-I/P](https://www.digikey.ca/en/products/detail/microchip-technology/MCP6022-I-P/417828) (one spare) | Receiver amplifier | $3.02 |
-| 3 | [PN2222ABU](https://www.digikey.ca/en/products/detail/onsemi/PN2222ABU/6534) (one spare) | Laser driver, Q1 and Q2 | $0.51 |
+| 4 | [PN2222ABU](https://www.digikey.ca/en/products/detail/onsemi/PN2222ABU/6534) (two spare) | Laser driver, Q1 and Q2 | $0.51 |
 | 1 | [BOJACK electronics kit](https://www.amazon.ca/dp/B099MQV8ZW) | Breadboard, wires and small parts | $26.99 |
 
-With $15 DigiKey shipping and 13% tax, it comes to about $105.
+With 13% tax, it comes to about $144. DigiKey shipping is free over $100. One of each part is enough to build the link, plus two PN2222ABU transistors.
 
 The kit's USB cable has a full-size plug on both ends, so it does not fit the Pico.
 

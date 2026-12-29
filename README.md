@@ -72,7 +72,7 @@ One Pico does both ends. It records the sensor up to 25 million times a second, 
 
 ## Build it
 
-The parts cost about **$105 CAD** with tax and DigiKey shipping, including spares. The [full list with links](docs/build-guide.md#parts) is in the build guide.
+The parts cost about **$144 CAD** with tax, including a spare of every main part. The [full list with links](docs/build-guide.md#parts) is in the build guide.
 
 Follow the **[picture build guide](docs/build-guide.md)**: one wire, then an LED, then the laser. After each step, `python check_parts.py` says PASS, or names the problem and what to try. **Never look into the beam or its reflection.**
 
