@@ -1,10 +1,10 @@
 """What could spoil the codes on a real laser? Unsteady timing, slow switching, a badly set threshold.
 
-wobble: share of blocks arriving with 1% of flashes lost (100 blocks per cell).
+wobble: share of blocks arriving with 1% of flashes lost (102 blocks per cell).
 switching: share arriving in a bright beam (1 uW) when the laser takes longer to
-turn on and off (80 blocks per cell). "learned" first learns the laser's
+turn on and off (60 blocks per cell, 80 for the gap code). "learned" first learns the laser's
 switching from 12 known bursts, as the laptop app does.
-steady: light needed by the finest step, on beams with little wobble (800 blocks per cell).
+steady: light needed by the finest step, on beams with little wobble (600 blocks per cell).
 Takes about two minutes. Writes edge_limits.json.
 """
 import json, os
@@ -24,7 +24,7 @@ LIGHT = (170, 200, 230, 260, 300)       # nW
 def job(a):
     kind, step, x, *more = a
     if kind == "wobble":
-        return t.trial((step, dict(loss=0.01, wobble=x / 1000), x, 25)) / 100
+        return t.trial((step, dict(loss=0.01, wobble=x / 1000), x, 34)) / 102
     pole = np.exp(-1 / (c.FS * (0.3 if kind == "steady" else x) * 1e-6))    # set for every job: workers are reused
     c.B1, c.A1 = [1 - pole], [1, -pole]
     if kind == "steady":

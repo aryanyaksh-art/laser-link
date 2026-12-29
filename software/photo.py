@@ -72,7 +72,7 @@ class Window:
                 return
             if isinstance(item[0], dict):
                 for i, (_, d) in item[0].items():
-                    self.seen[i * codec.PAYLOAD:i * codec.PAYLOAD + len(d)] = np.frombuffer(d, np.uint8)
+                    self.seen[i * self.link.payload:i * self.link.payload + len(d)] = np.frombuffer(d, np.uint8)
                     self.done += 1
                 self.count, fresh = item[1], True
             else:

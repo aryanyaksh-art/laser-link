@@ -1,15 +1,17 @@
 """How long may the beam be blocked? Share of blocks that arrive on the first try, by flashes blocked in a row.
 
-Edge code with 4 and 8 blocks per burst, and the gap code with 4. 60 ns of wobble, 0.4 us steps,
-the blockage starts at a random flash. 800 blocks per cell. Takes about a minute. Writes edge_blocked.json.
+The edge code with its usual repair and with the strong one for lossy beams, and
+the gap code. 60 ns of wobble, 0.4 us steps, the blockage starts at a random
+flash. 600 blocks per cell (800 for the gap code). Takes about a minute. Writes edge_blocked.json.
 """
 import json, os
 from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 import with_repair as w                 # also finds software/
-import codec, test_edgecode as t
+import blocks, codec, test_edgecode as t
 
-BLOCKED = (0, 3, 6, 10, 15, 20, 25, 30, 40, 50, 60)
+BLOCKED = (0, 6, 10, 20, 30, 40, 50, 60, 70, 80, 100, 120)
+WAYS = ((blocks.PARITY, "Edge code"), (blocks.STRONG, "Edge code, strong repair"), ("gap", "Gap code"))
 
 def gap(x, seed, bursts):
     c, r, good = codec.get(2), np.random.default_rng([8, x, seed]), 0
@@ -22,22 +24,21 @@ def gap(x, seed, bursts):
         for b, (_, d) in got.items():
             assert d == data[b], "wrong data accepted"
             good += 1
-    return good
+    return good / (4 * bursts)
 
 def job(a):
-    kind, x, seed = a
-    if kind == "gap":
+    way, x, seed = a
+    if way == "gap":
         return gap(x, seed, 50)
-    n = int(kind)
-    return t.trial((2, dict(blocked=x, blocks=n), 100 + seed, 200 // n))
+    return t.trial((2, dict(blocked=x, parity=way), 100 + seed, 50)) / 150
 
 if __name__ == "__main__":
-    jobs = [(k, x, s) for k in ("4", "8", "gap") for x in BLOCKED for s in range(4)]
+    jobs = [(k, x, s) for k, _ in WAYS for x in BLOCKED for s in range(4)]
     with ProcessPoolExecutor(6) as ex:
         got = dict(zip(jobs, ex.map(job, jobs)))
     out = {}
-    print(f"{'flashes blocked':34}" + "".join(f"{x:>7}" for x in BLOCKED))
-    for k, name in (("4", "Edge code, 4 blocks per burst"), ("8", "Edge code, 8 blocks per burst"), ("gap", "Gap code, 4 blocks per burst")):
-        out[name] = {str(x): sum(got[k, x, s] for s in range(4)) / 800 for x in BLOCKED}
-        print(f"{name:34}" + "".join(f"{v:7.1%}" for v in out[name].values()))
+    print(f"{'flashes blocked':28}" + "".join(f"{x:>7}" for x in BLOCKED))
+    for k, name in WAYS:
+        out[name] = {str(x): sum(got[k, x, s] for s in range(4)) / 4 for x in BLOCKED}
+        print(f"{name:28}" + "".join(f"{v:7.1%}" for v in out[name].values()))
     json.dump(out, open(os.path.join(w.HERE, "edge_blocked.json"), "w"), indent=1)

@@ -4,6 +4,7 @@ from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 
+import blocks
 import codec
 import edgecode
 from link import Demo, EdgeLink
@@ -34,14 +35,14 @@ def channel(k, burst, r, loss=0, wobble=0.06, false=0, blocked=0, long=0, clock=
 def trial(a):
     step, kw, seed, bursts = a
     kw = dict(kw)
-    blocks = kw.pop("blocks", 4)
-    k, r = edgecode.get(step), np.random.default_rng([step, seed])
+    count = kw.pop("blocks", 3)
+    k, r = edgecode.get(step, kw.pop("parity", None)), np.random.default_rng([step, seed])
     good = 0
     for _ in range(bursts):
-        data = [r.bytes(codec.PAYLOAD) for _ in range(blocks)]
+        data = [r.bytes(k.payload) for _ in range(count)]
         got, _ = k.decode(*channel(k, k.burst(k.split(b"".join(data))), r, **kw))
         for i, (last, d) in got.items():
-            assert i < blocks and d == data[i] and last == (i == blocks - 1), "wrong data accepted"
+            assert i < count and d == data[i] and last == (i == count - 1), "wrong data accepted"
             good += 1
     return good
 
@@ -51,7 +52,7 @@ def test_messages():
     for step in edgecode.STEPS:
         k = edgecode.get(step)
         assert k.base * k.step_us >= 10, "light on or off for less than 10 us"
-        for size in (0, 1, 8, 36, 37, 500, 3000):
+        for size in (0, 1, 36, 169, 170, 500, 3000):
             m = os.urandom(size)
             b = k.burst(k.split(m))
             assert all(on >= k.base and dark >= k.base for on, dark in b)
@@ -100,16 +101,23 @@ def test_fast_laser_is_left_alone():
 
 def test_steady_beam_goes_faster():
     link = EdgeLink(Demo(0, 0.02, seed=6)).tune()
-    assert link.step == 1 and link.speed > 240, (link.step, link.speed)
+    assert link.step == 1 and link.speed > 280, (link.step, link.speed)
+
+
+def test_heavy_loss_gets_more_repair():
+    for drop, parity in ((0.01, blocks.PARITY), (0.07, blocks.STRONG)):
+        link = EdgeLink(Demo(drop, 0.04, seed=7)).tune()
+        m = os.urandom(1500)
+        assert link.parity == parity and link.send(m)[0] == m, (drop, link.parity)
 
 
 CASES = [  # what happens to the burst, step in ticks, share of blocks that must arrive
     (dict(), 2, 0.99), (dict(), 5, 0.99),
-    (dict(loss=0.005), 2, 0.97), (dict(loss=0.01), 2, 0.96), (dict(loss=0.02), 2, 0.97), (dict(loss=0.05), 2, 0.7),
+    (dict(loss=0.005), 2, 0.97), (dict(loss=0.01), 2, 0.96), (dict(loss=0.02), 2, 0.97), (dict(loss=0.05), 2, 0.7), (dict(loss=0.07, parity=blocks.STRONG), 2, 0.95),
     (dict(loss=0.01), 5, 0.96), (dict(loss=0.02), 5, 0.97), (dict(loss=0.01), 10, 0.95), (dict(loss=0.01), 20, 0.94),
     (dict(false=1), 2, 0.95), (dict(false=4), 2, 0.97), (dict(false=2, loss=0.01), 2, 0.97),
-    (dict(blocked=6), 2, 0.98), (dict(blocked=15), 2, 0.97), (dict(blocked=30, blocks=8), 2, 0.97), (dict(blocked=30, blocks=8), 5, 0.97),
-    (dict(blocked=40, blocks=8), 2, 0.95), (dict(blocked=20, blocks=8, loss=0.01), 2, 0.95),
+    (dict(blocked=6), 2, 0.98), (dict(blocked=15), 2, 0.97), (dict(blocked=30), 2, 0.97), (dict(blocked=30), 5, 0.97),
+    (dict(blocked=40), 2, 0.98), (dict(blocked=50), 2, 0.97), (dict(blocked=60), 2, 0.97), (dict(blocked=20, loss=0.01), 2, 0.95),
     (dict(long=0.3), 2, 0.98), (dict(long=1.1), 2, 0.98), (dict(long=-0.9), 3, 0.98),
     (dict(clock=6e-5), 2, 0.98), (dict(clock=-9e-5), 3, 0.98),
 ]
@@ -125,7 +133,7 @@ if __name__ == "__main__":
         good = list(ex.map(trial, jobs))
     bad = []
     for n, (kw, step, least) in enumerate(CASES):
-        share = sum(good[4 * n:4 * n + 4]) / (100 * kw.get("blocks", 4))
+        share = sum(good[4 * n:4 * n + 4]) / 300
         print(f"   {share:6.1%} of blocks arrive: {step * codec.TICK_US:.1f} us steps, {kw or 'nothing wrong'}")
         if share < least:
             bad.append((kw, step, share))

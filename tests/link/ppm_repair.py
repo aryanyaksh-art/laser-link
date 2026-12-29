@@ -1,7 +1,7 @@
 """Pulse-position modulation with the same repair code, through the light and noise model.
 
-Companion to with_repair.py and fair_repair.py: same blocks, parity, flash,
-wobble, noise, 1-bit recording and second-choice decoding.
+Same blocks, repair, flash, wobble, noise, 1-bit recording and second-choice
+decoding as the edge code and on-off keying.
 
 Two kinds, both with 10 us flashes:
   slots  the ordinary way: positions 10 us apart
@@ -14,7 +14,7 @@ import numpy as np
 
 import compare as c
 import with_repair as w                 # also finds software/
-import codec
+import blocks
 
 def layout(kind):
     """-> (bits per flash, us between positions, us per frame)"""
@@ -44,37 +44,41 @@ def read(x, frames, bits, step, frame):
     at = np.arange(frames)
     return first, second, score[at, first] - score[at, second]
 
-def run(kind, p, wobble, bursts, seed=()):
+BLOCKS = 3                              # blocks per burst
+
+def run(kind, p, wobble, bursts, seed=(), parity=None):
+    b190 = blocks.get(parity)
     bits, step, frame = layout(kind)
     rng = np.random.default_rng([77, bits, round(step * 10), p, wobble, *seed])
-    per_block = -(-codec.N * 6 // bits)
+    per_block = -(-blocks.SIZE * 8 // bits)
     powers = 1 << np.arange(bits - 1, -1, -1)
     ok = wrong = flashes = 0
     air = 0.0
     for _ in range(bursts):
-        sent = [rng.bytes(codec.PAYLOAD) for _ in range(4)]
+        sent = [rng.bytes(b190.payload) for _ in range(BLOCKS)]
         got = {}
         for i, d in enumerate(sent):
-            syms = np.array(codec._block_symbols(i, i == 3, d))
-            b = (syms[:, None] >> np.arange(5, -1, -1) & 1).ravel()
+            b = np.unpackbits(np.frombuffer(b190.make(i, i == BLOCKS - 1, d), np.uint8))
             v = np.pad(b, (0, per_block * bits - len(b))).reshape(-1, bits) @ powers
             t = 5 + np.arange(per_block) * frame + v * step + rng.normal(0, wobble / 1000, per_block)
             i_peak = c.RESP * p * 1e-9
             y = c.waveform(t * 1e-6, t * 1e-6 + c.SLOT, (per_block * frame + 40) * 1e-6, i_peak, rng)
             first, second, clear = read(y > i_peak / 2, per_block, bits, step, frame)
-            def open_with(moved):
+            def seen(u):
+                return np.packbits((u[:, None] >> np.arange(bits - 1, -1, -1) & 1).ravel()[:blocks.SIZE * 8])
+            word, doubts = seen(first), []
+            for k in np.argsort(clear, kind="stable")[:32]:
                 u = first.copy()
-                u[list(moved)] = second[list(moved)]
-                seen = (u[:, None] >> np.arange(bits - 1, -1, -1) & 1).ravel()[:codec.N * 6]
-                fixed = codec.rs_decode((seen.reshape(-1, 6) @ (1 << np.arange(5, -1, -1))).tolist(), [])
-                return codec._open_block(fixed) if fixed else None
-            r = open_with(()) or codec.second_choice(open_with, np.argsort(clear, kind="stable").tolist())
+                u[k] = second[k]
+                other = seen(u)
+                doubts.append({int(j): int(other[j]) for j in np.flatnonzero(other != word)})
+            r = b190.open(word, (), [d for d in doubts if d])
             if r:
-                got[r[0]] = r[2]
+                got[r[0][0]] = r[0][2]
             air += per_block * frame
             flashes += per_block
         for b, data in got.items():
-            if b < 4 and data == sent[b]: ok += 1
+            if b < BLOCKS and data == sent[b]: ok += 1
             else: wrong += 1
-    bits_sent = bursts * 4 * codec.PAYLOAD * 8
-    return ok / (4 * bursts), wrong, bits_sent / air * 1e3, p * 1e-9 * flashes * c.SLOT / bits_sent * 1e15
+    bits_sent = bursts * BLOCKS * b190.payload * 8
+    return ok / (BLOCKS * bursts), wrong, bits_sent / air * 1e3, p * 1e-9 * flashes * c.SLOT / bits_sent * 1e15

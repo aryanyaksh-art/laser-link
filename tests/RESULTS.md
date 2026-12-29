@@ -13,8 +13,9 @@ All of this is simulated: an emulated Pico running real MicroPython, a SPICE mod
 | 2% of flashes blocked | Damaged packets rejected (29 of 60). Wrong data never accepted |
 | Same loss with the new repair code (`software/codec.py`) | 98% of blocks arrive, up from 26%. Wrong data never accepted |
 | Laptop app (`software/talk.py`) through the emulated Pico | Pass. Typed messages and a 1,500-byte file arrive at 0, 1 and 2% of flashes lost, with 40, 60 and 150 ns of wobble. The 1% run also had 2% false flashes |
-| Laptop app with the edge code, through the emulated Pico | Pass. Typed messages at 2% of flashes lost, and a 1,500-byte file at 1%, identical and at 230 kbit/s |
-| Same app on a steadier emulated beam (20 ns of wobble) | Pass. It chose 0.2 us steps by itself. A 1,500-byte file at 1% of flashes lost arrived identical, at 259 kbit/s, also with 8 blocks per burst |
+| Laptop app with the edge code, through the emulated Pico | Pass. Typed messages at 2% of flashes lost, and a 1,500-byte file at 1%, identical |
+| Same app with 6% of flashes lost | Pass. It changed to the strong repair by itself. A 1,500-byte file lost 135 of 2,116 flashes and arrived identical, with nothing sent again |
+| Same app on a steadier emulated beam (20 ns of wobble) | Pass. It chose 0.2 us steps by itself. A 1,500-byte file at 1% of flashes lost arrived identical, at 273 kbit/s |
 | Bench test (`software/pico/bench_test.py`) on the emulated Pico | Pass. 400 of 400 flashes, 20 of 20 packets |
 | Photo window (`software/photo.py`) with a simulated beam | Pass. 20,736 bytes, every byte matches |
 | 60 ns of timing wobble added | 12 of 12 packets correct at the default setting |
@@ -25,38 +26,36 @@ All of this is simulated: an emulated Pico running real MicroPython, a SPICE mod
 
 ## Every pattern compared
 
-All use the same laser, sensor, noise, 60 ns of timing wobble, message blocks and repair code. The light is never on or off for less than 10 us, because the laser is rated for 50 kHz. When a block fails, every receiver gets the same second chance: it tries its 6 most doubtful readings the other way. Light per bit is the least at which 99% of 1,200 blocks arrive (`link/light_range.py`). The range shows how sure that is, going by 95% intervals at the light levels tested.
+All use the same laser, sensor, noise and 60 ns of timing wobble. The edge code, on-off keying and PPM also share the same blocks and repair (`software/blocks.py`): 190 bytes, of which 161 are data, 24 are repair and 5 are the header. The gap code keeps its older 47-byte blocks, with 36 bytes of data, so its rows are not a like-for-like comparison. The light is never on or off for less than 10 us, because the laser is rated for 50 kHz. When a block fails, every receiver gets a second chance with its most doubtful readings: it treats them as missing, then tries 6 of them the other way (the gap code only does the second). Light per bit is the least at which 99% of blocks arrive, out of 612 at each brightness, or 1,200 for the gap code (`link/light_range.py`). The range shows how sure that is, going by 95% intervals at the light levels tested.
 
 ![Comparison](link/comparison.png)
 
 | Pattern, repair included | Speed (kbit/s) | Light per bit (fJ) | Range |
 |---|---|---|---|
-| On-off keying | 76 | 51 | 51 |
+| On-off keying | 85 | 47 | 47 |
 | Gap code, 1.0 us steps | 86 | 55 | 55 to 59 |
 | Gap code, 0.8 us steps | 98 | 59 | 59 to 68 |
 | Gap code, 0.6 us steps | 112 | 77 | 77 to 100 |
 | Gap code, 0.4 us steps | 135 | 164 | 164 to 227 |
-| Edge code, 1.0 us steps | 173 | 88 | 88 |
-| Edge code, 0.8 us steps | 184 | 99 | 99 |
-| Edge code, 0.6 us steps | 205 | 118 | 118 to 131 |
-| **Edge code, 0.4 us steps** | **232** | 196 | 196 to 218 |
-| 16-PPM, 1.0 us steps | 87 | 63 | 63 |
-| 16-PPM, 0.8 us steps | 95 | 79 | 69 to 79 |
-| 16-PPM, 0.6 us steps | 104 | 106 | 96 to 106 |
-| 16-PPM, 0.4 us steps | 117 | 211 | 185 to 211 |
-| 32-PPM, 0.4 us steps | 117 | 148 | 132 to 148 |
-| 64-PPM, 1.0 us steps | 55 | 39 | 35 to 39 |
-| 64-PPM, 0.6 us steps | 79 | 63 | 57 to 63 |
-| 64-PPM, 0.4 us steps | 101 | 114 | 98 to 114 |
-| 4-PPM, 10 us steps | 38 | 39 | 39 |
-| 64-PPM, 10 us steps | 7 | 15 | 15 |
+| Edge code, 1.0 us steps | 191 | 79 | 79 to 87 |
+| Edge code, 0.8 us steps | 204 | 99 | 99 |
+| Edge code, 0.6 us steps | 227 | 117 | 117 |
+| **Edge code, 0.4 us steps** | **257** | 195 | 195 |
+| 16-PPM, 1.0 us steps | 97 | 56 | 56 to 62 |
+| 16-PPM, 0.8 us steps | 106 | 71 | 71 |
+| 16-PPM, 0.6 us steps | 117 | 94 | 94 |
+| 16-PPM, 0.4 us steps | 130 | 189 | 189 |
+| 32-PPM, 0.4 us steps | 131 | 151 | 151 |
+| 64-PPM, 1.0 us steps | 61 | 35 | 35 to 39 |
+| 64-PPM, 0.6 us steps | 88 | 63 | 57 to 63 |
+| 64-PPM, 0.4 us steps | 112 | 118 | 103 to 134 |
+| 4-PPM, 10 us steps | 42 | 35 | 35 |
+| 64-PPM, 10 us steps | 8 | 14 | 14 |
 
-- At 0.4 us steps, the edge code is 3.1 times as fast as on-off keying and needs 3.8 times the light per bit.
-- At 1.0 us steps, the edge code is 2.3 times as fast as on-off keying for 1.7 times the light. It is also faster than the gap code's best setting, with about half the light.
-- The edge code is 1.7 to 2 times as fast as the best PPM tested at similar light.
-- At 0.4 us steps, the gap code is 79% faster than on-off keying and needs 3.2 times the light per bit.
-- At 0.8 us steps, it is 30% faster and needs 17% more light per bit.
-- The gap code beats the best PPM tested by about 13 to 19% in speed at similar light. PPM has to wait for the end of each frame, and the gap code does not.
+- At 0.4 us steps, the edge code is 3 times as fast as on-off keying and needs 4.1 times the light per bit.
+- At 1.0 us steps, the edge code is 2.3 times as fast as on-off keying for 1.7 times the light.
+- The edge code is 1.8 to 2 times as fast as the best PPM tested at similar light.
+- With the same small blocks for everyone, the gap code was 79% faster than on-off keying at 0.4 us steps, and 13 to 19% faster than the best PPM at similar light. The bigger blocks were not built for it, so that lead is gone from this table.
 - 64-PPM needs the least light by far. It is the better choice when light is scarce, as it is from deep space.
 - On-off keying still needs less light than any gap code or edge code here.
 - PPM was told when each burst starts, how late the light arrives, and the sender's clock. On-off keying was told the burst length. The gap code and the edge code work all of this out themselves.
@@ -65,18 +64,19 @@ All use the same laser, sensor, noise, 60 ns of timing wobble, message blocks an
 
 **Update, 2026-12-29.** The gap code used to need 68, 96 and 159 fJ at 1.0, 0.8 and 0.6 us steps, and never reached 99% at 0.4 us. Two changes to the decoder fixed that. It rounds each flash to one shared time grid instead of rounding each gap, which has the timing error of two flashes. And it uses the second chance above, which also took on-off keying from 57 to 51 fJ.
 
+**Bigger blocks, 2026-12-29.** Only 76% of the bits used to be data: 11% went to headers and 13% to repair. Blocks of 190 bytes share one header over 161 bytes of data, and a long repair code does more with less, so 85% is now data. One flash and the gap after it hold exactly one byte, so a lost flash damages only two bytes. That took the edge code from 232 to 257 kbit/s at the same light. On-off keying got the same blocks and went from 76 to 85.
+
 The same comparison on the emulated Pico (`software/compare_codes.py`, 60 ns wobble):
 
 | Pattern, repair included | No flashes lost | 1% of flashes lost | Laser on per bit |
 |---|---|---|---|
-| On-off keying | 75.6 kbit/s, 100 of 100 | 74.8 kbit/s, 99 of 100 | 6.3 us |
-| Gap code, 1.0 us steps | 86.0 kbit/s, 100 of 100 | 85.6 kbit/s, 100 of 100 | 2.3 us |
-| Gap code, 0.4 us steps | 135.7 kbit/s, 100 of 100 | 135.3 kbit/s, 100 of 100 | 2.3 us |
-| Edge code, 1.0 us steps | 174.9 kbit/s, 100 of 100 | 173.1 kbit/s, 100 of 100 | 2.9 us |
-| Edge code, 0.6 us steps | not run | 205.4 kbit/s, 48 of 48 | 2.5 us |
-| Edge code, 0.4 us steps | 233.0 kbit/s, 100 of 100 | 231.7 kbit/s, 52 of 52 | 2.2 us |
+| On-off keying | 84.5 kbit/s, 75 of 75 | 83.4 kbit/s, 74 of 75 | 5.9 us |
+| Gap code, 1.0 us steps | 85.4 kbit/s, 100 of 100 | 85.9 kbit/s, 100 of 100 | 2.3 us |
+| Gap code, 0.4 us steps | 135.4 kbit/s, 100 of 100 | 135.8 kbit/s, 100 of 100 | 2.3 us |
+| Edge code, 1.0 us steps | 191.1 kbit/s, 75 of 75 | 190.9 kbit/s, 75 of 75 | 2.6 us |
+| Edge code, 0.4 us steps | 257.4 kbit/s, 75 of 75 | 257.5 kbit/s, 75 of 75 | 2.0 us |
 
-Each column joins two runs. In one run with lost flashes, the beam test chose 0.6 us steps for the edge code instead of 0.4.
+Each column joins two runs. The counts are blocks: 161 bytes of data each, or 36 for the gap code.
 
 The gap code and the edge code keep the laser on for less time per bit, but need a brighter beam to time each flash, so their total light per bit is higher at the dimmest usable setting. Numbers are in `emulator/compare_no_loss.json` and `compare_1pct_loss.json`.
 
@@ -84,55 +84,70 @@ Sending data in the gap between pulses is a known idea, called digital pulse int
 
 ## Edge code: both edges of every flash
 
-The gap code keeps every flash at 10 us, so only the start of a flash carries data. The edge code (`software/edgecode.py`) uses the end as well. Each flash and each dark gap lasts 10 us plus 0 to 15 steps, which is 4 bits. It uses the same message blocks and the same repair code. A frame is one extra long flash, then 95 lengths. The blocks of a burst take turns, one symbol each, so every block is spread over the whole burst.
+The gap code keeps every flash at 10 us, so only the start of a flash carries data. The edge code (`software/edgecode.py`) uses the end as well. Each flash and each dark gap lasts 10 us plus 0 to 15 steps, which is 4 bits. A frame is one extra long flash, then 95 lengths. A block is 4 frames long, and a burst holds 3 blocks. They take turns, one byte each, so every block is spread over the whole burst.
 
 The Pico needs no changes, because it already takes a separate length for every flash. The laptop app now uses the edge code.
 
 This is a known idea too. Ghassemlooy et al. (1996) called it digital pulse interval and width modulation (DPIWM). CDs also store data in the lengths between edges. Our part is the fit to this laser, the repair and the automatic speed.
 
-Lost and false flashes, 400 blocks a row at 60 ns of wobble (`software/test_edgecode.py`):
+Lost and false flashes, 300 blocks a row at 60 ns of wobble (`software/test_edgecode.py`):
 
 | What happens | Step | Blocks that arrive |
 |---|---|---|
 | 1% of flashes lost | 0.4 us | 100% |
 | 2% of flashes lost | 0.4 us | 100% |
-| 5% of flashes lost | 0.4 us | 82% |
-| 2% of flashes lost | 1.0 us | 99% |
+| 5% of flashes lost | 0.4 us | 85% |
+| 7% of flashes lost, strong repair | 0.4 us | 99% |
+| 2% of flashes lost | 1.0 us | 100% |
 | 4 false flashes per burst | 0.4 us | 100% |
 | 2 false flashes and 1% lost | 0.4 us | 100% |
 | Every flash looks 1.1 us too long | 0.4 us | 100% |
 | Every flash looks 0.9 us too short | 0.6 us | 100% |
 
-**Blocked beams.** Share of blocks that arrive on the first try when something blocks the beam for a number of flashes in a row, at 0.4 us steps (`link/edge_blocked.py`, 800 blocks per cell):
+**How much repair?** `link/repair_amount.py` tried seven amounts at 0.4 us steps (300 blocks per cell):
 
-| Flashes blocked in a row | 0 | 3 | 6 | 10 | 20 | 30 | 40 | 50 | 60 |
-|---|---|---|---|---|---|---|---|---|---|
-| **Edge code, 8 blocks per burst (the app)** | 100% | 100% | 100% | 100% | 100% | 100% | 99% | 0% | 0% |
-| Edge code, 4 blocks per burst | 100% | 100% | 100% | 100% | 100% | 0% | 0% | 0% | 0% |
-| Gap code, 4 blocks per burst | 100% | 98% | 98% | 72% | 69% | 66% | 62% | 58% | 51% |
+| Repair bytes in 190 | Speed (kbit/s) | 2% lost | 5% lost | 40 blocked and 1% lost | 60 blocked | 90 blocked |
+|---|---|---|---|---|---|---|
+| 12 | 276 | 92% | 5% | 0% | 0% | 0% |
+| 16 | 270 | 100% | 21% | 18% | 0% | 0% |
+| 20 | 264 | 100% | 58% | 89% | 2% | 0% |
+| **24, the usual amount** | **258** | 100% | 85% | 100% | 100% | 0% |
+| 32 | 244 | 100% | 100% | 100% | 100% | 92% |
+| **40, strong** | 232 | 100% | 100% | 100% | 100% | 100% |
+| 48 | 219 | 100% | 100% | 100% | 100% | 100% |
 
-Before the blocks were spread out, 77% arrived with 6 flashes blocked and 67% with 30. Now one blockage costs every block a little, and the repair covers it. Forty flashes is about 1 ms. The other side of spreading is that a longer blockage loses the whole burst, which is then sent again.
+The app uses 24, and changes to 40 by itself when the beam test loses more than 3.5% of flashes. More repair also needs a little less light: 174 fJ per bit with 40 bytes, against 196 with 24 in this test.
 
-Blocks arriving with 1% of flashes lost, by timing wobble (`link/edge_limits.py`, 100 blocks per cell):
+**Blocked beams.** Share of blocks that arrive on the first try when something blocks the beam for a number of flashes in a row, at 0.4 us steps (`link/edge_blocked.py`, 600 blocks per cell, 800 for the gap code):
+
+| Flashes blocked in a row | 6 | 20 | 40 | 60 | 70 | 80 | 100 | 120 |
+|---|---|---|---|---|---|---|---|---|
+| **Edge code** | 100% | 100% | 100% | 99.8% | 31% | 0% | 0% | 0% |
+| Edge code, strong repair | 100% | 100% | 100% | 100% | 100% | 100% | 100% | 14% |
+| Gap code | 98% | 69% | 62% | 51% | 50% | 47% | 40% | 24% |
+
+Sixty flashes is about 1.6 ms. A longer blockage loses the whole burst, which is then sent again. The gap code does not spread its blocks, so it loses some to any long blockage but rarely all.
+
+Blocks arriving with 1% of flashes lost, by timing wobble (`link/edge_limits.py`, 102 blocks per cell):
 
 | Step | 30 ns | 60 ns | 100 ns | 150 ns | 250 ns | 400 ns |
 |---|---|---|---|---|---|---|
 | 0.2 us | 100% | 0% | 0% | 0% | 0% | 0% |
-| 0.4 us | 100% | 100% | 51% | 0% | 0% | 0% |
-| 0.6 us | 100% | 100% | 100% | 38% | 0% | 0% |
+| 0.4 us | 100% | 100% | 0% | 0% | 0% | 0% |
+| 0.6 us | 100% | 100% | 100% | 0% | 0% | 0% |
 | 0.8 us | 100% | 100% | 100% | 100% | 0% | 0% |
-| 1.0 us | 100% | 100% | 100% | 100% | 49% | 0% |
-| 2.0 us | 100% | 100% | 100% | 100% | 100% | 95% |
-| 4.0 us | 91% | 96% | 96% | 100% | 98% | 92% |
+| 1.0 us | 100% | 100% | 100% | 100% | 0% | 0% |
+| 2.0 us | 100% | 100% | 100% | 100% | 98% | 97% |
+| 4.0 us | 97% | 100% | 94% | 94% | 100% | 97% |
 
-**A steadier beam goes faster.** With 30 ns of wobble or less, the edge code can use 0.2 us steps and reaches 261 kbit/s, 3.5 times on-off keying. It needs 328 fJ per bit at 20 ns of wobble and 385 fJ at 30 ns (99% of 800 blocks). The laptop app chooses this step by itself if the beam allows it.
+**A steadier beam goes faster.** With 30 ns of wobble or less, the edge code can use 0.2 us steps and reaches 291 kbit/s, 3.4 times on-off keying. It needs 293 fJ per bit at 20 ns of wobble and 345 fJ at 30 ns (99% of 600 blocks). The laptop app chooses this step by itself if the beam allows it.
 
-**Slow lasers.** A laser that switches slowly makes each edge late, by an amount that depends on the light before it. If the light rises and falls exponentially, that delay follows exactly from the seen times. The app sends 12 known bursts at the start, learns the rise time, the fall time and the threshold, and moves every edge back. It keeps the fix only if it helps on bursts it did not learn from. Blocks arriving in a bright beam, by the time constant of the laser's switching (`link/edge_limits.py`, 80 blocks per cell):
+**Slow lasers.** A laser that switches slowly makes each edge late, by an amount that depends on the light before it. If the light rises and falls exponentially, that delay follows exactly from the seen times. The app sends 12 known bursts at the start, learns the rise time, the fall time and the threshold, and moves every edge back. It keeps the fix only if it helps on bursts it did not learn from. Blocks arriving in a bright beam, by the time constant of the laser's switching (`link/edge_limits.py`, 60 blocks per cell, 80 for the gap code):
 
 | Pattern | 3 us | 4 us | 5 us | 7 us | 9 us |
 |---|---|---|---|---|---|
-| Edge code, 0.4 us steps, no fix | 100% | 1% | 0% | 0% | 0% |
-| Edge code, 0.4 us steps, learned | 100% | 100% | 100% | 79% | 12% |
+| Edge code, 0.4 us steps, no fix | 100% | 0% | 0% | 0% | 0% |
+| Edge code, 0.4 us steps, learned | 100% | 100% | 95% | 2% | 0% |
 | Edge code, 0.6 us steps, no fix | 100% | 100% | 0% | 0% | 0% |
 | **Edge code, 0.6 us steps, learned** | 100% | 100% | 100% | 100% | 100% |
 | Edge code, 1.0 us steps, learned | 100% | 100% | 100% | 100% | 100% |
@@ -142,7 +157,7 @@ Blocks arriving with 1% of flashes lost, by timing wobble (`link/edge_limits.py`
 
 At 0.3 to 2 us every pattern gets 100%. The gap code is shown without its own timing fix. With the threshold at 25% of the signal instead of 50%, the learned edge code still gets 100% up to 5 us at 0.6 us steps and wider, and nothing at 7 us, because the light no longer falls below the threshold between flashes.
 
-**Wrong data.** The first version accepted 1 wrong block in the light test, at the dimmest settings. When a block has missing flashes, the repair can use up all its spare data, and then almost any guess fits. The decoder now keeps one spare symbol to confirm a guess. `link/edge_wrong.py` checks this on beams far too dim to use. The change cut the wrong candidates that reach the final check from 21,616 to 1,646. That check misses 1 in 262,144, so about 1 wrong block is expected per 368,000 rejected. After the change, no test accepted a wrong block.
+**Wrong data.** The first version accepted 1 wrong block in the light test, at the dimmest settings. When a block has missing flashes, the repair can use up all its spare data, and then almost any guess fits. The decoder now always keeps 1 or 2 repair bytes to confirm the result. `link/edge_wrong.py` checks this on beams far too dim to use: of 6,480 blocks, 5,222 were rejected and none were wrong. No wrong candidate even reached the final check, which itself misses only 1 in 65,536.
 
 ## Repair for lost flashes
 
@@ -237,7 +252,8 @@ The straight-line fix is now in the laptop app (`software/link.py`). It learns f
 10. The first PPM test broke at 0.4 us steps, because its receiver could not choose between equally good positions. It now compares slightly shifted windows, and PPM's numbers improved.
 11. The edge code's repair could accept a wrong block on a very dim beam. It now keeps one spare symbol to confirm a guess.
 12. On-off keying lost about 0.8% of its bursts on the emulated Pico, because the recording stopped too early when a burst ended in eight or more zeros. That was unfair to it. The recording now covers the zeros, and the simulated beam starts as late as the emulated Pico does.
-13. After the edge code's blocks were spread over the burst, one lost flash could spoil all of them at 2.0 and 4.0 us steps, because the loss could be put in the wrong gap. The decoder now tries the other gaps it fits, and needs two blocks to open before it accepts one.
+13. After the edge code's blocks were spread over the burst, one lost flash could spoil all of them at 2.0 and 4.0 us steps, because the loss could be put in the wrong gap. The decoder now tries the other gaps it fits, and keeps one only if more blocks open.
+14. The edge code could survive 40 or 60 blocked flashes, but not 50. A frame has 48 flashes, so losing 50 looked like losing 2, although the gap was far too long for that. The decoder now rejects gaps that cannot fit.
 
 ## Wiring that passed
 
@@ -283,7 +299,7 @@ The bench test prints the real timing wobble. That number decides how far the ga
 
 ## Run the simulations again
 
-- Edge code: in `software/`, run `python test_edgecode.py`. In `link/`, run `python edge_limits.py`, `python edge_blocked.py` and `python edge_wrong.py` (one to two minutes each)
+- Edge code: in `software/`, run `python test_edgecode.py`. In `link/`, run `python edge_limits.py`, `python edge_blocked.py`, `python repair_amount.py` and `python edge_wrong.py` (one to two minutes each)
 - Easiest: open `tests/check_our_results.ipynb` in Google Colab and choose Run all. It holds all the code it needs, runs the tests, and compares its numbers with ours. Run from an empty folder on 2026-12-29, 21 of 21 matched. It has not been run on Colab itself yet. After changing the code, rebuild it with `python tests/make_notebook.py`
 - Emulator: in `emulator/`, run `npm install`, download the v1.22.0 Pico firmware (.uf2) from micropython.org, then `npx tsx run.ts <firmware.uf2> ../../software/pico/laser_link.py test_edge.py`
 - Circuit: in `circuit/`, run `npm install`, then `node circuit.mjs driver` (or `power`, `light`, `laser`, `cap`)

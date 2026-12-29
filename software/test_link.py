@@ -5,6 +5,7 @@ import random
 
 import numpy as np
 
+import blocks
 import codec
 import onoff
 from link import START_US, recording, BURST, Demo, GapLink, NoSignal, Pico, gap_pulses
@@ -61,10 +62,10 @@ def test_messy_signals():
 def test_on_off_keying():
     beam = Demo(0, 0.06, noise=0.1, seed=2)
     for _ in range(10):
-        data = [os.urandom(codec.PAYLOAD) for _ in range(BURST)]
-        bits = onoff.burst([codec._block_symbols(i, i == 3, d) for i, d in enumerate(data)])
-        got = onoff.decode(*beam.record(onoff.pulses(bits)), BURST)
-        assert [got[i][1] for i in range(BURST)] == data
+        data = [os.urandom(blocks.get().payload) for _ in range(3)]
+        bits = onoff.burst(blocks.get().split(b"".join(data)))
+        got = onoff.decode(*beam.record(onoff.pulses(bits)), 3)
+        assert [got[i][1] for i in range(3)] == data
 
 
 def test_on_off_zeros_at_the_end():

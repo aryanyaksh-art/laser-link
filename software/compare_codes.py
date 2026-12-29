@@ -1,4 +1,4 @@
-"""Edge code and gap code against on-off keying on the same laser, sensor, repair code and recording.
+"""Edge code and gap code against on-off keying on the same laser, sensor and recording.
 
 python compare_codes.py --rounds 50 --note "30 cm, no film"
 python compare_codes.py --demo
@@ -12,10 +12,11 @@ import time
 
 import numpy as np
 
+import blocks
 import codec
 import edgecode
 import onoff
-from link import BURST, GapLink, NoSignal, gap_pulses
+from link import BURST, EdgeLink, GapLink, NoSignal, gap_pulses
 from receive import find_flashes
 from talk import connect, options
 
@@ -32,11 +33,13 @@ def interval(good, n):
 def compare(link, rounds, steps, edge_steps=(), keep=3, progress=None):
     """steps: gap code speeds to test. edge_steps: edge code speeds to test."""
     ways = [f"gap {s * codec.TICK_US:.1f} us" for s in steps] + ["on-off keying"] + [f"edge {s * codec.TICK_US:.1f} us" for s in edge_steps]
-    tally = {w: dict(sent=0, arrived=0, wrong=0, air_us=0.0, lit_us=0.0) for w in ways}
+    tally = {w: dict(sent=0, arrived=0, bits=0, wrong=0, air_us=0.0, lit_us=0.0) for w in ways}
     raw = {}
     for n in range(rounds):
-        data = [os.urandom(codec.PAYLOAD) for _ in range(BURST)]
         for k in np.random.permutation(len(ways)):
+            # the gap code has its own small blocks. The edge code and on-off keying share the same ones.
+            size, count = (codec.PAYLOAD, BURST) if k < len(steps) else (blocks.get().payload, EdgeLink.per_burst)
+            data = [os.urandom(size) for _ in range(count)]
             if k < len(steps):
                 c = codec.get(steps[k])
                 pulses = gap_pulses(c.burst(c.split(b"".join(data))), steps[k])
@@ -45,18 +48,19 @@ def compare(link, rounds, steps, edge_steps=(), keep=3, progress=None):
                 sent = e.burst(e.split(b"".join(data)))
                 pulses = e.pulses(sent)
             else:
-                pulses = onoff.pulses(onoff.burst([codec._block_symbols(i, i == BURST - 1, d) for i, d in enumerate(data)]))
+                pulses = onoff.pulses(onoff.burst(blocks.get().split(b"".join(data))))
             x, rate = link.beam.record(pulses)
             if k < len(steps):
                 got, _ = c.decode(np.diff(link.fix(*find_flashes(x, rate))) / c.step_us)
             elif k > len(steps):
                 got, _ = e.decode(*edgecode.find_edges(x, rate))
             else:
-                got = onoff.decode(x, rate, BURST)
+                got = onoff.decode(x, rate, count)
             t = tally[ways[k]]
             good = sum(got.get(i, (0, None))[1] == d for i, d in enumerate(data))
-            t["sent"] += BURST
+            t["sent"] += count
             t["arrived"] += good
+            t["bits"] += good * size * 8
             t["wrong"] += len(got) - good
             t["air_us"] += sum(p for _, p in pulses[:-1]) * codec.TICK_US + (0 if k < len(steps) else pulses[-1][0] * codec.TICK_US)     # both ends of the light
             t["lit_us"] += sum(on for on, _ in pulses) * codec.TICK_US
@@ -65,7 +69,7 @@ def compare(link, rounds, steps, edge_steps=(), keep=3, progress=None):
         if progress:
             progress(n + 1)
     for t in tally.values():
-        bits = t["arrived"] * codec.PAYLOAD * 8
+        bits = t["bits"]
         t["kbps"] = bits / t["air_us"] * 1000
         t["share"], t["range"] = t["arrived"] / t["sent"], interval(t["arrived"], t["sent"])
         t["lit_us_per_bit"] = t["lit_us"] / bits if bits else None

@@ -7,14 +7,14 @@ import numpy as np
 
 import compare as c
 import with_repair as w                 # also finds software/
-import codec, edgecode
+import edgecode
 
 def learn(p, wobble, rng, level=0.5):
     """What the laptop app does first: send 12 known bursts and learn how the laser switches"""
     runs = []
     for n in range(12):
         k = edgecode.get(edgecode.KNOWN[n % 3])
-        burst = k.burst(k.split(rng.bytes(codec.PAYLOAD)))
+        burst = k.burst(k.split(rng.bytes(k.payload)))
         on, off = k.times(burst)
         a, b = (5e-6 + t * 1e-6 + rng.normal(0, wobble * 1e-9, len(t)) for t in (on, off))
         i = c.RESP * p * 1e-9
@@ -24,14 +24,16 @@ def learn(p, wobble, rng, level=0.5):
             runs.append(run)
     return edgecode.EdgeFix().learn(runs)
 
-def run(step, p, wobble, bursts, seed=(), fixed=False, level=0.5):
+BLOCKS = 3                              # blocks per burst
+
+def run(step, p, wobble, bursts, seed=(), fixed=False, level=0.5, parity=None):
     """fixed: learn the laser's switching first. level: the threshold, as a share of the full signal"""
-    k, rng = edgecode.get(step), np.random.default_rng([55, step, p, wobble, *seed])
+    k, rng = edgecode.get(step, parity), np.random.default_rng([55, step, p, wobble, *seed])
     fix = learn(p, wobble, np.random.default_rng([77, step, p, *seed]), level) if fixed else lambda on, off: (on, off)
     ok = wrong = 0
     air = lit = 0.0
     for _ in range(bursts):
-        sent = [rng.bytes(codec.PAYLOAD) for _ in range(4)]
+        sent = [rng.bytes(k.payload) for _ in range(BLOCKS)]
         b = np.array(k.burst(k.split(b"".join(sent)))) * k.step_us * 1e-6
         on = 5e-6 + np.concatenate(([0], np.cumsum(b.sum(1))[:-1]))
         off = on + b[:, 0]
@@ -42,7 +44,7 @@ def run(step, p, wobble, bursts, seed=(), fixed=False, level=0.5):
         y = c.waveform(on, off, off[-1] + 20e-6, i, rng)
         got, _ = k.decode(*fix(*edgecode.find_edges(y > i * level, c.FS / 1e6)))
         for n, (_, data) in got.items():
-            if n < 4 and data == sent[n]: ok += 1
+            if n < BLOCKS and data == sent[n]: ok += 1
             else: wrong += 1
-    bits = bursts * 4 * codec.PAYLOAD * 8
-    return ok / (bursts * 4), wrong, bits / air / 1e3, p * 1e-9 * lit / bits * 1e15
+    bits = bursts * BLOCKS * k.payload * 8
+    return ok / (bursts * BLOCKS), wrong, bits / air / 1e3, p * 1e-9 * lit / bits * 1e15

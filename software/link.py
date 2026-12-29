@@ -5,6 +5,7 @@ import time
 
 import numpy as np
 
+import blocks as big
 import codec
 import edgecode
 from receive import find_flashes
@@ -153,7 +154,7 @@ class GapLink:
         self.wobble_ns = self.speed = None
         self.log = []                       # (step in us, blocks arriving, kbit/s) for each speed tested
 
-    code, steps, per_burst = staticmethod(codec.get), codec.STEPS, BURST
+    code, steps, per_burst, payload = staticmethod(codec.get), codec.STEPS, BURST, codec.PAYLOAD
 
     def exchange(self, blocks, c, tries):
         """Send blocks as one burst. -> (blocks that arrived, flashes rebuilt, us of laser time, flashes sent, flashes seen)"""
@@ -185,14 +186,14 @@ class GapLink:
         for step in self.steps:
             c, arrived, air = self.code(step), 0, 0
             for _ in range(TEST_BURSTS):
-                data = [os.urandom(codec.PAYLOAD) for _ in range(BURST)]
+                data = [os.urandom(self.payload) for _ in range(self.per_burst)]
                 got, _, us, _, _ = self.exchange(c.split(b"".join(data)), c, 300)
                 arrived += sum(got.get(i, (0, None))[1] == d for i, d in enumerate(data))
                 air += us
-            speed = arrived * codec.PAYLOAD * 8000 / air
-            self.log.append((c.step_us, arrived / (BURST * TEST_BURSTS), speed))
+            speed = arrived * self.payload * 8000 / air
+            self.log.append((c.step_us, arrived / (self.per_burst * TEST_BURSTS), speed))
             tested.append((step, speed))
-            if arrived == BURST * TEST_BURSTS:
+            if arrived == self.per_burst * TEST_BURSTS:
                 break                       # a wider step can only be slower
         # the steadiest step that gives at least 90% of the best speed
         best = max(speed for _, speed in tested)
@@ -205,7 +206,7 @@ class GapLink:
         """-> (message received or None, stats). Each resend goes one speed slower.
         on_blocks(new, count) is called after every burst with the blocks that arrived."""
         speeds = self.steps[self.steps.index(self.step):]
-        count = max(1, -(-len(message) // codec.PAYLOAD))
+        count = max(1, -(-len(message) // self.payload))
         todo, got = list(range(count)), {}
         st = {"flashes": 0, "lost": 0, "rebuilt": 0, "resent": 0, "air_us": 0, "seconds": time.time()}
         for attempt in range(tries):
@@ -232,19 +233,25 @@ class GapLink:
 class EdgeLink(GapLink):
     """The edge code over a beam: the length of each flash carries data too. Faster than the gap code."""
 
-    code, steps = staticmethod(edgecode.get), edgecode.STEPS
-    per_burst = 8           # blocks share a burst, so a longer one survives longer blockages
+    steps, per_burst = edgecode.STEPS, 3    # three blocks fit in one recording at full detail
 
     def __init__(self, beam):
         super().__init__(beam)
-        self.edge_fix = edgecode.EdgeFix()
+        self.edge_fix, self.parity = edgecode.EdgeFix(), big.PARITY
+
+    def code(self, step):
+        return edgecode.get(step, self.parity)
+
+    @property
+    def payload(self):
+        return big.get(self.parity).payload
 
     def learn(self):
         """Send known bursts. Learns how the laser switches, and measures the wobble that is left."""
         runs, flashes, sent = [], 0, 0
         for n in range(12):
             c = self.code(edgecode.KNOWN[n % 3])
-            burst = c.burst(c.split(os.urandom(codec.PAYLOAD)))
+            burst = c.burst(c.split(os.urandom(self.payload)))
             on, off = edgecode.find_edges(*self.beam.record(c.pulses(burst)))
             flashes, sent = flashes + len(on), sent + len(burst)
             run = edgecode.match(on, off, *c.times(burst))
@@ -252,6 +259,7 @@ class EdgeLink(GapLink):
                 runs.append(run)
         if flashes < sent / 4:
             raise NoSignal
+        self.parity = big.STRONG if flashes < 0.965 * sent else big.PARITY
         self.edge_fix.learn(runs)
         if runs:
             self.wobble_ns = self.edge_fix.spread(runs) * 1000

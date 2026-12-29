@@ -1,7 +1,8 @@
-"""Speed and light per bit for every pattern: 1,200 fresh blocks at each brightness, with 95% ranges.
+"""Speed and light per bit for every pattern: about 600 fresh blocks at each brightness (1,200 for the gap code, whose blocks are smaller), with 95% ranges.
 
-All use the same laser, sensor, noise, 60 ns of wobble, message blocks, repair
-code and second-choice decoding. "Light needed" is the dimmest level where 99%
+All use the same laser, sensor, noise and 60 ns of wobble. The edge code, on-off
+keying and PPM share the same 190-byte blocks, repair and decoding of doubtful
+readings. The gap code keeps its own 47-byte blocks. "Light needed" is the dimmest level where 99%
 of blocks arrive, and stay above 99% at every brighter level tested. The range
 runs from the dimmest level that could be at 99% to the first that surely is,
 going by 95% intervals. Writes light_range.json.
@@ -15,7 +16,7 @@ import ppm_repair as q
 import with_repair as w
 from compare_codes import interval
 
-WOBBLE, PARTS, BURSTS = 60, 6, 50
+WOBBLE, PARTS = 60, 6
 ROWS = {"On-off keying": ("onoff", [5, 6, 7, 8, 9, 10, 11, 12]),
         "Gap code, 1.0 us": (5, [18, 20, 22, 24, 26, 28, 30, 33]),
         "Gap code, 0.8 us": (4, [22, 24, 26, 28, 30, 32, 35, 38]),
@@ -27,7 +28,7 @@ ROWS = {"On-off keying": ("onoff", [5, 6, 7, 8, 9, 10, 11, 12]),
         "Edge code, 0.4 us": (("edge", 2), [65, 72, 80, 90, 100, 115, 130, 150]),
         "64-PPM, 1.0 us": (("fine", 1.0, 6), [13, 14, 15, 16, 18, 20, 23]),
         "64-PPM, 0.6 us": (("fine", 0.6, 6), [18, 20, 22, 24, 26, 29, 32]),
-        "64-PPM, 0.4 us": (("fine", 0.4, 6), [26, 29, 32, 36, 40, 45, 52]),
+        "64-PPM, 0.4 us": (("fine", 0.4, 6), [36, 40, 45, 52, 60, 68]),
         "32-PPM, 0.4 us": (("fine", 0.4, 5), [32, 36, 40, 45, 50, 56, 64]),
         "16-PPM, 1.0 us": (("fine", 1.0, 4), [13, 15, 17, 19, 21, 24, 27]),
         "16-PPM, 0.8 us": (("fine", 0.8, 4), [15, 17, 19, 21, 24, 27, 31]),
@@ -36,15 +37,20 @@ ROWS = {"On-off keying": ("onoff", [5, 6, 7, 8, 9, 10, 11, 12]),
         "4-PPM, 10 us": (("slots", 2), [4, 5, 6, 7, 8, 9, 10]),
         "64-PPM, 10 us": (("slots", 6), [4, 5, 6, 7, 8, 9, 10])}
 
+def size(kind):
+    """-> (bursts per job, blocks per burst)"""
+    return (50, 4) if isinstance(kind, int) else (34, e.BLOCKS)
+
 def job(a):
     kind, p, part = a
+    bursts = size(kind)[0]
     if kind == "onoff":
-        return f.run(p, WOBBLE, BURSTS, (part + 1,))
+        return f.run(p, WOBBLE, bursts, (part + 1,))
     if isinstance(kind, tuple) and kind[0] == "edge":
-        return e.run(kind[1], p, WOBBLE, BURSTS, (part + 1,))
+        return e.run(kind[1], p, WOBBLE, bursts, (part + 1,))
     if isinstance(kind, tuple):
-        return q.run(kind, p, WOBBLE, BURSTS, (part + 1,))
-    return w.run("shape", kind, p, WOBBLE, BURSTS, (part + 1,))
+        return q.run(kind, p, WOBBLE, bursts, (part + 1,))
+    return w.run("shape", kind, p, WOBBLE, bursts, (part + 1,))
 
 def summary(rows):
     """-> (light needed, low end, high end) in fJ per bit; None where the test did not reach it"""
@@ -60,12 +66,12 @@ if __name__ == "__main__":
     jobs.sort(key=lambda j: j[0] != ("slots", 6))               # the slowest first
     with ProcessPoolExecutor(6) as ex:
         got = dict(zip(jobs, ex.map(job, jobs)))
-    out, n = json.load(open(path)) if chosen is not ROWS and os.path.exists(path) else {}, PARTS * BURSTS * 4
+    out = json.load(open(path)) if chosen is not ROWS and os.path.exists(path) else {}
     for name, (s, ps) in chosen.items():
-        rows = []
+        rows, n = [], PARTS * size(s)[0] * size(s)[1]
         for p in ps:
             r = [got[s, p, k] for k in range(PARTS)]
-            good = round(sum(x[0] for x in r) * BURSTS * 4)
+            good = round(sum(x[0] for x in r) * n / PARTS)
             lo, hi = interval(good, n)
             rows.append(dict(nw=p, share=good / n, low=lo, high=hi, wrong=sum(x[1] for x in r),
                              kbps=float(sum(x[2] for x in r) / PARTS), fj_per_bit=float(sum(x[3] for x in r) / PARTS)))

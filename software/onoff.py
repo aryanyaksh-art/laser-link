@@ -1,23 +1,22 @@
 """On-off keying: the ordinary way, for a fair comparison.
 
 Light on for 1, off for 0, 10 us each: the fastest a 50 kHz laser allows. It
-uses the same blocks, repair code and recording as the gap code, so the only
+uses the same blocks, repair and recording as the edge code, so the only
 difference is how the bits become light.
 """
 import numpy as np
 
+import blocks
 import codec
 
 SLOT_US = 10
 MARK = [1, 1, 1, 1, 1, 0, 0, 1, 1, 0, 1, 0, 1]      # Barker code: shows where the burst starts
 
 
-def burst(message_blocks):
-    """list of 63-symbol blocks -> bits"""
+def burst(some):
+    """list of blocks (see blocks.py) -> bits"""
     bits = list(MARK)
-    for block in message_blocks:
-        for s in block:
-            bits += [s >> i & 1 for i in range(5, -1, -1)]
+    bits += np.unpackbits(blocks.mix(some).astype(np.uint8)).tolist()
     return bits + [0]
 
 
@@ -30,12 +29,12 @@ def pulses(bits):
     return [(int(b - a) * slot, int(c - a) * slot) for a, b, c in zip(on, off, following)]
 
 
-def decode(x, rate_mhz, blocks):
+def decode(x, rate_mhz, n_blocks, parity=None):
     """0/1 samples -> {index: (last, data)}"""
     n = int(round(SLOT_US * rate_mhz))
     x = np.asarray(x, np.float32) * 2 - 1
     total = np.concatenate(([0], np.cumsum(x, dtype=np.float64)))
-    count = len(MARK) + blocks * codec.N * 6
+    count = len(MARK) + n_blocks * blocks.SIZE * 8
     late = len(x) - count * n
     if late < 1:
         return {}
@@ -45,13 +44,14 @@ def decode(x, rate_mhz, blocks):
     s = int(np.median(np.flatnonzero(score >= score.max() - 0.5)))
     light = at(s, np.arange(len(MARK), count))
     out = {}
-    for part in light.reshape(blocks, codec.N * 6):
-        def open_with(flipped):
-            bits = part > 0
-            bits[list(flipped)] ^= True
-            fixed = codec.rs_decode((bits.reshape(-1, 6) @ (1 << np.arange(5, -1, -1))).tolist(), [])
-            return codec._open_block(fixed) if fixed else None
-        got = open_with(()) or codec.second_choice(open_with, np.argsort(np.abs(part), kind="stable").tolist())
+    light = light.reshape(-1, n_blocks, 8)
+    for c in range(n_blocks):
+        part = light[:, c]
+        word = np.packbits(part > 0, axis=1).ravel()
+        # the least certain bits, read the other way
+        doubts = [{int(k // 8): int(word[k // 8]) ^ 128 >> int(k % 8)} for k in np.argsort(np.abs(part), axis=None, kind="stable")[:32]]
+        got = blocks.get(parity).open(word, (), doubts)
         if got:
-            out[got[0]] = got[1], got[2]
+            (index, last, data), _ = got
+            out[index] = last, data
     return out

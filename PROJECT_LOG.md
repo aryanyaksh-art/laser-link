@@ -289,3 +289,20 @@
 3. The top speed also needs less light now: 196 fJ per bit, down from 218. That is 3.8 times on-off keying.
 4. The first version was worse at 4.0 µs steps, 80 to 90% of blocks. A lost flash could be put in the wrong gap, and with spread blocks that hurt all of them. The decoder now tries the other gaps it fits, and accepts one only if at least two blocks open. That brought it back to 91 to 100%.
 5. At the very edge of what it can take, such as a 9 µs laser at 0.4 µs steps, the spread code does worse (40% before, 12% now). Blocks now tend to arrive or fail together.
+
+### Less overhead
+
+**Did**
+- Worked out where the bits go. Headers took 11% and repair 13%, so only 76% was data.
+- Wrote `software/blocks.py`: blocks of 190 bytes with one short header and a longer repair code. One flash and the gap after it now hold exactly one byte.
+- Gave on-off keying and PPM the same blocks and repair, to keep the comparison fair, and measured them all again.
+- Measured seven amounts of repair (`tests/link/repair_amount.py`). The app uses 24 bytes a block, and changes to 40 by itself on a beam that loses many flashes.
+
+**Learned** (all simulated)
+1. The edge code went from 232 to 257 kbit/s with the same light per bit. On a very steady beam it reaches 291.
+2. On-off keying gained too, from 76 to 85 kbit/s, so the edge code is still 3 times as fast, not more.
+3. With 16 repair bytes it would reach 270 kbit/s, but then a blocked beam with a few lost flashes breaks it. 24 is the least that keeps what the old code could survive.
+4. Blocked beams got better: 60 flashes in a row, up from 40.
+5. Testing more lengths of blockage found an old bug. The code survived 40 or 60 blocked flashes but not 50, because a frame has 48 flashes and losing 50 looked like losing 2. Fixed, with a test.
+6. The bigger blocks make the limits sharper. At 0.4 µs steps with 100 ns of wobble, half the blocks used to arrive and now none do. The beam test then picks a wider step.
+7. The gap code still has its old small blocks, so PPM with the new ones has caught up with it.

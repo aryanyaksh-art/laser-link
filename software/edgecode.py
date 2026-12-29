@@ -5,38 +5,36 @@ carries data. Here both edges do. Each flash and each gap lasts 10 us plus 0 to
 15 steps, which is 4 bits. Flashes still start at least 20 us apart, and the
 light is never on or off for less than 10 us, the same limits as on-off keying.
 
-The blocks and the Reed-Solomon repair are the ones in codec.py. A burst is made
-of frames: one extra long flash, then 95 lengths of 4 bits. The blocks take turns
-in them, one symbol each, so a blocked stretch costs every block a little. A lost
-flash can never look like the long flash, because losing light only makes gaps longer.
+The blocks and their repair are in blocks.py. A burst is made of frames: one
+extra long flash, then 95 lengths. Each flash and the gap after it hold one byte.
+The blocks take turns, one byte each, so a blocked stretch costs every block a
+little. A lost flash can never look like the long flash, because losing light
+only makes gaps longer.
 
 A lost flash joins gap + flash + gap into one long gap. The decoder works out
-how many flashes are missing, rebuilds them from the parity, and checks that
-the rebuilt lengths add up to the long gap it saw.
+how many flashes are missing, and the repair rebuilds them.
 """
 from functools import lru_cache
 
 import numpy as np
 
+import blocks
 import codec
 
 SHORTEST_US = 10
 LEVELS = 16
-PARTS = 95                                  # lengths of 4 bits per block (63 x 6 bits, plus 2 spare)
-FLASHES = 48                                # flashes per block, with the long one
+PARTS = 95                                  # lengths of 4 bits per frame
+FLASHES = 48                                # flashes per frame, with the long one
+FRAMES = 4                                  # frames per block
+PAIRS = 47                                  # bytes per frame held by a flash and the gap after it
 MARGIN = 4                                  # steps between the longest data flash and the long flash
 MOVES = 40                                  # other places to try for a lost flash
-SPARE = 1                                   # parity kept back to confirm a guess
 MOST = 7                                    # most flashes lost in a row that can be bridged
 _LOSS, _JUMP, _ODD = codec._LOSS, codec._JUMP, 7.0
 STEPS = (1,) + codec.STEPS                  # step sizes to choose from, fastest first
 KNOWN = (2, 3, 5)                           # step sizes of the known bursts that teach the timing fix
 GRAY = [i ^ i >> 1 for i in range(LEVELS)]  # neighbouring lengths differ in one bit
 UNGRAY = [GRAY.index(i) for i in range(LEVELS)]
-TOUCHES = [sorted({4 * i // 6, (4 * i + 3) // 6} - {63}) for i in range(PARTS)]     # symbols each length holds
-
-
-PARTS_OF = [[i for i in range(PARTS) if t in TOUCHES[i]] for t in range(codec.N)]   # lengths each symbol sits in
 
 
 # --- receiver ---
@@ -222,7 +220,9 @@ def _snap(on, off):
 
 
 class EdgeCodec:
-    def __init__(self, step=5):
+    def __init__(self, step=5, parity=None):
+        self.blocks = blocks.get(parity)
+        self.payload = self.blocks.payload                      # data bytes per block
         self.step = step                                        # ticks of 0.2 us
         self.base = -(-round(SHORTEST_US / codec.TICK_US) // step)
         self.sync = self.base + LEVELS - 1 + MARGIN
@@ -233,28 +233,21 @@ class EdgeCodec:
         return self.step * codec.TICK_US
 
     # --- sending ---
-    def lengths(self, syms):
-        bits = 0
-        for s in syms:
-            bits = bits << 6 | s
-        bits <<= 2
-        return [self.base + UNGRAY[bits >> 4 * (PARTS - 1 - i) & 15] for i in range(PARTS)]
-
     def split(self, message):
-        """bytes -> list of blocks. A block is 63 symbols, repair included."""
-        parts = [message[i:i + codec.PAYLOAD] for i in range(0, len(message), codec.PAYLOAD)] or [b""]
-        out = []
-        for i, p in enumerate(parts):
-            out.append(codec._block_symbols(i, i == len(parts) - 1, p))
-        return out
+        """bytes -> list of blocks, repair included"""
+        return self.blocks.split(message)
 
-    def burst(self, blocks):
-        """Blocks -> list of (flash, gap) in steps. The blocks take turns, one symbol each, so a blocked
-        stretch costs every block a little instead of wiping out one. One more long flash closes the burst."""
-        stream, out = [s for turn in zip(*blocks) for s in turn], []
-        for i in range(0, len(stream), codec.N):
-            a = [self.sync] + self.lengths(stream[i:i + codec.N])
-            out += zip(a[::2], a[1::2])
+    def burst(self, some):
+        """Blocks -> list of (flash, gap) in steps. One more long flash closes the burst."""
+        stream = blocks.mix(some)
+        frames = FRAMES * len(some)
+        size = self.base + np.array(UNGRAY)
+        pairs = size[np.column_stack((stream >> 4, stream & 15))]
+        first = pairs[PAIRS * frames:].ravel()                  # the gap after each long flash holds half a byte
+        out = []
+        for f in range(frames):
+            out.append((self.sync, int(first[f])))
+            out += map(tuple, pairs[PAIRS * f:PAIRS * (f + 1)].tolist())
         return out + [(self.sync, self.base)]
 
     def pulses(self, burst):
@@ -273,7 +266,7 @@ class EdgeCodec:
     # --- receiving ---
     def _costs(self):
         """How likely is a dark time, if n flashes were lost and the next flash seen is at place p?"""
-        top = (2 * MOST + 1) * (self.base + LEVELS) + 3 * self.sync
+        top = (2 * MOST + 1) * (self.base + LEVELS) + 3 * self.sync + 2 * LEVELS
         one, sync = np.zeros(top), np.zeros(top)
         one[self.base:self.base + LEVELS] = 1 / LEVELS
         sync[self.sync] = 1
@@ -288,6 +281,8 @@ class EdgeCodec:
                     if key not in kinds:
                         kinds[key] = np.convolve(kinds[d, 0], sync)[:top] if key[1] else self._add(kinds, d, one, top)
                 self.cost[n, p] = _LOSS * n - np.log(kinds[d, s] + 1e-6)
+                longest = d * (self.base + LEVELS) + s * self.sync
+                self.cost[n, p, longest + LEVELS:] = 2 * _JUMP      # far too long for this: we lost our place
         self.before = (np.arange(FLASHES) - 1 - np.arange(MOST + 1)[:, None]) % FLASHES
 
     @staticmethod
@@ -298,7 +293,7 @@ class EdgeCodec:
         return kinds[d, 0]
 
     def _place(self, whole):
-        """Which place in a block does each flash seen belong to? -> (places, flashes lost before each; -1: lost our place).
+        """Which place in a frame does each flash seen belong to? -> (places, flashes lost before each; -1: lost our place).
         The place is -1 for a flash that was never sent."""
         n = len(whole)
         lit = whole[:, 1] - whole[:, 0]
@@ -359,29 +354,6 @@ class EdgeCodec:
             number[a:b] = max(f, 0) * FLASHES + places[a] + steps if b - a > 2 or n < 4 else -1
         return number
 
-    def _symbols(self, values, known):
-        """Lengths of the whole burst, 95 a frame -> symbols, and which of them are known"""
-        bits = (values[:, :, None] >> np.arange(3, -1, -1) & 1).reshape(len(values), -1)[:, :6 * codec.N]
-        sure = np.repeat(known, 4, 1)[:, :6 * codec.N]
-        return (bits.reshape(-1, 6) @ (1 << np.arange(5, -1, -1))), sure.reshape(-1, 6).all(1)
-
-    def _repair(self, word, erased, guess):
-        """63 symbols -> (index, last, data), the repaired symbols, and whether it took all the parity. Or None.
-        guess: some edges were moved. Then a block with gaps must leave some parity over to confirm
-        the result, because parity that is all used up fits any guess."""
-        if len(erased) > codec.PARITY:
-            return None
-        fixed = codec.rs_decode(word, erased)
-        if fixed is None:
-            return None
-        gaps = set(erased)
-        changed = sum(a != b for i, (a, b) in enumerate(zip(word, fixed)) if i not in gaps)
-        tight = bool(erased) and len(erased) + 2 * changed > codec.PARITY - SPARE
-        if guess and tight:
-            return None
-        got = codec._open_block(fixed)
-        return got and (got, fixed, tight)
-
     def _moves(self, whole, number, gone):
         """With coarse steps, a gap that hides a lost flash can look like a normal gap, so the loss may be
         put in the wrong place. -> other ways to number the flashes, the most likely first"""
@@ -403,58 +375,39 @@ class EdgeCodec:
             other[a:b] += by
             yield other
 
-    def _open(self, number, edge, away, gone, n, guesses=(False, True)):
-        """Try to read a burst of n blocks. -> {place in the burst: (index, last, data)}"""
+    def _open(self, number, edge, away, gone, frames, guesses=(False, True)):
+        """Try to read a burst of this many frames. -> {place in the burst: (index, last, data)}"""
+        n, end = frames // FRAMES, frames * FLASHES
         # which edges bound each length? Flash g has two: 2g is its light, 2g + 1 the dark after it.
-        ends = np.full((n * 2 * FLASHES, 2), -1)
-        checks = []
-        real = [e for e in range(len(number)) if 0 <= number[e] <= n * FLASHES]
-        for e in real:
-            if number[e] < n * FLASHES:
-                ends[2 * number[e]] = 2 * e, 2 * e + 1
-        for e in range(1, len(number)):
-            g, h = number[e - 1], number[e]
-            if g < 0 or h > n * FLASHES or gone[e] < 0 or h <= g:
-                continue
-            if h == g + 1:
-                ends[2 * g + 1] = 2 * e - 1, 2 * e
-            else:
-                checks.append((2 * g + 1, 2 * h, 2 * e - 1, 2 * e))
-        ends = ends.reshape(n, 2 * FLASHES, 2)[:, 1:].reshape(-1, 2)            # without the long flashes
-        size = edge[ends[:, 1]] - edge[ends[:, 0]] - self.base
-        known = (ends[:, 0] >= 0) & (size >= 0) & (size < LEVELS)
-        gray = np.array(GRAY)
-        def read(size, known):
-            return self._symbols(np.where(known, gray[np.clip(size, 0, LEVELS - 1)], 0).reshape(n, PARTS), known.reshape(n, PARTS))
-        symbols, sure = read(size, known)
+        ends = np.full((2 * end, 2), -1)
+        e = np.flatnonzero((number >= 0) & (number < end))
+        ends[2 * number[e]] = np.column_stack((2 * e, 2 * e + 1))
+        e = np.flatnonzero((number[:-1] >= 0) & (number[1:] <= end) & (gone[1:] >= 0) & (np.diff(number) == 1)) + 1
+        ends[2 * number[e - 1] + 1] = np.column_stack((2 * e - 1, 2 * e))
+        # two lengths a byte, in the order that burst() wrote them
+        ends = ends.reshape(frames, 2 * FLASHES, 2)
+        ends = np.concatenate((ends[:, 2:].reshape(-1, 2), ends[:, 1]))
+        def read():
+            size = edge[ends[:, 1]] - edge[ends[:, 0]] - self.base
+            known = (ends[:, 0] >= 0) & (size >= 0) & (size < LEVELS)
+            half = np.where(known, np.array(GRAY)[np.clip(size, 0, LEVELS - 1)], 0)
+            return size, known, half[::2] << 4 | half[1::2], known[::2] & known[1::2]
+        size, known, value, sure = read()
         # what would change if a doubtful edge were moved to its second choice?
         where = {}
-        for i in np.flatnonzero(ends[:, 0] >= 0):
-            where.setdefault(int(ends[i, 0]), []).append((int(i), -1))
-            where.setdefault(int(ends[i, 1]), []).append((int(i), 1))
+        for i in np.flatnonzero(ends[:, 0] >= 0).tolist():
+            where.setdefault(int(ends[i, 0]), []).append((i, -1))
+            where.setdefault(int(ends[i, 1]), []).append((i, 1))
         def moved(e):
-            """-> {symbol number: new value or None} if edge e moves"""
-            to, out = (1 if away[e] > 0 else -1), {}
-            for i, sign in where[e]:
-                v = size[i] + sign * to
-                f, part = divmod(i, PARTS)
-                for t in TOUCHES[part]:
-                    k = f * codec.N + t
-                    old = out.get(k, symbols[k] if sure[k] else None)
-                    if not 0 <= v < LEVELS:
-                        out[k] = None
-                    elif old is not None or known_but(k, i):
-                        old = int(symbols[k]) if old is None else int(old)
-                        shift = 6 * (t + 1) - 4 * (part + 1)    # where these 4 bits sit in the symbol
-                        mask = (15 << shift if shift >= 0 else 15 >> -shift) & 63
-                        bits = (int(gray[v]) << shift if shift >= 0 else int(gray[v]) >> -shift) & 63
-                        out[k] = old & ~mask | bits
+            """-> {byte number: new value or None} if edge e moves"""
+            to = 1 if away[e] > 0 else -1
+            new, out = {i: size[i] + sign * to for i, sign in where[e]}, {}
+            for k in {i // 2 for i in new}:
+                a, b = (new.get(i, size[i] if known[i] else -1) for i in (2 * k, 2 * k + 1))
+                out[k] = GRAY[a] << 4 | GRAY[b] if 0 <= a < LEVELS and 0 <= b < LEVELS else None
             return out
-        def known_but(k, i):
-            f, t = divmod(k, codec.N)
-            return all(known[f * PARTS + p] for p in PARTS_OF[t] if f * PARTS + p != i)
         doubts = sorted((e for e in where if abs(away[e]) > 0.2), key=lambda e: -abs(away[e]))
-        out, truth, unsure = {}, {}, set()
+        out, truth = {}, {}
         for guess in guesses:
             again = True
             while again:
@@ -462,67 +415,29 @@ class EdgeCodec:
                 for c in range(n):
                     if c in out:
                         continue
-                    word = [int(v) for v in symbols[c::n]]
-                    erased = np.flatnonzero(~sure[c::n]).tolist()
-                    got = self._repair(word, erased, False)
-                    if not got and guess and len(erased) < codec.PARITY:
-                        swaps = []
+                    others = []
+                    if guess:
                         for e in doubts:
-                            swap = {k // n: v for k, v in moved(e).items() if k % n == c and (not sure[k] or v != symbols[k])}
-                            if swap:
-                                swaps.append(swap)
-                            if len(swaps) == codec.DOUBTS:
-                                break
-                        def open_with(some):
-                            other, gaps = word[:], set(erased)
-                            for swap in some:
-                                for j, v in swap.items():
-                                    if v is None:
-                                        gaps.add(j)
-                                    else:
-                                        other[j] = v
-                                        gaps.discard(j)
-                            return self._repair(other, sorted(gaps), True)
-                        got = codec.second_choice(open_with, swaps)
+                            d = {k // n: v for k, v in moved(e).items() if k % n == c and (not sure[k] or v != value[k])}
+                            if d:
+                                others.append(d)
+                                if len(others) == 2 * self.blocks.parity:
+                                    break
+                    got = self.blocks.open(value[c::n], np.flatnonzero(~sure[c::n]).tolist(), others)
                     if not got:
                         continue
-                    out[c], fixed, tight = got
-                    if tight:
-                        unsure.add(c)
-                    truth.update((j * n + c, v) for j, v in enumerate(fixed))
+                    out[c], fixed = got
+                    truth.update((j * n + c, v) for j, v in enumerate(fixed.tolist()))
                     again = True
                     # what this block really said may show that an edge was misread, which helps its neighbours
+                    if len(out) == n:
+                        break
                     for e in doubts[:]:
                         new = {k: v for k, v in moved(e).items() if k in truth}
-                        if new and all(v == truth[k] for k, v in new.items()) and any(not sure[k] or symbols[k] != truth[k] for k in new):
+                        if new and all(v == truth[k] for k, v in new.items()) and any(not sure[k] or value[k] != truth[k] for k in new):
                             edge[e] += 1 if away[e] > 0 else -1
                             doubts.remove(e)
-                            size = edge[ends[:, 1]] - edge[ends[:, 0]] - self.base
-                            known = (ends[:, 0] >= 0) & (size >= 0) & (size < LEVELS)
-                            symbols, sure = read(size, known)
-        # A block that used all its parity has nothing left to confirm it.
-        # Its rebuilt lengths must add up to the long gap that was seen.
-        if unsure:
-            sent = {}
-            for a, b, i, j in checks:
-                total, blocks = 0, set()
-                for slot in range(a, b):
-                    f, part = divmod(slot, 2 * FLASHES)
-                    if part == 0:
-                        total += self.sync
-                        continue
-                    need = [f * codec.N + t for t in range(codec.N)]
-                    touch = [f * codec.N + t for t in TOUCHES[part - 1]]
-                    if any(k not in truth for k in touch):
-                        break
-                    blocks.update(k % n for k in touch)
-                    if f not in sent:
-                        sent[f] = self.lengths([truth.get(k, 0) for k in need])
-                    total += sent[f][part - 1]
-                else:
-                    if abs(total - int(edge[j] - edge[i])) > 1:
-                        for c in blocks & unsure:
-                            out.pop(c, None)
+                            size, known, value, sure = read()
         return out
 
     def decode(self, on, off):
@@ -549,21 +464,20 @@ class EdgeCodec:
         last = number.max()
         if last < 1:
             return out, rebuilt
-        n = max(1, -(-int(last) // FLASHES))
+        seen = -(-int(last) // FLASHES)
+        frames = -(-seen // FRAMES) * FRAMES
         # usually the first and last flash were seen. If not, the burst was longer than it looks.
         best = {}
-        for early, late in ((0, 0), (0, 1), (1, 0), (1, 1), (2, 0), (0, 2)):
+        for early in range(frames - seen + 1):
             shifted = np.where(number >= 0, number + early * FLASHES, -1)
-            got = self._open(shifted, edge.copy(), away, gone, n + early + late)
-            if len(got) > len(best):
-                best = got
+            best = self._open(shifted, edge.copy(), away, gone, frames)
             if best:
                 break
+        n = frames // FRAMES
         if len(best) < n:
             for other in self._moves(whole, number, gone):
-                # two blocks must open, so that many tries cannot let wrong data in
-                if len(self._open(other, edge.copy(), away, gone, n, (False,))) >= max(2, len(best) + 1):
-                    best = self._open(other, edge.copy(), away, gone, n)
+                if len(self._open(other, edge.copy(), away, gone, frames, (False,))) > len(best):
+                    best = self._open(other, edge.copy(), away, gone, frames)
                     number = other
                     break
         for index, final, data in best.values():
@@ -574,5 +488,5 @@ class EdgeCodec:
 
 
 @lru_cache(None)
-def get(step):
-    return EdgeCodec(step)
+def get(step, parity=None):
+    return EdgeCodec(step, parity)

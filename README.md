@@ -10,7 +10,7 @@
 
 # Laser Link
 
-A cheap laser can only flash so many times a second. This project gets more data out of every flash by putting the message in **the timing of the flashes**: how long each one lasts, and how long the dark gap after it is. In simulation it sends data **3 times as fast as on-off keying**, the ordinary way, with the same laser, sensor and repair code. The top speed takes 4.3 times the light per bit. A gentler setting is 2.3 times as fast for 1.7 times the light, and a very steady beam reaches 3.5 times.
+A cheap laser can only flash so many times a second. This project gets more data out of every flash by putting the message in **the timing of the flashes**: how long each one lasts, and how long the dark gap after it is. In simulation it sends data **3 times as fast as on-off keying**, the ordinary way, with the same laser, sensor, blocks and repair. The top speed takes 4.1 times the light per bit. A gentler setting is 2.3 times as fast for 1.7 times the light, and a very steady beam reaches 3.4 times.
 
 The code, circuit and tests are done. The parts are ordered, and the real link is next.
 
@@ -29,20 +29,19 @@ The picture shows the word "photon" sent all three ways with 0.6 µs steps, befo
 
 ## Results
 
-<p align="center"><img src="tests/link/comparison.png" alt="Speed against light needed per bit for the edge code, the gap code, 16-PPM and on-off keying" width="90%"></p>
+<p align="center"><img src="tests/link/comparison.png" alt="Speed against light needed per bit for the edge code, 16-PPM and on-off keying" width="90%"></p>
 
 | With repair data included | Speed | Light per bit |
 |---|---|---|
-| On-off keying | 76 kbit/s | 51 fJ |
-| 16-PPM, the fastest PPM tested | 87 to 117 kbit/s | 63 to 211 fJ |
-| Gap code, 0.8 µs steps | 98 kbit/s | 59 fJ |
-| Gap code, 0.4 µs steps | 135 kbit/s | 164 fJ |
-| Edge code, 1.0 µs steps | 173 kbit/s | 88 fJ |
-| **Edge code, 0.4 µs steps** | **232 kbit/s** | 196 fJ |
+| On-off keying | 85 kbit/s | 47 fJ |
+| 16-PPM, the best all-round PPM tested | 97 to 130 kbit/s | 56 to 189 fJ |
+| Gap code, 0.4 µs steps (older, smaller blocks) | 135 kbit/s | 164 fJ |
+| Edge code, 1.0 µs steps | 191 kbit/s | 79 fJ |
+| **Edge code, 0.4 µs steps** | **257 kbit/s** | 195 fJ |
 
-- **It beats PPM on speed too.** The edge code is 1.7 to 2 times as fast as the best PPM at similar light.
-- **It repairs itself.** With 2% of flashes lost, 99% of blocks still arrive.
-- **It survives a blocked beam.** Every block is spread over the whole burst, so 40 flashes in a row can be blocked (about 1 ms) and 99% of blocks still arrive on the first try.
+- **It beats PPM on speed too.** The edge code is 1.8 to 2 times as fast as the best PPM at similar light.
+- **It repairs itself.** With 2% of flashes lost, every block in the test still arrived. If the beam loses more, the link adds repair data by itself.
+- **It survives a blocked beam.** Every block is spread over the whole burst, so 60 flashes in a row can be blocked (about 1.6 ms) and over 99% of blocks still arrive on the first try.
 - **It rejects false flashes.**
 - **It rejects wrong data.** None got through in any test of the final code.
 - **It learns the laser.** Cheap lasers can switch slowly, which blurs the timing. The link measures this from a few known bursts and corrects it, so it now works with a laser more than twice as slow as before.
@@ -85,7 +84,7 @@ Follow the **[picture build guide](docs/build-guide.md)**: one wire, then an LED
 
 | Folder | What it holds |
 |---|---|
-| [`software/`](software) | The code: [`codec.py`](software/codec.py) (gap code and repair), [`edgecode.py`](software/edgecode.py) (edge code), [`receive.py`](software/receive.py) (finds flashes), [`onoff.py`](software/onoff.py) (on-off keying), the apps, and [`check_parts.py`](software/check_parts.py) (tests each build step) |
+| [`software/`](software) | The code: [`codec.py`](software/codec.py) (gap code), [`blocks.py`](software/blocks.py) (blocks and repair), [`edgecode.py`](software/edgecode.py) (edge code), [`receive.py`](software/receive.py) (finds flashes), [`onoff.py`](software/onoff.py) (on-off keying), the apps, and [`check_parts.py`](software/check_parts.py) (tests each build step) |
 | [`software/pico/`](software/pico) | The MicroPython program for the Pico |
 | [`tests/`](tests) | [Results](tests/RESULTS.md), reviewer notebook, and the light, circuit and Pico simulations |
 | [`ml/`](ml) | A neural network for timing errors. A straight line did as well, so the link uses the line |
