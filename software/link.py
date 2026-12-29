@@ -1,0 +1,199 @@
+"""Talks to the Pico, or to a simulated beam, and tunes the gap code to it."""
+import base64
+import os
+import time
+
+import numpy as np
+
+import codec
+from receive import find_flashes
+
+BURST = 4                   # blocks per burst
+TEST_BURSTS = 3             # bursts sent to test each speed
+RATES = (25, 12.5, 5, 2.5, 1)  # MHz, recording speeds to choose from
+MOST_SAMPLES = 400_000      # what fits in the Pico's memory
+LEAD_US = 60                # recorded before and after the burst
+LAST = 100                  # ticks after the last flash
+
+
+class NoSignal(Exception):
+    pass
+
+
+def recording(pulses):
+    """-> (length in us, samples per us)"""
+    us = int(sum(p for _, p in pulses) * codec.TICK_US) + 2 * LEAD_US
+    return us, next((r for r in RATES if us * r <= MOST_SAMPLES), RATES[-1])
+
+
+class Demo:
+    """Simulated beam. drop: share of flashes lost, wobble: us, false: extra blips per 100 flashes,
+    noise: share of samples read wrong (a dim beam), warm: us the laser starts late after a short rest."""
+
+    def __init__(self, drop=0.01, wobble=0.06, false=0, noise=0, warm=0, seed=None):
+        self.drop, self.wobble, self.false, self.noise, self.warm = drop, wobble, false, noise, warm
+        self.r = np.random.default_rng(seed)
+
+    def record(self, pulses):
+        us, rate = recording(pulses)
+        on, period = np.array(pulses).T * codec.TICK_US
+        t = 20 + np.concatenate(([0], np.cumsum(period[:-1])))
+        rest = np.concatenate(([500], (period - on)[:-1]))
+        a = t + self.r.normal(0, self.wobble, len(t))
+        b = a + on
+        a = a + self.warm * np.exp(-rest / 25)
+        keep = self.r.random(len(t)) >= self.drop
+        a, b = a[keep], b[keep]
+        extra = self.r.uniform(20, t[-1], self.r.poisson(self.false * len(t) / 100))
+        a, b = np.concatenate((a, extra)), np.concatenate((b, extra + self.r.uniform(1, 10, len(extra))))
+        n = int(us * rate)
+        d = np.zeros(n + 1, int)
+        np.add.at(d, np.minimum((a * rate).astype(int), n), 1)
+        np.add.at(d, np.minimum((b * rate).astype(int), n), -1)
+        x = np.cumsum(d)[:n] > 0
+        if self.noise:
+            x = x ^ (self.r.random(n) < self.noise)
+        return x, rate
+
+
+class Pico:
+    def __init__(self, port):
+        import serial
+        self.s = serial.serial_for_url(port, 115200, timeout=20)
+        self.s.write(b"?\n")
+        self._reply(b"READY")
+
+    def _reply(self, start):
+        end = time.time() + 60
+        while time.time() < end:
+            line = self.s.readline().strip()
+            if line.startswith(start):
+                return line[len(start):]
+            if line.startswith(b"E"):
+                raise OSError("The Pico could not run that burst: " + line[1:].decode(errors="replace"))
+        raise OSError("No answer from the Pico. Is main.py saved on it?")
+
+    def record(self, pulses):
+        us, rate = recording(pulses)
+        # 3 ticks to raise the pin and leave the loop, 7 in all per flash
+        words = "".join("%08x" % ((p - on - 4) << 16 | on - 3) for on, p in pulses)
+        self.s.write(("S%04x%06x" % (round(rate * 10), us) + words + "\n").encode())
+        return np.unpackbits(np.frombuffer(base64.b64decode(self._reply(b"R")), np.uint8), bitorder="little"), rate
+
+
+def find_pico():
+    from serial.tools import list_ports
+    return next((p.device for p in list_ports.comports() if p.vid == 0x2E8A), None)
+
+
+def gap_pulses(gaps, step):
+    return [(50, g * step) for g in gaps] + [(50, LAST)]
+
+
+class TimingFix:
+    """Straight-line correction for when a flash was seen, learned from known patterns."""
+
+    def __init__(self):
+        self.w = np.zeros(3)
+
+    @staticmethod
+    def _look(start, width):
+        rest = np.concatenate(([200], np.minimum(np.diff(start), 200))) - 10
+        return np.column_stack((width - 10, np.exp(-rest / 25), rest / 100))
+
+    def __call__(self, start, width):
+        return start - self._look(start, width) @ self.w if len(start) else start
+
+    def learn(self, runs):
+        """runs: list of (start, width, sent gaps in us). Keeps the fix only if it helps on runs it has not seen."""
+        rows = [(np.diff(self._look(a, w), axis=0), np.diff(a) - g) for a, w, g in runs]
+        if len(rows) < 4:
+            return self
+        def fit(some):
+            x, y = np.concatenate([r[0] for r in some]), np.concatenate([r[1] for r in some])
+            ok = np.abs(y - np.median(y)) < 4 * np.median(np.abs(y)) + 0.05
+            return np.linalg.solve(x[ok].T @ x[ok] + 0.01 * np.eye(3), x[ok].T @ y[ok])
+        spread = lambda some, w: np.sqrt(np.mean(np.concatenate([np.clip(y - x @ w, -1, 1) for x, y in some]) ** 2))
+        w, test = fit(rows[::2]), rows[1::2]
+        if spread(test, w) < 0.95 * spread(test, self.w):
+            self.w = fit(rows)
+        return self
+
+
+class GapLink:
+    """The gap code over a beam. Tune it, then send."""
+
+    def __init__(self, beam):
+        self.beam, self.step, self.fix = beam, 5, TimingFix()
+        self.wobble_ns = self.speed = None
+        self.log = []                       # (step in us, blocks arriving, kbit/s) for each speed tested
+
+    def exchange(self, gaps, step):
+        """-> gaps seen, in steps"""
+        x, rate = self.beam.record(gap_pulses(gaps, step))
+        return np.diff(self.fix(*find_flashes(x, rate))) / (step * codec.TICK_US)
+
+    def tune(self):
+        """Test the beam and choose the fastest step that works well."""
+        c, runs, flashes = codec.get(5), [], 0
+        for _ in range(12):
+            gaps = c.burst(c.split(os.urandom(codec.PAYLOAD)))
+            start, width = find_flashes(*self.beam.record(gap_pulses(gaps, c.step)))
+            flashes += len(start)
+            if len(start) == len(gaps) + 1:
+                runs.append((start, width, np.array(gaps) * c.step_us))
+        if flashes < 12 * codec.N / 4:
+            raise NoSignal
+        self.fix.learn(runs)
+        if runs:
+            off = np.concatenate([np.diff(self.fix(a, w)) - g for a, w, g in runs])
+            self.wobble_ns = float(np.sqrt(np.mean(off ** 2) / 2) * 1000)       # two flashes make a gap
+        self.speed, tested = 0, []
+        for step in codec.STEPS:
+            c, arrived, air = codec.get(step), 0, 0
+            for _ in range(TEST_BURSTS):
+                data = [os.urandom(codec.PAYLOAD) for _ in range(BURST)]
+                gaps = c.burst(c.split(b"".join(data)))
+                got, _ = c.decode(self.exchange(gaps, step), tries=300)
+                arrived += sum(got.get(i, (0, None))[1] == d for i, d in enumerate(data))
+                air += c.air_us(gaps)
+            speed = arrived * codec.PAYLOAD * 8000 / air
+            self.log.append((c.step_us, arrived / (BURST * TEST_BURSTS), speed))
+            tested.append((step, speed))
+            if arrived == BURST * TEST_BURSTS:
+                break                       # a wider step can only be slower
+        # the steadiest step that gives at least 90% of the best speed
+        best = max(speed for _, speed in tested)
+        if not best:
+            raise NoSignal
+        self.step, self.speed = [t for t in tested if t[1] >= 0.9 * best][-1]
+        return self
+
+    def send(self, message, on_blocks=None, tries=6):
+        """-> (message received or None, stats). Each resend goes one speed slower.
+        on_blocks(new, count) is called after every burst with the blocks that arrived."""
+        speeds = codec.STEPS[codec.STEPS.index(self.step):]
+        count = max(1, -(-len(message) // codec.PAYLOAD))
+        todo, got = list(range(count)), {}
+        st = {"flashes": 0, "lost": 0, "rebuilt": 0, "resent": 0, "air_us": 0, "seconds": time.time()}
+        for attempt in range(tries):
+            c = codec.get(speeds[min(attempt, len(speeds) - 1)])
+            blocks = c.split(message)
+            for i in range(0, len(todo), BURST):
+                gaps = c.burst([blocks[b] for b in todo[i:i + BURST]])
+                seen = self.exchange(gaps, c.step)
+                new, rebuilt = c.decode(seen)
+                got.update(new)
+                st["flashes"] += len(gaps) + 1
+                st["lost"] += max(0, len(gaps) - len(seen))
+                st["rebuilt"] += rebuilt
+                st["air_us"] += c.air_us(gaps)
+                if on_blocks:
+                    on_blocks(new, count)
+            todo = [b for b in range(count) if b not in got]
+            if not todo:
+                break
+            if attempt < tries - 1:
+                st["resent"] += len(todo)
+        st["seconds"] = time.time() - st["seconds"]
+        return codec.join(got)[0], st

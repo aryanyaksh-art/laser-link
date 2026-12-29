@@ -1,0 +1,9 @@
+{
+  "private": true,
+  "type": "commonjs",
+  "dependencies": {
+    "rp2040js": "1.4.4",
+    "uf2": "2.0.0",
+    "tsx": "4.23.16"
+  }
+}

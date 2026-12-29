@@ -1,0 +1,12 @@
+__pycache__/
+node_modules/
+package-lock.json
+*.uf2
+*_received.*
+measurements/*_demo*
+
+# Kept on this computer only
+papers/
+OUTREACH_DRAFTS.md
+PROJECT_PLAN.md
+.claude/

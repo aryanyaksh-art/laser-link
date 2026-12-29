@@ -1,0 +1,74 @@
+[
+ {
+  "name": "On-off keying",
+  "way": "one sample",
+  "need_nw": 55,
+  "fj_per_bit": 298,
+  "kbps": 92.3,
+  "ok": 1.0
+ },
+ {
+  "name": "On-off keying",
+  "way": "vote",
+  "need_nw": 14,
+  "fj_per_bit": 76,
+  "kbps": 92.3,
+  "ok": 1.0
+ },
+ {
+  "name": "On-off keying",
+  "way": "average",
+  "need_nw": 14,
+  "fj_per_bit": 76,
+  "kbps": 92.3,
+  "ok": 1.0
+ },
+ {
+  "name": "4-PPM",
+  "way": "one sample",
+  "need_nw": 40,
+  "fj_per_bit": 217,
+  "kbps": 46.2,
+  "ok": 1.0
+ },
+ {
+  "name": "4-PPM",
+  "way": "vote",
+  "need_nw": 10,
+  "fj_per_bit": 54,
+  "kbps": 46.2,
+  "ok": 1.0
+ },
+ {
+  "name": "4-PPM",
+  "way": "average",
+  "need_nw": 10,
+  "fj_per_bit": 54,
+  "kbps": 46.2,
+  "ok": 1.0
+ },
+ {
+  "name": "64-PPM",
+  "way": "one sample",
+  "need_nw": 40,
+  "fj_per_bit": 73,
+  "kbps": 8.6,
+  "ok": 1.0
+ },
+ {
+  "name": "64-PPM",
+  "way": "vote",
+  "need_nw": 10,
+  "fj_per_bit": 18,
+  "kbps": 8.6,
+  "ok": 1.0
+ },
+ {
+  "name": "64-PPM",
+  "way": "average",
+  "need_nw": 10,
+  "fj_per_bit": 18,
+  "kbps": 8.6,
+  "ok": 1.0
+ }
+]

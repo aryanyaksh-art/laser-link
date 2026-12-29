@@ -1,0 +1,207 @@
+# Project log: Optical communications (TKS Create)
+
+**Project:** a $150 laser data link that carries data in the time between flashes.
+**Log runs:** 2026-11-21 (Day 1) to about 2026-12-21 (Day 30).
+**Format per day:** what we did, what we learned, decisions, next.
+
+---
+
+## Tools and parts
+
+### Software
+
+**Programming the Pico**
+- [MicroPython for Pico](https://micropython.org/download/RPI_PICO/): easiest way to start
+- [Arduino-Pico core](https://github.com/earlephilhower/arduino-pico): Arduino-style C++ for faster code
+- [Pico SDK (C/C++)](https://github.com/raspberrypi/pico-sdk): full speed, for precise pulse timing
+- [Pico documentation](https://www.raspberrypi.com/documentation/microcontrollers/): includes PIO, the Pico's timing hardware (8 ns steps at 125 MHz)
+- [RP2040 datasheet](https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf): PIO chapter for pulse generation
+
+**Code editors**
+- [Thonny](https://thonny.org/): simple editor for MicroPython
+- [VS Code](https://code.visualstudio.com/) + [Raspberry Pi Pico extension](https://marketplace.visualstudio.com/items?itemName=raspberry-pi.raspberry-pi-pico)
+
+**Laptop analysis (Python)**
+- [Python](https://www.python.org/)
+- [NumPy](https://numpy.org/): math on the measured data
+- [Matplotlib](https://matplotlib.org/): the graphs, including the bits-per-photon plot
+- [SciPy](https://scipy.org/): signal processing and curve fitting
+- [Jupyter](https://jupyter.org/): notebooks to keep experiments organized
+- [pySerial](https://pyserial.readthedocs.io/): read data from the Pico over USB
+- [reedsolo](https://pypi.org/project/reedsolo/): Reed-Solomon error correction
+
+**Measuring signals**
+- [PulseView (sigrok)](https://sigrok.org/wiki/PulseView): free software for cheap logic analyzers
+- [Saleae Logic](https://www.saleae.com/downloads/): alternative logic analyzer software
+
+**Circuit design**
+- [LTspice](https://www.analog.com/en/resources/design-tools-and-calculators/ltspice-simulator.html): check the photodiode amplifier before building it
+- [KiCad](https://www.kicad.org/): schematics for the build guide
+
+**Mounts and enclosures**
+- [Tinkercad](https://www.tinkercad.com/): quick 3D models for printed mounts
+- [FreeCAD](https://www.freecad.org/): more precise parts
+
+**Sharing**
+- [GitHub](https://github.com/): code, schematics and build guide
+- [DaVinci Resolve](https://www.blackmagicdesign.com/products/davinciresolve): free video editing
+
+### Hardware (target: under $150)
+
+| Part | Approx. cost | Where to look |
+|---|---|---|
+| 2× Raspberry Pi Pico (TX and RX) | ~$8–10 | [Raspberry Pi Pico](https://www.raspberrypi.com/products/raspberry-pi-pico/) |
+| Red laser diode module, 5 mW 650 nm | ~$5–10 | [Adafruit search](https://www.adafruit.com/?q=laser+diode) |
+| Logic-level MOSFET (laser driver) | ~$2 | [DigiKey search](https://www.digikey.com/en/products/result?keywords=logic%20level%20mosfet%20to-92) |
+| Fast PIN photodiode (e.g. SFH 213) | ~$2–5 | [DigiKey search](https://www.digikey.com/en/products/result?keywords=SFH%20213) |
+| Fast op-amp for the receiver amplifier | ~$3–8 | [DigiKey search](https://www.digikey.com/en/products/result?keywords=transimpedance%20op%20amp) |
+| Red bandpass filter or red acrylic | ~$5–15 | [Edmund Optics filters](https://www.edmundoptics.com/c/optical-filters/615/) |
+| Lenses (magnifier, old camera lens) | ~$0–20 | Reuse what you have |
+| Cheap logic analyzer (8-channel) | ~$10–15 | Works with PulseView |
+| Breadboard, jumpers, resistors, capacitors | ~$15 | Any electronics shop |
+| Aluminum (heat sink, mounts, rigid base) | ~$0–10 | Scrap or hardware store |
+| Matte black tube (PVC, card, paint) | ~$5 | Hardware store |
+| Tinted film or sunglasses (to dim the beam) | ~$0–5 | Reuse |
+| Laser safety glasses (for 650 nm) | ~$10–15 | Rated for your laser wavelength |
+| Tripod or adjustable mount | ~$0–15 | Reuse or 3D print |
+| **Oscilloscope** | Borrow | School or university lab |
+
+---
+
+## Day 1: Sat 2026-11-21
+
+**Did**
+- Picked the topic: optical and quantum communications, sending data from satellites to Earth faster.
+- Decided to build real hardware, not a simulation.
+- Set a hard budget of $150 (dropped an earlier ~$2,900 multi-wavelength design).
+- Chose the focus: raw speed, measured as bits per photon.
+- Chose the angle: a custom pulse-pattern codebook, tuned to our own hardware and tested against on-off keying and standard pulse-position modulation (PPM) on the same hardware.
+- Researched the field and downloaded three papers (see `papers/`).
+- Wrote summaries (`docs/paper-summaries.md`) and four outreach drafts (`OUTREACH_DRAFTS.md`).
+
+**Learned (takeaways from the papers)**
+1. Bits per photon is the metric: how much data each bit of light carries.
+2. There's a hard ceiling of about 10 bits per photon at low background noise (log2(1 + 1/n_b), with n_b = 0.001).
+3. Timing beats on/off. Pulse-position modulation (PPM) puts data in when a pulse arrives, and real deep-space missions use it.
+4. Background light lowers the ceiling, so blocking stray light directly improves performance.
+5. Pulses need to be strong enough to stand out clearly above the background.
+6. The receiver matters as much as the transmitter. A smarter decoder gains performance with no new hardware.
+7. Simple decoders can work well. Lookup tables and small memory get close to the best results, so a Pico can run one.
+8. NASA's Psyche mission uses 128-slot PPM, which shows the method works in real space links.
+9. The principle works at any scale. We test it by dimming our beam and comparing energy per bit.
+
+**Decisions**
+- Budget: $150 max.
+- Hardware plan: Raspberry Pi Pico, laser diode + MOSFET driver, fast photodiode + amplifier, lenses, aluminum heat sink and mounts, optional servo pointing.
+- Biggest need: access to an oscilloscope.
+
+**Next (Day 2)**
+- Read the Banaszek paper (abstract, introduction, conclusion first).
+- Fill in and send outreach draft 1 (TKS mentor or teacher) to ask for oscilloscope access and a laser safety review.
+- Start the pulse design.
+
+---
+
+## Day 2: [date]
+
+**Did**
+
+**Learned**
+
+**Decisions**
+
+**Next**
+
+---
+
+## Day 36: Sat 2026-12-26
+
+**Did**
+- Finalized the parts list: $97.21 CAD with shipping. Not ordered yet.
+- Tested the design in simulation before buying anything: the code on an emulated Pico, the circuit, and the light signal. Full results are in `tests/RESULTS.md`.
+- Compared our pulse pattern with on-off keying and PPM under the same simulated conditions.
+- Wrote the Pico program (`software/pico/`) and a laptop app (`software/talk.py`) that sends typed messages and files.
+- Added repair for lost flashes (`software/codec.py`).
+
+**Learned**
+1. The best pattern puts data in the gap between flashes. Each gap carries 6 bits.
+2. Without repair data, it runs at 106 kbit/s, against 92 for on-off keying (15% faster), and needs half the light per bit. **Corrected on Day 39: the light claim is wrong. It needs more light per bit, not less.**
+3. 64-slot PPM needs half as much light per bit as ours, but ours is 12 times faster. **Corrected on Day 39: against PPM with finer steps, ours is about 1.6 times faster.**
+4. Sending data in the gaps is a known idea, called DPIM. Our part is tuning it to the measured limits of cheap hardware.
+5. Repair works. With 2% of flashes lost, 97.5% of blocks arrive, up from 26%. No wrong data was accepted.
+6. Repair costs speed: a full block drops from 106 to 84 kbit/s.
+7. Python alone is too slow to feed the laser, so the Pico's DMA hardware does it.
+
+**Decisions**
+- Use the gap code: 6 bits per gap, 1 µs steps, 10 µs flashes.
+- Use one Pico to both send and receive.
+- Drive the laser with two 2N2222 transistors, because it needs a 5 V signal and the Pico gives 3.3 V.
+- Use a 10k resistor with 22 pF in the receiver. A 100k resistor alone gave false flashes.
+
+**Next**
+- Order the parts.
+- Put the code on the real Pico and test it with one wire, then an LED, then the laser.
+- Measure the real timing wobble and tune the gaps to it.
+
+---
+
+## Day 38: Mon 2026-12-28
+
+**Did**
+- Started ordering the parts.
+- Found and fixed a bug in the lost-flash repair (`software/codec.py`), and added a test for it.
+- Made a visualization of the link and the results so far.
+- Made the gap steps adjustable. The laptop app now tests the beam and picks the fastest step that works.
+- Designed and trained a small neural network to correct flash timing (`ml/`).
+- Outlined the Medium article and paper (`docs/article-outline.md`).
+
+**Learned**
+- Short messages were the weak spot. At 2% loss, one-block messages arrived 85.5% of the time. After the fix it is 98%, with no wrong data accepted (simulated).
+- With repair on and 0.6 µs steps, the link runs at 112 kbit/s. That is 22% faster than on-off keying without repair, with 35% less light per bit (simulated). **Corrected on Day 39: the light claim is wrong.**
+- The neural network works, but a straight-line fit does as well. In very dim light either one takes blocks arriving from 59% to 99% at the fastest setting (simulated).
+
+**Decisions**
+- Finish by January 9.
+- Use the straight-line timing fix, and try the network again on real flashes.
+
+**Next**
+- Make the Pico record when each flash ends, so the timing fix can be used.
+- Write on-off keying for the real laser, for a fair comparison.
+- When the parts arrive: one-wire test, then LED, then laser (steps in `tests/RESULTS.md`).
+
+---
+
+## Day 39: Tue 2026-12-29
+
+**Did**
+- Had the whole project reviewed for weak spots, then checked each finding.
+- Retested the light claim with a fair receiver. It was wrong, so it is now corrected in every file and the chart is redrawn.
+- Rebuilt the decoder so it survives false flashes and blocked beams (`software/codec.py`).
+- The Pico now records the whole sensor signal, up to 25 million samples a second, and the laptop finds the flashes (`software/receive.py`).
+- Added the straight-line timing fix to the laptop app (`software/link.py`).
+- Wrote on-off keying for the same laser, with the same repair code (`software/onoff.py`), and a program that tests both in turn and saves the results (`software/compare_codes.py`).
+- Made a window that shows a photo arriving over the laser, block by block (`software/photo.py`).
+- Measured error ranges for the light figures, with 1,200 blocks at each brightness (`tests/link/light_range.py`).
+- Built a notebook that lets a reviewer rerun our results in a browser (`tests/check_our_results.ipynb`). From an empty folder, 18 of 18 numbers matched.
+- Organized the project and put it on GitHub, with a README and automatic tests.
+- Added a second test suite (`software/test_link.py`) and reran every test on emulated Picos.
+
+**Learned** (all simulated)
+1. With the same repair code on both, the gap code runs at 112 kbit/s against 76 for on-off keying. That is 48% faster.
+2. It pays for that with light: 159 fJ per bit against 57. At 1 µs steps it is 14% faster for 1.2 times the light.
+3. The first comparison was unfair because it judged on-off keying by one noisy look at each bit. Averaging over the whole bit cut the light it needs to a quarter.
+4. Using the whole flash instead of its first edge cuts the light our code needs by 30 to 50%.
+5. One false flash per burst used to leave 41% of blocks. Now all of them arrive.
+6. The receiver needs 0.14 mW of light, not 0.1.
+7. A long test found that the Pico ran out of usable memory after a few dozen bursts. Setting the memory aside once at start-up fixed it.
+
+**Decisions**
+- The story is now "faster for cheap lasers that can only flash so often". No claims about needing less light.
+- When light is scarce, 64-PPM is the better pattern. Say so in the article.
+- Every speed we quote counts laser time only.
+- No fixed work for each day. Do as much as possible daily and log it.
+
+**Next**
+- When the parts arrive, follow the steps in `tests/RESULTS.md`: one wire, LED, laser, then the blocked-beam check.
+- Run `compare_codes.py` on the real laser. That result decides the headline.
+- Read the two DPIM papers listed in `docs/article-outline.md`.

@@ -1,0 +1,156 @@
+[
+ {
+  "receiver": "edge",
+  "step_us": 0.4,
+  "wobble_ns": 20,
+  "need_nw": 120,
+  "wrong": 0,
+  "kbps": 135.9,
+  "fj_per_bit": 273,
+  "ok": 1.0
+ },
+ {
+  "receiver": "shape",
+  "step_us": 0.4,
+  "wobble_ns": 20,
+  "need_nw": 70,
+  "wrong": 0,
+  "kbps": 135.7,
+  "fj_per_bit": 159,
+  "ok": 0.99
+ },
+ {
+  "receiver": "edge",
+  "step_us": 0.6,
+  "wobble_ns": 20,
+  "need_nw": 70,
+  "wrong": 0,
+  "kbps": 111.8,
+  "fj_per_bit": 159,
+  "ok": 0.99
+ },
+ {
+  "receiver": "shape",
+  "step_us": 0.6,
+  "wobble_ns": 20,
+  "need_nw": 42,
+  "wrong": 0,
+  "kbps": 112.2,
+  "fj_per_bit": 96,
+  "ok": 0.995
+ },
+ {
+  "receiver": "edge",
+  "step_us": 0.8,
+  "wobble_ns": 20,
+  "need_nw": 60,
+  "wrong": 0,
+  "kbps": 97.8,
+  "fj_per_bit": 136,
+  "ok": 1.0
+ },
+ {
+  "receiver": "shape",
+  "step_us": 0.8,
+  "wobble_ns": 20,
+  "need_nw": 34,
+  "wrong": 0,
+  "kbps": 97.5,
+  "fj_per_bit": 77,
+  "ok": 0.995
+ },
+ {
+  "receiver": "edge",
+  "step_us": 1.0,
+  "wobble_ns": 20,
+  "need_nw": 60,
+  "wrong": 0,
+  "kbps": 85.8,
+  "fj_per_bit": 136,
+  "ok": 1.0
+ },
+ {
+  "receiver": "shape",
+  "step_us": 1.0,
+  "wobble_ns": 20,
+  "need_nw": 30,
+  "wrong": 0,
+  "kbps": 85.9,
+  "fj_per_bit": 68,
+  "ok": 1.0
+ },
+ {
+  "receiver": "edge",
+  "step_us": 0.4,
+  "wobble_ns": 60,
+  "need_nw": null,
+  "wrong": 0
+ },
+ {
+  "receiver": "shape",
+  "step_us": 0.4,
+  "wobble_ns": 60,
+  "need_nw": null,
+  "wrong": 0
+ },
+ {
+  "receiver": "edge",
+  "step_us": 0.6,
+  "wobble_ns": 60,
+  "need_nw": 100,
+  "wrong": 0,
+  "kbps": 112.8,
+  "fj_per_bit": 227,
+  "ok": 0.99
+ },
+ {
+  "receiver": "shape",
+  "step_us": 0.6,
+  "wobble_ns": 60,
+  "need_nw": 70,
+  "wrong": 0,
+  "kbps": 112.3,
+  "fj_per_bit": 159,
+  "ok": 0.995
+ },
+ {
+  "receiver": "edge",
+  "step_us": 0.8,
+  "wobble_ns": 60,
+  "need_nw": 70,
+  "wrong": 0,
+  "kbps": 98.0,
+  "fj_per_bit": 159,
+  "ok": 1.0
+ },
+ {
+  "receiver": "shape",
+  "step_us": 0.8,
+  "wobble_ns": 60,
+  "need_nw": 42,
+  "wrong": 0,
+  "kbps": 97.9,
+  "fj_per_bit": 96,
+  "ok": 1.0
+ },
+ {
+  "receiver": "edge",
+  "step_us": 1.0,
+  "wobble_ns": 60,
+  "need_nw": 60,
+  "wrong": 0,
+  "kbps": 85.7,
+  "fj_per_bit": 136,
+  "ok": 1.0
+ },
+ {
+  "receiver": "shape",
+  "step_us": 1.0,
+  "wobble_ns": 60,
+  "need_nw": 30,
+  "wrong": 0,
+  "kbps": 86.0,
+  "fj_per_bit": 68,
+  "ok": 0.995
+ }
+]

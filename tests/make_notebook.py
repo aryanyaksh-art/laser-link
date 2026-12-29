@@ -1,0 +1,60 @@
+"""Builds check_our_results.ipynb: one file a reviewer can run in Google Colab.
+
+The code in it is copied from software/ and tests/link/, so run this again after
+changing either. Nothing is uploaded.
+"""
+import json, os
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.join(HERE, "..")
+FILES = ["software/codec.py", "software/receive.py", "software/onoff.py", "software/link.py", "software/talk.py", "software/compare_codes.py",
+         "software/test_codec.py", "software/test_link.py", "tests/link/compare.py", "tests/link/with_repair.py",
+         "tests/link/fair_repair.py", "tests/link/chart.py"]
+read = lambda p: open(os.path.join(ROOT, p), encoding="utf-8").read().replace("\r\n", "\n")
+cells = []
+
+def add(kind, text, **meta):
+    c = dict(cell_type=kind, metadata=meta, source=text.strip("\n").splitlines(True))
+    if kind == "code":
+        c.update(execution_count=None, outputs=[])
+    cells.append(c)
+
+add("markdown", """
+# Laser link: check our results
+
+This runs our simulations from scratch. In Colab, choose **Runtime > Run all**. It takes about 15 minutes and needs no GPU.
+
+We send data in the time between laser flashes. This is a known method, called digital pulse interval modulation (DPIM). Our part is fitting it to a cheap laser that can flash at most 50,000 times a second, with repair for lost flashes.
+
+**The claim:** with the same laser, sensor and repair code, it is faster than on-off keying, and it needs more light per bit.
+
+Everything here is simulated. Speeds count laser time only.
+""")
+add("markdown", "## 1. The code\n\nThese cells write our files to disk. `codec.py` holds the code itself, `receive.py` finds the flashes, and `onoff.py` is on-off keying.")
+add("code", "import os\nTOP = os.getcwd()\nfor d in ('software', 'tests/link'):\n    os.makedirs(d, exist_ok=True)")
+for f in FILES:
+    add("code", f"%%writefile {f}\n" + read(f), jupyter={"source_hidden": True}, cellView="form")
+add("markdown", "## 2. Tests\n\nLost flashes, false flashes, blocked beams, timing errors and empty signals. \"Wrong data\" counts blocks accepted with bad contents, and must be 0.")
+add("code", "!cd software && python test_codec.py")
+add("code", "!cd software && python test_link.py")
+add("markdown", "## 3. Both methods on the same simulated beam\n\n1% of flashes lost and 60 ns of timing wobble. They take turns, burst by burst.")
+add("code", "!cd software && python compare_codes.py --demo --rounds 25 --drop 1 --wobble 60 | tr '\\r' '\\n' | grep -v round")
+add("markdown", "## 4. How much light each needs\n\nThe least light at which 99% of blocks arrive, with a model of the sensor, the amplifier and their noise. This is the slow step, about 10 minutes on Colab.")
+add("code", "!cd tests/link && python fair_repair.py && python with_repair.py")
+add("code", "!cd tests/link && python chart.py\nfrom IPython.display import Image, display\ndisplay(Image(os.path.join(TOP, 'tests/link/comparison.png')))")
+add("markdown", "## 5. Do you get our numbers?\n\nOur published values, against the ones you just made.")
+ours = {k: json.loads(read(f"tests/link/{k}.json")) for k in ("fair_repair", "with_repair")}
+ours = {k: [{x: r.get(x) for x in ("receiver", "step_us", "wobble_ns", "kbps", "fj_per_bit")} for r in v] for k, v in ours.items()}
+add("code", "import json\nours = json.loads('''" + json.dumps(ours) + "''')\n" + """
+same = total = 0
+for name, rows in ours.items():
+    for a, b in zip(rows, json.load(open(os.path.join(TOP, 'tests/link', name + '.json')))):
+        what = 'on-off keying' if a['step_us'] is None else f"gap code {a['step_us']} us, {a['receiver']}"
+        ok = all(a[k] == b.get(k) for k in ('kbps', 'fj_per_bit'))
+        same, total = same + ok, total + 1
+        print(f"{what:24} {a['wobble_ns']} ns   ours {a['kbps']} kbit/s, {a['fj_per_bit']} fJ   yours {b.get('kbps')} kbit/s, {b.get('fj_per_bit')} fJ   {'same' if ok else 'DIFFERENT'}")
+print(f"\\n{same} of {total} the same. None means 99% was never reached.")
+""")
+nb = dict(cells=cells, metadata=dict(kernelspec=dict(name="python3", display_name="Python 3", language="python"), language_info=dict(name="python")), nbformat=4, nbformat_minor=4)
+out = os.path.join(HERE, "check_our_results.ipynb")
+json.dump(nb, open(out, "w", encoding="utf-8", newline="\n"), indent=1)
+print("Wrote", os.path.normpath(out), len(cells), "cells")

@@ -1,0 +1,91 @@
+"""Gap code against on-off keying on the same laser, sensor, repair code and recording.
+
+python compare_codes.py --rounds 50 --note "30 cm, no film"
+python compare_codes.py --demo
+
+The two take turns, so a drifting beam affects both. Results go to a new file in
+../measurements, with a few raw recordings, so anyone can check them later.
+"""
+import json
+import os
+import time
+
+import numpy as np
+
+import codec
+import onoff
+from link import BURST, gap_pulses
+from receive import find_flashes
+from talk import connect, options
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def interval(good, n):
+    """95% range for a share (Wilson)"""
+    p, z = good / n, 1.96
+    mid, half = p + z * z / (2 * n), z * (p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5
+    return max(0.0, (mid - half) / (1 + z * z / n)), min(1.0, (mid + half) / (1 + z * z / n))
+
+
+def compare(link, rounds, steps, keep=3, progress=None):
+    ways = [f"gap {s * codec.TICK_US:.1f} us" for s in steps] + ["on-off keying"]
+    tally = {w: dict(sent=0, arrived=0, wrong=0, air_us=0.0, lit_us=0.0) for w in ways}
+    raw = {}
+    for n in range(rounds):
+        data = [os.urandom(codec.PAYLOAD) for _ in range(BURST)]
+        for k in np.random.permutation(len(ways)):
+            if k < len(steps):
+                c = codec.get(steps[k])
+                pulses = gap_pulses(c.burst(c.split(b"".join(data))), steps[k])
+            else:
+                pulses = onoff.pulses(onoff.burst([codec._block_symbols(i, i == BURST - 1, d) for i, d in enumerate(data)]))
+            x, rate = link.beam.record(pulses)
+            if k < len(steps):
+                got, _ = c.decode(np.diff(link.fix(*find_flashes(x, rate))) / c.step_us)
+            else:
+                got = onoff.decode(x, rate, BURST)
+            t = tally[ways[k]]
+            good = sum(got.get(i, (0, None))[1] == d for i, d in enumerate(data))
+            t["sent"] += BURST
+            t["arrived"] += good
+            t["wrong"] += len(got) - good
+            t["air_us"] += sum(p for _, p in pulses[:-1]) * codec.TICK_US + (0 if k < len(steps) else pulses[-1][0] * codec.TICK_US)
+            t["lit_us"] += sum(on for on, _ in pulses) * codec.TICK_US
+            if n < keep:
+                raw[f"{ways[k]} {n}".replace(" ", "_")] = np.packbits(np.asarray(x, np.uint8))
+        if progress:
+            progress(n + 1)
+    for t in tally.values():
+        bits = t["arrived"] * codec.PAYLOAD * 8
+        t["kbps"] = bits / t["air_us"] * 1000
+        t["share"], t["range"] = t["arrived"] / t["sent"], interval(t["arrived"], t["sent"])
+        t["lit_us_per_bit"] = t["lit_us"] / bits if bits else None
+    return tally, raw
+
+
+def main():
+    ap = options("Compare the gap code with on-off keying")
+    ap.add_argument("--rounds", type=int, default=50, help="bursts sent each way (default 50)")
+    ap.add_argument("--note", default="", help="what was set up: distance, film, room light")
+    a = ap.parse_args()
+    link = connect(a)
+    steps = sorted({link.step, 5})
+    tally, raw = compare(link, a.rounds, steps, progress=lambda n: print(f"\r   round {n} of {a.rounds}", end="", flush=True))
+    print(f"\n\n{'':14} {'speed':>12} {'blocks arriving (95% range)':>30} {'wrong':>6} {'laser on per bit':>17}")
+    for w, t in tally.items():
+        lit = "-" if t["lit_us_per_bit"] is None else f"{t['lit_us_per_bit']:.2f} us"
+        lo, hi = t["range"]
+        print(f"{w:14} {t['kbps']:7.1f} kbit/s {t['share']:12.1%} ({lo:.1%} to {hi:.1%}) {t['wrong']:6d} {lit:>17}")
+    folder = os.path.join(HERE, "..", "measurements")
+    os.makedirs(folder, exist_ok=True)
+    name = os.path.join(folder, time.strftime("%Y-%m-%d_%H%M%S") + ("_demo" if a.demo else ""))
+    with open(name + ".json", "x") as f:
+        json.dump(dict(when=time.strftime("%Y-%m-%d %H:%M"), simulated=a.demo or "://" in (a.port or ""), note=a.note, rounds=a.rounds,
+                       wobble_ns=link.wobble_ns, timing_fix=list(link.fix.w), beam_test=link.log, results=tally), f, indent=1)
+    np.savez_compressed(name + ".npz", **raw)
+    print("\nSaved", os.path.relpath(name + ".json"))
+
+
+if __name__ == "__main__":
+    main()
