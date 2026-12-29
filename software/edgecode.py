@@ -27,6 +27,8 @@ MARGIN = 4                                  # steps between the longest data fla
 SPARE = 1                                   # parity kept back to confirm a guess
 MOST = 7                                    # most flashes lost in a row that can be bridged
 _LOSS, _JUMP, _ODD = codec._LOSS, codec._JUMP, 7.0
+STEPS = (1,) + codec.STEPS                  # step sizes to choose from, fastest first
+KNOWN = (2, 3, 5)                           # step sizes of the known bursts that teach the timing fix
 GRAY = [i ^ i >> 1 for i in range(LEVELS)]  # neighbouring lengths differ in one bit
 UNGRAY = [GRAY.index(i) for i in range(LEVELS)]
 TOUCHES = [sorted({4 * i // 6, (4 * i + 3) // 6} - {63}) for i in range(PARTS)]     # symbols each length holds
@@ -60,6 +62,139 @@ def find_edges(x, rate_mhz):
     on, off = t[up], t[~up]
     n = min(len(on), len(off))
     return on[:n], off[:n]
+
+
+def _delay(since, level, now, before):
+    """How late an edge is seen, in us, with a laser that switches slowly.
+    since: seen time from the edge before. level: the threshold, as a share of the full swing of this edge
+    measured from where it ends up. now, before: time constants of this edge and the one before.
+
+    The light was at the threshold at the last edge, so everything since then follows from the seen times alone."""
+    low, high = np.zeros(len(since)), since.copy()
+    for _ in range(26):
+        d = (low + high) / 2
+        early = level * np.exp(np.minimum(d / now, 500)) + (1 - level) * np.exp(-(since - d) / before) < 1
+        low, high = np.where(early, d, low), np.where(early, high, d)
+    return (low + high) / 2
+
+
+class EdgeFix:
+    """Moves each edge back to when the laser was told to switch. Learned from known bursts.
+
+    First it undoes slow switching (rise time, fall time, threshold). Then a straight line in the
+    two times before each edge takes out what is left."""
+
+    def __init__(self, slow=None):
+        self.slow, self.line = slow, None                       # slow: (rise, fall, level)
+        self.longer = 0.0                                       # how much too long every flash still looks, in us
+
+    @staticmethod
+    def _switching(on, off, slow):
+        rise, fall, level = slow
+        dark = np.concatenate(([500], np.minimum(on[1:] - off[:-1], 500)))
+        return (on - _delay(np.maximum(dark, 0), 1 - level, rise, fall),
+                off - _delay(np.minimum(off - on, 500), level, fall, rise))
+
+    @staticmethod
+    def _look(on, off):
+        lit = np.minimum(off - on, 100)
+        dark = np.concatenate(([100], np.minimum(on[1:] - off[:-1], 100)))
+        lit_before = np.concatenate(([100], lit[:-1]))
+        see = lambda a, b: np.column_stack((np.exp(-a / 10), a / 100, np.exp(-b / 10), b / 100))
+        return see(dark, lit_before), see(lit, dark)
+
+    def __call__(self, on, off):
+        if not len(on):
+            return on, off
+        a, b = (on, off) if self.slow is None else self._switching(on, off, self.slow)
+        if self.line is not None:
+            looks = self._look(on, off)
+            a, b = (t - (x - mean) @ w for t, x, (w, mean) in zip((a, b), looks, self.line))
+        return a, b - self.longer
+
+    def _errors(self, runs):
+        """-> errors of the on edges and of the off edges, one array per run, without the average"""
+        out = ([], [])
+        for on, off, sent_on, sent_off in runs:
+            seen = self(on, off)
+            for o, t, s in zip(out, seen, (sent_on, sent_off)):
+                o.append(t - s)
+        shift = [np.median(np.concatenate(p)) for p in zip(*out)]     # each run starts at its own time
+        out = [[e - m for e, m in zip(o, shift)] for o in out]
+        return [[e - np.median(np.concatenate(o)) for e in o] for o in out]
+
+    def spread(self, runs):
+        """Typical error of an edge in us. Wild errors count for no more than 2 us."""
+        return float(np.sqrt(np.mean(np.concatenate([np.clip(e, -2, 2) for o in self._errors(runs) for e in o]) ** 2)))
+
+    @staticmethod
+    def _fit(runs, start=None):
+        """-> the (rise, fall, level) that explain the runs best: a coarse search, then least squares"""
+        best = start or min(((t, t, h) for t in (0.3, 1, 2, 3, 4, 5, 7, 9) for h in (0.1, 0.2, 0.35, 0.5, 0.65, 0.8, 0.9)),
+                            key=lambda q: EdgeFix(q).spread(runs))
+        away = lambda v: np.concatenate([np.clip(e, -2, 2) for o in EdgeFix(real(v))._errors(runs) for e in o])
+        real = lambda v: (np.exp(v[0]), np.exp(v[1]), 1 / (1 + np.exp(-v[2])))
+        v = np.array([np.log(best[0]), np.log(best[1]), np.log(best[2] / (1 - best[2]))])
+        low, high = np.array([-3, -3, -3.5]), np.array([3, 3, 3.5])
+        e, damp = away(v), 0.01
+        for _ in range(25):
+            tilt = np.column_stack([(away(v + d) - e) / 1e-3 for d in np.eye(3) * 1e-3])
+            step = np.linalg.solve(tilt.T @ tilt + damp * np.eye(3), -tilt.T @ e)
+            new = np.clip(v + np.clip(step, -0.5, 0.5), low, high)
+            got = away(new)
+            if got @ got < e @ e:
+                small = np.abs(new - v).max() < 1e-4
+                v, e, damp = new, got, damp / 5
+                if small:
+                    break
+            else:
+                damp *= 10
+        return tuple(float(x) for x in real(v))
+
+    def learn(self, runs):
+        """runs: list of (on, off, sent on, sent off) in us. Keeps each part only if it helps on runs it has not seen."""
+        if len(runs) < 4:
+            return self
+        train, test = runs[::2], runs[1::2]
+        slow = self._fit(train)
+        if EdgeFix(slow).spread(test) < 0.95 * self.spread(test):
+            self.slow = self._fit(runs, slow)
+        now = self.spread(test)
+        errors = self._errors(train)
+        line = []
+        for k in (0, 1):
+            x = np.concatenate([self._look(on, off)[k] for on, off, _, _ in train])
+            y = np.concatenate(errors[k])
+            mean = x.mean(0)
+            x = x - mean
+            ok = np.abs(y) < 4 * np.median(np.abs(y)) + 0.05
+            line.append((np.linalg.solve(x[ok].T @ x[ok] + 0.01 * np.eye(4), x[ok].T @ y[ok]), mean))
+        self.line = line
+        if self.spread(test) >= 0.95 * now:
+            self.line = None
+        lit = []
+        for on, off, sent_on, sent_off in runs:
+            a, b = self(on, off)
+            lit.append(b - a - (sent_off - sent_on))
+        self.longer = float(np.median(np.concatenate(lit)))
+        return self
+
+
+def match(on, off, sent_on, sent_off):
+    """Pair the flashes seen with the ones sent. -> (on, off, sent on, sent off) without the lost ones,
+    or None if flashes were seen that were never sent"""
+    if len(on) < len(sent_on) / 2:
+        return None
+    best = None
+    for first in range(min(6, len(sent_on))):
+        late = on[0] - sent_on[first]
+        k = np.abs(on[:, None] - late - sent_on).argmin(1)
+        near = np.abs(on - late - sent_on[k]) < 6
+        if near.all() and (np.diff(k) > 0).all() and (np.abs(off - late - sent_off[k]) < 25).all():
+            wrong = np.abs(on - late - sent_on[k]).sum()
+            if best is None or wrong < best[0]:
+                best = wrong, k
+    return best and (on, off, sent_on[best[1]], sent_off[best[1]])
 
 
 def _snap(on, off):
@@ -116,6 +251,12 @@ class EdgeCodec:
     def pulses(self, burst):
         """-> (on, period) in ticks, as the Pico wants them"""
         return [(a * self.step, (a + b) * self.step) for a, b in burst]
+
+    def times(self, burst):
+        """-> when each flash starts and ends, in us from the first"""
+        b = np.array(burst) * self.step_us
+        on = np.concatenate(([0], np.cumsum(b.sum(1))[:-1]))
+        return on, on + b[:, 0]
 
     def air_us(self, burst):
         return (sum(a + b for a, b in burst) - self.base) * self.step_us

@@ -14,13 +14,14 @@ All of this is simulated: an emulated Pico running real MicroPython, a SPICE mod
 | Same loss with the new repair code (`software/codec.py`) | 98% of blocks arrive, up from 26%. Wrong data never accepted |
 | Laptop app (`software/talk.py`) through the emulated Pico | Pass. Typed messages and a 1,500-byte file arrive at 0, 1 and 2% of flashes lost, with 40, 60 and 150 ns of wobble. The 1% run also had 2% false flashes |
 | Laptop app with the edge code, through the emulated Pico | Pass. Typed messages at 2% of flashes lost, and a 1,500-byte file at 1%, identical and at 230 kbit/s |
+| Same app on a steadier emulated beam (20 ns of wobble) | Pass. It chose 0.2 us steps by itself. A 1,500-byte file at 1% of flashes lost arrived identical, at 259 kbit/s |
 | Bench test (`software/pico/bench_test.py`) on the emulated Pico | Pass. 400 of 400 flashes, 20 of 20 packets |
 | Photo window (`software/photo.py`) with a simulated beam | Pass. 20,736 bytes, every byte matches |
 | 60 ns of timing wobble added | 12 of 12 packets correct at the default setting |
 | Laser driver | Pass. Laser stays off while the Pico boots |
 | Receiver, 10k resistor, threshold at 1.0 V | Works from 0.14 mW to the full 5 mW. From 1 mW up the amplifier is at its limit, so keep some dimming film at hand |
 | Room light | Works up to 50 uA of background current, fails at 100 uA. Keep it out of sunlight |
-| Laser turn-on speed | Works if the laser's rise time constant is 3 us or less. Fails at 5 us |
+| Laser turn-on speed | First code: works if the laser's rise time constant is 3 us or less, fails at 5 us. The edge code now learns the switching and works to 9 us in a bright beam |
 
 ## Every pattern compared
 
@@ -108,6 +109,7 @@ Blocks arriving with 1% of flashes lost, by timing wobble (`link/edge_limits.py`
 
 | Step | 30 ns | 60 ns | 100 ns | 150 ns | 250 ns | 400 ns |
 |---|---|---|---|---|---|---|
+| 0.2 us | 100% | 5% | 0% | 0% | 0% | 0% |
 | 0.4 us | 100% | 100% | 57% | 0% | 0% | 0% |
 | 0.6 us | 100% | 100% | 99% | 52% | 0% | 0% |
 | 0.8 us | 98% | 100% | 98% | 99% | 0% | 0% |
@@ -115,14 +117,22 @@ Blocks arriving with 1% of flashes lost, by timing wobble (`link/edge_limits.py`
 | 2.0 us | 98% | 94% | 98% | 98% | 99% | 94% |
 | 4.0 us | 92% | 98% | 93% | 94% | 98% | 96% |
 
-The edge code trusts the laser to switch off cleanly as well as on, so a slow laser hurts it more. Blocks arriving in a bright beam, by the time constant of the laser's switching (80 blocks per cell):
+**A steadier beam goes faster.** With 30 ns of wobble or less, the edge code can use 0.2 us steps and reaches 261 kbit/s, 3.5 times on-off keying. It needs 328 fJ per bit at 20 ns of wobble and 443 fJ at 30 ns (99% of 800 blocks). The laptop app chooses this step by itself if the beam allows it.
 
-| Pattern | 0.3 to 2 us | 3 us | 4 us | 5 us |
-|---|---|---|---|---|
-| Edge code, 0.4 us steps | 100% | 100% | 6% | 0% |
-| Edge code, 1.0 us steps | 100% | 100% | 100% | 32% |
-| Gap code, 0.4 us steps | 100% | 100% | 85% | 11% |
-| Gap code, 1.0 us steps | 100% | 100% | 100% | 100% |
+**Slow lasers.** A laser that switches slowly makes each edge late, by an amount that depends on the light before it. If the light rises and falls exponentially, that delay follows exactly from the seen times. The app sends 12 known bursts at the start, learns the rise time, the fall time and the threshold, and moves every edge back. It keeps the fix only if it helps on bursts it did not learn from. Blocks arriving in a bright beam, by the time constant of the laser's switching (`link/edge_limits.py`, 80 blocks per cell):
+
+| Pattern | 3 us | 4 us | 5 us | 7 us | 9 us |
+|---|---|---|---|---|---|
+| Edge code, 0.4 us steps, no fix | 100% | 6% | 0% | 0% | 0% |
+| Edge code, 0.4 us steps, learned | 100% | 100% | 95% | 88% | 40% |
+| Edge code, 0.6 us steps, no fix | 100% | 100% | 0% | 0% | 0% |
+| **Edge code, 0.6 us steps, learned** | 100% | 100% | 100% | 100% | 100% |
+| Edge code, 1.0 us steps, learned | 100% | 100% | 100% | 100% | 100% |
+| Gap code, 0.4 us steps | 100% | 85% | 11% | 0% | 0% |
+| Gap code, 1.0 us steps | 100% | 100% | 100% | 30% | 0% |
+| On-off keying | 100% | 100% | 100% | 100% | 100% |
+
+At 0.3 to 2 us every pattern gets 100%. The gap code is shown without its own timing fix. With the threshold at 25% of the signal instead of 50%, the learned edge code still gets 100% up to 5 us at 0.6 us steps and wider, and nothing at 7 us, because the light no longer falls below the threshold between flashes.
 
 **Wrong data.** The first version accepted 1 wrong block in the light test, at the dimmest settings. When a block has missing flashes, the repair can use up all its spare data, and then almost any guess fits. The decoder now keeps one spare symbol to confirm a guess. `link/edge_wrong.py` checks this on beams far too dim to use. The change cut the wrong candidates that reach the final check from 13,240 to 1,629. That check misses 1 in 262,144, so about 1 wrong block is expected per 335,000 rejected. After the change, no test accepted a wrong block, and the speed and light figures did not change.
 
@@ -264,7 +274,7 @@ The bench test prints the real timing wobble. That number decides how far the ga
 
 ## Run the simulations again
 
-- Edge code: in `software/`, run `python test_edgecode.py`. In `link/`, run `python edge_limits.py` and `python edge_wrong.py` (about a minute each)
+- Edge code: in `software/`, run `python test_edgecode.py`. In `link/`, run `python edge_limits.py` and `python edge_wrong.py` (one to two minutes each)
 - Easiest: open `tests/check_our_results.ipynb` in Google Colab and choose Run all. It holds all the code it needs, runs the tests, and compares its numbers with ours. Run from an empty folder on 2026-12-29, 21 of 21 matched. It has not been run on Colab itself yet. After changing the code, rebuild it with `python tests/make_notebook.py`
 - Emulator: in `emulator/`, run `npm install`, download the v1.22.0 Pico firmware (.uf2) from micropython.org, then `npx tsx run.ts <firmware.uf2> ../../software/pico/laser_link.py test_edge.py`
 - Circuit: in `circuit/`, run `npm install`, then `node circuit.mjs driver` (or `power`, `light`, `laser`, `cap`)

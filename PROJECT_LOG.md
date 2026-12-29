@@ -260,3 +260,18 @@
 **Decisions**
 - The headline is now "3 times as fast as on-off keying, in simulation".
 - The real laser gets all three codes. If it switches too slowly for the edge code, the gap code is the backup.
+
+### Slow lasers and finer steps
+
+**Did**
+- Taught the edge code to learn how the laser switches (`EdgeFix` in `software/edgecode.py`). It sends 12 known bursts, works out the rise time, fall time and threshold, and corrects every edge.
+- Added 0.2 µs steps for very steady beams. The app picks them by itself.
+- Added a slow laser to the simulated beam, with tests, and on-off keying to the slow-laser table.
+
+**Learned** (all simulated)
+1. The weak spot from this morning is gone. With a switching time constant of 5 µs, 0.6 µs steps went from 0% of blocks to 100%, and they hold up to 9 µs. The gap code fails there.
+2. With 20 to 30 ns of wobble, the edge code reaches 261 kbit/s, 3.5 times on-off keying.
+3. On-off keying does not mind a slow laser at all, because it looks at whole 10 µs slots.
+
+**Decision**
+- The edge code is now the first choice for a slow laser too. The gap code stays in the comparison.

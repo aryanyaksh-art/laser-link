@@ -6,7 +6,7 @@ import numpy as np
 
 import codec
 import edgecode
-from link import Demo
+from link import Demo, EdgeLink
 
 
 def channel(k, burst, r, loss=0, wobble=0.06, false=0, blocked=0, long=0, clock=0):
@@ -46,7 +46,7 @@ def trial(a):
 
 def test_messages():
     r = np.random.default_rng(1)
-    for step in codec.STEPS:
+    for step in edgecode.STEPS:
         k = edgecode.get(step)
         assert k.base * k.step_us >= 10, "light on or off for less than 10 us"
         for size in (0, 1, 8, 36, 37, 500, 3000):
@@ -78,6 +78,27 @@ def test_noise_only():
         assert not k.decode(*edgecode.find_edges(r.random(200_000) < 0.5, 25))[0]
         t = np.cumsum(r.uniform(8, 30, 400))
         assert not k.decode(t[::2], t[1::2])[0]
+
+
+def test_slow_lasers():
+    """The link must learn how the laser switches, and send correctly through it."""
+    for n, slow in enumerate(((4, 4, 0.5), (3, 6, 0.4), (6, 2, 0.6), (3, 3, 0.25))):
+        link = EdgeLink(Demo(0.005, 0.04, seed=n, slow=slow)).tune()
+        assert np.allclose(link.edge_fix.slow, slow, rtol=0.25), (slow, link.edge_fix.slow)
+        m = os.urandom(600)
+        assert link.step <= 4 and link.send(m)[0] == m, (slow, link.step)
+
+
+def test_fast_laser_is_left_alone():
+    fix = EdgeLink(Demo(0, 0.05, seed=5)).tune().edge_fix
+    on = np.cumsum(np.random.default_rng(1).uniform(20, 60, 50))
+    a, b = fix(on, on + 12)
+    assert np.ptp(a - on) < 0.03 and np.abs(b - a - 12).max() < 0.03, "changed good edges"
+
+
+def test_steady_beam_goes_faster():
+    link = EdgeLink(Demo(0, 0.02, seed=6)).tune()
+    assert link.step == 1 and link.speed > 240, (link.step, link.speed)
 
 
 CASES = [  # what happens to the burst, step in ticks, share of blocks that must arrive

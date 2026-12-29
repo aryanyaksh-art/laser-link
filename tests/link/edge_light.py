@@ -9,8 +9,25 @@ import compare as c
 import with_repair as w                 # also finds software/
 import codec, edgecode
 
-def run(step, p, wobble, bursts, seed=()):
+def learn(p, wobble, rng, level=0.5):
+    """What the laptop app does first: send 12 known bursts and learn how the laser switches"""
+    runs = []
+    for n in range(12):
+        k = edgecode.get(edgecode.KNOWN[n % 3])
+        burst = k.burst(k.split(rng.bytes(codec.PAYLOAD)))
+        on, off = k.times(burst)
+        a, b = (5e-6 + t * 1e-6 + rng.normal(0, wobble * 1e-9, len(t)) for t in (on, off))
+        i = c.RESP * p * 1e-9
+        seen = edgecode.find_edges(c.waveform(a, b, b[-1] + 40e-6, i, rng) > i * level, c.FS / 1e6)
+        run = edgecode.match(*seen, on, off)
+        if run:
+            runs.append(run)
+    return edgecode.EdgeFix().learn(runs)
+
+def run(step, p, wobble, bursts, seed=(), fixed=False, level=0.5):
+    """fixed: learn the laser's switching first. level: the threshold, as a share of the full signal"""
     k, rng = edgecode.get(step), np.random.default_rng([55, step, p, wobble, *seed])
+    fix = learn(p, wobble, np.random.default_rng([77, step, p, *seed]), level) if fixed else lambda on, off: (on, off)
     ok = wrong = 0
     air = lit = 0.0
     for _ in range(bursts):
@@ -23,7 +40,7 @@ def run(step, p, wobble, bursts, seed=()):
         on, off = (t + rng.normal(0, wobble * 1e-9, len(t)) for t in (on, off))
         i = c.RESP * p * 1e-9
         y = c.waveform(on, off, off[-1] + 20e-6, i, rng)
-        got, _ = k.decode(*edgecode.find_edges(y > i / 2, c.FS / 1e6))
+        got, _ = k.decode(*fix(*edgecode.find_edges(y > i * level, c.FS / 1e6)))
         for n, (_, data) in got.items():
             if n < 4 and data == sent[n]: ok += 1
             else: wrong += 1

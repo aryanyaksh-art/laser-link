@@ -82,7 +82,8 @@ def main():
     try:
         link.tune()
     except NoSignal:
-        raise SystemExit("The signal was lost during the test. Check the aim and run it again.")
+        print("The gap code found no usable signal, so it runs at 1.0 us steps, untuned.")
+        link.step = 5
     steps, edge_steps = sorted({link.step, 5}), sorted({edge.step, 5})
     tally, raw = compare(link, a.rounds, steps, edge_steps, progress=lambda n: print(f"\r   round {n} of {a.rounds}", end="", flush=True))
     print(f"\n\n{'':14} {'speed':>12} {'blocks arriving (95% range)':>30} {'wrong':>6} {'laser on per bit':>17}")

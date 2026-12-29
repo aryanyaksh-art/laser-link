@@ -30,9 +30,11 @@ def recording(pulses):
 
 class Demo:
     """Simulated beam. drop: share of flashes lost, wobble: us, false: extra blips per 100 flashes,
-    noise: share of samples read wrong (a dim beam), warm: us the laser starts late after a short rest."""
+    noise: share of samples read wrong (a dim beam), warm: us the laser starts late after a short rest,
+    slow: (rise, fall, level) of a laser that switches slowly: time constants in us, and the threshold."""
 
-    def __init__(self, drop=0.01, wobble=0.06, false=0, noise=0, warm=0, seed=None):
+    def __init__(self, drop=0.01, wobble=0.06, false=0, noise=0, warm=0, seed=None, slow=None):
+        self.slow = slow
         self.drop, self.wobble, self.false, self.noise, self.warm = drop, wobble, false, noise, warm
         self.r = np.random.default_rng(seed)
 
@@ -46,6 +48,8 @@ class Demo:
         a = a + self.warm * np.exp(-rest / 25)
         keep = self.r.random(len(t)) >= self.drop
         a, b = a[keep], b[keep]
+        if self.slow:
+            a, b = self._switch(a, b)
         extra = self.r.uniform(20, t[-1], self.r.poisson(self.false * len(t) / 100))
         a, b = np.concatenate((a, extra)), np.concatenate((b, extra + self.r.uniform(1, 10, len(extra))))
         n = int(us * rate)
@@ -56,6 +60,23 @@ class Demo:
         if self.noise:
             x = x ^ (self.r.random(n) < self.noise)
         return x, rate
+
+
+    def _switch(self, a, b):
+        """When light that rises and falls slowly crosses the threshold"""
+        rise, fall, level = self.slow
+        light, end, on, off = 0.0, a[0], [], []
+        for s, e in zip(a, b):
+            light *= np.exp(-(s - end) / fall)
+            if light < level:
+                on.append(s + rise * np.log((1 - light) / (1 - level)))
+            else:
+                off.pop()                               # it never went dark: one long flash
+            light = 1 - (1 - light) * np.exp(-(e - s) / rise)
+            off.append(e + fall * np.log(max(light / level, 1e-9)))
+            end = e
+        on, off = np.array(on), np.array(off)
+        return on[on < off], off[on < off]
 
 
 class Pico:
@@ -132,7 +153,7 @@ class GapLink:
         self.wobble_ns = self.speed = None
         self.log = []                       # (step in us, blocks arriving, kbit/s) for each speed tested
 
-    code = staticmethod(codec.get)
+    code, steps = staticmethod(codec.get), codec.STEPS
 
     def exchange(self, blocks, c, tries):
         """Send blocks as one burst. -> (blocks that arrived, flashes rebuilt, us of laser time, flashes sent, flashes seen)"""
@@ -141,8 +162,8 @@ class GapLink:
         start = self.fix(*find_flashes(x, rate))
         return *c.decode(np.diff(start) / c.step_us, tries), c.air_us(gaps), len(gaps) + 1, len(start)
 
-    def tune(self):
-        """Test the beam and choose the fastest step that works well."""
+    def learn(self):
+        """Send known bursts. Measures the wobble and learns the timing fix."""
         c, runs, flashes = codec.get(5), [], 0
         for _ in range(12):
             gaps = c.burst(c.split(os.urandom(codec.PAYLOAD)))
@@ -156,8 +177,12 @@ class GapLink:
         if runs:
             off = np.concatenate([np.diff(self.fix(a, w)) - g for a, w, g in runs])
             self.wobble_ns = float(np.sqrt(np.mean(off ** 2) / 2) * 1000)       # two flashes make a gap
+
+    def tune(self):
+        """Test the beam and choose the fastest step that works well."""
+        self.learn()
         self.speed, tested = 0, []
-        for step in codec.STEPS:
+        for step in self.steps:
             c, arrived, air = self.code(step), 0, 0
             for _ in range(TEST_BURSTS):
                 data = [os.urandom(codec.PAYLOAD) for _ in range(BURST)]
@@ -179,7 +204,7 @@ class GapLink:
     def send(self, message, on_blocks=None, tries=6):
         """-> (message received or None, stats). Each resend goes one speed slower.
         on_blocks(new, count) is called after every burst with the blocks that arrived."""
-        speeds = codec.STEPS[codec.STEPS.index(self.step):]
+        speeds = self.steps[self.steps.index(self.step):]
         count = max(1, -(-len(message) // codec.PAYLOAD))
         todo, got = list(range(count)), {}
         st = {"flashes": 0, "lost": 0, "rebuilt": 0, "resent": 0, "air_us": 0, "seconds": time.time()}
@@ -207,9 +232,30 @@ class GapLink:
 class EdgeLink(GapLink):
     """The edge code over a beam: the length of each flash carries data too. Faster than the gap code."""
 
-    code = staticmethod(edgecode.get)
+    code, steps = staticmethod(edgecode.get), edgecode.STEPS
+
+    def __init__(self, beam):
+        super().__init__(beam)
+        self.edge_fix = edgecode.EdgeFix()
+
+    def learn(self):
+        """Send known bursts. Learns how the laser switches, and measures the wobble that is left."""
+        runs, flashes, sent = [], 0, 0
+        for n in range(12):
+            c = self.code(edgecode.KNOWN[n % 3])
+            burst = c.burst(c.split(os.urandom(codec.PAYLOAD)))
+            on, off = edgecode.find_edges(*self.beam.record(c.pulses(burst)))
+            flashes, sent = flashes + len(on), sent + len(burst)
+            run = edgecode.match(on, off, *c.times(burst))
+            if run:
+                runs.append(run)
+        if flashes < sent / 4:
+            raise NoSignal
+        self.edge_fix.learn(runs)
+        if runs:
+            self.wobble_ns = self.edge_fix.spread(runs) * 1000
 
     def exchange(self, blocks, c, tries):
         burst = c.burst(blocks)
-        on, off = edgecode.find_edges(*self.beam.record(c.pulses(burst)))
+        on, off = self.edge_fix(*edgecode.find_edges(*self.beam.record(c.pulses(burst))))
         return *c.decode(on, off), c.air_us(burst), len(burst), len(on)

@@ -10,7 +10,7 @@
 
 # Laser Link
 
-A cheap laser can only flash so many times a second. This project gets more data out of every flash by putting the message in **the timing of the flashes**: how long each one lasts, and how long the dark gap after it is. In simulation it sends data **3 times as fast as on-off keying**, the ordinary way, with the same laser, sensor and repair code. The top speed takes 4.3 times the light per bit. A gentler setting is 2.3 times as fast for 1.7 times the light.
+A cheap laser can only flash so many times a second. This project gets more data out of every flash by putting the message in **the timing of the flashes**: how long each one lasts, and how long the dark gap after it is. In simulation it sends data **3 times as fast as on-off keying**, the ordinary way, with the same laser, sensor and repair code. The top speed takes 4.3 times the light per bit. A gentler setting is 2.3 times as fast for 1.7 times the light, and a very steady beam reaches 3.5 times.
 
 The code, circuit and tests are done. The parts are ordered, and the real link is next.
 
@@ -44,6 +44,7 @@ The picture shows the word "photon" sent all three ways with 0.6 µs steps, befo
 - **It repairs itself.** With 2% of flashes lost, 97% of blocks still arrive.
 - **It rejects false flashes** and recovers after the beam is briefly blocked.
 - **It rejects wrong data.** None got through in any test of the final code.
+- **It learns the laser.** Cheap lasers can switch slowly, which blurs the timing. The link measures this from a few known bursts and corrects it, so it now works with a laser more than twice as slow as before.
 - **It picks its own speed** by testing the beam before it sends.
 
 These numbers are simulated: the real Pico program on an emulated Pico, a circuit model, and a noise model of the light. Speeds count laser time only. Every test, and a claim we got wrong and corrected, is in [the results](tests/RESULTS.md).
