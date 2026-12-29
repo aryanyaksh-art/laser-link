@@ -57,18 +57,13 @@ python talk.py --demo --drop 2                     # type messages, with 2% of f
 python compare_codes.py --demo                     # both methods on the same beam
 ```
 
-**Check our numbers:** [`tests/check_our_results.ipynb`](tests/check_our_results.ipynb) holds all the code it needs. Download it, open it in [Google Colab](https://colab.research.google.com), and choose **Run all**.
+**Check our numbers:** open the notebook, then choose **Run all**. It takes a few minutes and holds all the code it needs.
+
+<a href="https://colab.research.google.com/github/aryanyaksh-art/laser-link/blob/main/tests/check_our_results.ipynb"><img alt="Open in Colab" src="https://colab.research.google.com/assets/colab-badge.svg"></a>
 
 ## How it works
 
-```mermaid
-flowchart LR
-    A["Laptop<br/>message + repair data"] -->|USB| B["Pico<br/>times each flash"]
-    B --> C["Laser"]
-    C -.->|light| D["Light sensor<br/>+ amplifier"]
-    D --> E["Pico<br/>records the signal"]
-    E -->|USB| F["Laptop<br/>finds flashes, repairs, checks"]
-```
+<p align="center"><img src="docs/how-it-works.svg" alt="Laptop to Pico to laser, then light sensor to Pico to laptop" width="100%"></p>
 
 One Pico does both ends. It records the sensor up to 25 million times a second, and the laptop works out where each flash was.
 

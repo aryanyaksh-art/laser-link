@@ -1,4 +1,4 @@
-"""Draws banner.svg and same-message.svg. Every flash is where the real code puts it."""
+"""Draws banner.svg, same-message.svg and how-it-works.svg. Every flash is where the real code puts it."""
 import os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "software"))
@@ -53,5 +53,22 @@ def same_message():
     save("same-message.svg", 1180, 350, body, "The same six letters sent both ways")
     print("gap code", round(end), "us, on-off keying 480 us")
 
+def how_it_works():
+    def box(x, y, name, does):
+        return (f'<rect x="{x}" y="{y}" width="260" height="84" rx="8" fill="#1b1e24" stroke="{GREY}"/>'
+                + text(x + 130, y + 36, name, 23, extra='text-anchor="middle"')
+                + text(x + 130, y + 64, does, 18, DIM, 'text-anchor="middle"'))
+    def arrow(x1, x2, y, label=""):
+        d = 1 if x2 > x1 else -1
+        return (f'<path d="M{x1} {y}H{x2}M{x2 - 9 * d} {y - 6}L{x2} {y}L{x2 - 9 * d} {y + 6}" fill="none" stroke="{DIM}" stroke-width="2"/>'
+                + text((x1 + x2) / 2, y - 12, label, 17, DIM, 'text-anchor="middle"'))
+    body = (box(40, 40, "Laptop", "adds repair data") + arrow(312, 448, 82, "USB") + box(460, 40, "Pico", "times each flash")
+            + arrow(732, 868, 82) + box(880, 40, "Laser", "10 µs flashes")
+            + f'<path d="M1010 136V214" stroke="{RED}" stroke-width="6" stroke-dasharray="10 9"/>' + text(1034, 181, "light", 18, RED)
+            + box(880, 226, "Light sensor", "and amplifier") + arrow(868, 732, 268) + box(460, 226, "Pico", "records the signal")
+            + arrow(448, 312, 268, "USB") + box(40, 226, "Laptop", "finds, repairs, checks"))
+    save("how-it-works.svg", 1180, 350, body, "Laptop to Pico to laser, then light sensor to Pico to laptop")
+
 banner()
 same_message()
+how_it_works()
