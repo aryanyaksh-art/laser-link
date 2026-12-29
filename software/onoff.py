@@ -22,11 +22,11 @@ def burst(message_blocks):
 
 
 def pulses(bits):
-    """bits -> (on, period) in 0.2 us ticks"""
+    """bits -> (on, period) in 0.2 us ticks. The last period covers any zeros at the end, so they get recorded too."""
     slot = round(SLOT_US / codec.TICK_US)
     edges = np.flatnonzero(np.diff(np.concatenate(([0], bits, [0]))))
     on, off = edges[::2], edges[1::2]
-    following = np.concatenate((on[1:], [off[-1] + 1]))
+    following = np.concatenate((on[1:], [max(off[-1] + 1, len(bits))]))
     return [(int(b - a) * slot, int(c - a) * slot) for a, b, c in zip(on, off, following)]
 
 

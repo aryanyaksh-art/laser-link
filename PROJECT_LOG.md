@@ -255,6 +255,7 @@
 3. The first version accepted one wrong block on a very dim beam. Keeping one spare symbol to confirm each guess fixed it, at no cost in speed or light.
 4. It depends on the laser switching off cleanly. If the switching time constant is 5 µs, the edge code mostly fails and the gap code at 1.0 µs steps still works.
 5. The idea is known as digital pulse interval and width modulation (Ghassemlooy et al., 1996).
+6. Our Pico test was slightly unfair to on-off keying. The recording could stop before a burst ending in zeros was over, which lost about 0.8% of its bursts. Fixed, with a test.
 
 **Decisions**
 - The headline is now "3 times as fast as on-off keying, in simulation".

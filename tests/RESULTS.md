@@ -64,15 +64,20 @@ All use the same laser, sensor, noise, 60 ns of timing wobble, message blocks an
 
 **Update, 2026-12-29.** The gap code used to need 68, 96 and 159 fJ at 1.0, 0.8 and 0.6 us steps, and never reached 99% at 0.4 us. Two changes to the decoder fixed that. It rounds each flash to one shared time grid instead of rounding each gap, which has the timing error of two flashes. And it uses the second chance above, which also took on-off keying from 57 to 51 fJ.
 
-The same comparison on the emulated Pico (`software/compare_codes.py`, 60 ns wobble, 100 blocks each):
+The same comparison on the emulated Pico (`software/compare_codes.py`, 60 ns wobble):
 
 | Pattern, repair included | No flashes lost | 1% of flashes lost | Laser on per bit |
 |---|---|---|---|
-| On-off keying | 75.6 kbit/s, 100 of 100 | 74.1 kbit/s, 98 of 100 | 6.3 us |
-| Gap code, 1.0 us steps | 85.7 kbit/s, 100 of 100 | 85.6 kbit/s, 100 of 100 | 2.3 us |
-| Gap code, 0.4 us steps | 135.4 kbit/s, 100 of 100 | 135.3 kbit/s, 100 of 100 | 2.3 us |
+| On-off keying | 75.6 kbit/s, 100 of 100 | 74.8 kbit/s, 99 of 100 | 6.3 us |
+| Gap code, 1.0 us steps | 86.0 kbit/s, 100 of 100 | 85.6 kbit/s, 100 of 100 | 2.3 us |
+| Gap code, 0.4 us steps | 135.7 kbit/s, 100 of 100 | 135.3 kbit/s, 100 of 100 | 2.3 us |
+| Edge code, 1.0 us steps | 174.9 kbit/s, 100 of 100 | 173.1 kbit/s, 100 of 100 | 2.9 us |
+| Edge code, 0.6 us steps | not run | 205.4 kbit/s, 48 of 48 | 2.5 us |
+| Edge code, 0.4 us steps | 233.0 kbit/s, 100 of 100 | 231.7 kbit/s, 52 of 52 | 2.2 us |
 
-The gap code keeps the laser on for less time per bit, but needs a brighter beam to time each flash, so its total light per bit is higher at the dimmest usable setting. Numbers are in `emulator/compare_no_loss.json` and `compare_1pct_loss.json`.
+Each column joins two runs. In one run with lost flashes, the beam test chose 0.6 us steps for the edge code instead of 0.4.
+
+The gap code and the edge code keep the laser on for less time per bit, but need a brighter beam to time each flash, so their total light per bit is higher at the dimmest usable setting. Numbers are in `emulator/compare_no_loss.json` and `compare_1pct_loss.json`.
 
 Sending data in the gap between pulses is a known idea, called digital pulse interval modulation (DPIM). Ghassemlooy et al. (1998) found that it carries more than PPM for the same bits per symbol, with slightly more errors. Those studies make each flash as short as one time step. Our laser cannot do that: its flash is 10 us and the steps are about 1 us, so each flash uses more light than the timing needs. That is why DPIM needs more light than on-off keying here. The original part of this project is tuning the gaps to the measured limits of $100 hardware.
 
@@ -213,6 +218,7 @@ The straight-line fix is now in the laptop app (`software/link.py`). It learns f
 9. The laptop could mistake a leftover `READY` from the Pico for a recording, which spoiled the first burst after plugging in. It now skips it.
 10. The first PPM test broke at 0.4 us steps, because its receiver could not choose between equally good positions. It now compares slightly shifted windows, and PPM's numbers improved.
 11. The edge code's repair could accept a wrong block on a very dim beam. It now keeps one spare symbol to confirm a guess.
+12. On-off keying lost about 0.8% of its bursts on the emulated Pico, because the recording stopped too early when a burst ended in eight or more zeros. That was unfair to it. The recording now covers the zeros, and the simulated beam starts as late as the emulated Pico does.
 
 ## Wiring that passed
 
@@ -259,7 +265,7 @@ The bench test prints the real timing wobble. That number decides how far the ga
 ## Run the simulations again
 
 - Edge code: in `software/`, run `python test_edgecode.py`. In `link/`, run `python edge_limits.py` and `python edge_wrong.py` (about a minute each)
-- Easiest: open `tests/check_our_results.ipynb` in Google Colab and choose Run all. It holds all the code it needs, runs the tests, and compares its numbers with ours. Run from an empty folder on 2026-12-29, 20 of 20 matched. It has not been run on Colab itself yet. After changing the code, rebuild it with `python tests/make_notebook.py`
+- Easiest: open `tests/check_our_results.ipynb` in Google Colab and choose Run all. It holds all the code it needs, runs the tests, and compares its numbers with ours. Run from an empty folder on 2026-12-29, 21 of 21 matched. It has not been run on Colab itself yet. After changing the code, rebuild it with `python tests/make_notebook.py`
 - Emulator: in `emulator/`, run `npm install`, download the v1.22.0 Pico firmware (.uf2) from micropython.org, then `npx tsx run.ts <firmware.uf2> ../../software/pico/laser_link.py test_edge.py`
 - Circuit: in `circuit/`, run `npm install`, then `node circuit.mjs driver` (or `power`, `light`, `laser`, `cap`)
 - Repair code: in `software/`, run `python test_codec.py`

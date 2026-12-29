@@ -13,6 +13,7 @@ BURST = 4                   # blocks per burst
 TEST_BURSTS = 3             # bursts sent to test each speed
 RATES = (25, 12.5, 5, 2.5, 1)  # MHz, recording speeds to choose from
 MOST_SAMPLES = 400_000      # what fits in the Pico's memory
+START_US = 58               # the first flash comes this long after recording starts, on an emulated Pico
 LEAD_US = 60                # recorded before and after the burst
 LAST = 100                  # ticks after the last flash
 
@@ -38,7 +39,7 @@ class Demo:
     def record(self, pulses):
         us, rate = recording(pulses)
         on, period = np.array(pulses).T * codec.TICK_US
-        t = 20 + np.concatenate(([0], np.cumsum(period[:-1])))
+        t = START_US + np.concatenate(([0], np.cumsum(period[:-1])))
         rest = np.concatenate(([500], (period - on)[:-1]))
         a = t + self.r.normal(0, self.wobble, len(t))
         b = a + on

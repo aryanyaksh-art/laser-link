@@ -7,7 +7,7 @@ import numpy as np
 
 import codec
 import onoff
-from link import BURST, Demo, GapLink, NoSignal, Pico, gap_pulses
+from link import START_US, recording, BURST, Demo, GapLink, NoSignal, Pico, gap_pulses
 from receive import find_flashes
 
 
@@ -65,6 +65,16 @@ def test_on_off_keying():
         bits = onoff.burst([codec._block_symbols(i, i == 3, d) for i, d in enumerate(data)])
         got = onoff.decode(*beam.record(onoff.pulses(bits)), BURST)
         assert [got[i][1] for i in range(BURST)] == data
+
+
+def test_on_off_zeros_at_the_end():
+    """A burst can end in many zeros. The recording must not stop before they are over."""
+    data = [bytes(36)] * 4
+    bits = onoff.burst([codec._block_symbols(i, i == 3, d) for i, d in enumerate(data)])
+    last = max(i for i, b in enumerate(bits) if b)
+    for zeros in range(1, 40):
+        us, _ = recording(onoff.pulses(bits[:last + 1] + [0] * zeros))
+        assert us >= START_US + 10 * (last + 1 + zeros) + 1, zeros
 
 
 def test_timing_fix():
