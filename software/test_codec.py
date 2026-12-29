@@ -4,6 +4,8 @@ import random
 import time
 from concurrent.futures import ProcessPoolExecutor
 
+import numpy as np
+
 import codec as c
 
 
@@ -77,11 +79,29 @@ def test_short():
     assert good >= 95, good
 
 
+def test_grid():
+    """Unsteady flashes, a sender whose clock is off, and flashes with no grid at all."""
+    r = np.random.default_rng(3)
+    #       step, wobble in steps, clock error, share of blocks that must arrive
+    for step, wobble, clock, least in ((3, 0.18, 0, 0.98), (2, 0.18, 0, 0.98), (3, 0.12, 6e-5, 0.98), (2, 0.12, -6e-5, 0.98),
+                                       (2, 0.12, 2e-5, 0.98), (5, 0.45, 0, 0), (50, 0.05, 1e-4, 0.98)):
+        k, good = c.get(step), 0
+        for _ in range(25):
+            data = [r.bytes(c.PAYLOAD) for _ in range(4)]
+            t = np.concatenate(([0], np.cumsum(k.burst(k.split(b"".join(data)))))) * (1 + clock)
+            got, _ = k.decode(np.diff(t + r.normal(0, wobble, len(t))), tries=300)
+            for i, (_, d) in got.items():
+                assert i < 4 and d == data[i], "wrong data accepted"
+                good += 1
+        assert good >= least * 100, (step, wobble, clock, good)
+
+
 if __name__ == "__main__":
     test_rs()
     test_messages()
     test_short()
-    print("Reed-Solomon, message sizes and short messages: ok")
+    test_grid()
+    print("Reed-Solomon, message sizes, short messages and unsteady flashes: ok")
     cases = [(st, d, 0.06) for st in (3, 5) for d in (0, 0.005, 0.01, 0.02, 0.03, 0.05)] + [(5, 0.02, 0.15), (10, 0.02, 0.25)]
     jobs = [(*case, 100 * k + s, 25) for k, case in enumerate(cases) for s in range(4)]
     tot = {}

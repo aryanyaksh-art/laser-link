@@ -1,30 +1,48 @@
-"""Draws comparison.png from with_repair.json and fair_repair.json."""
+"""Draws comparison.png: speed against light per bit for every pattern, from light_range.json.
+
+Patterns missing from that file come from with_repair.json and fair_repair.json, if they are there.
+"""
 import json, os
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 here = os.path.dirname(os.path.abspath(__file__))
-load = lambda f: json.load(open(os.path.join(here, f)))
-WOBBLE = 60
-onoff = next(r for r in load("fair_repair.json") if r["wobble_ns"] == WOBBLE)
-gaps = {r["step_us"]: r for r in load("with_repair.json") if r["wobble_ns"] == WOBBLE and r["receiver"] == "shape" and r["need_nw"]}
-rows = [("On-off keying", onoff)] + [(f"Gap code, {s:g} µs steps", gaps[s]) for s in (1.0, 0.8, 0.6)]
+load = lambda f: json.load(open(os.path.join(here, f))) if os.path.exists(os.path.join(here, f)) else {}
+STEPS = (0.4, 0.6, 0.8, 1.0)
+INK, SOFT, GAP, PPM, OOK = "#191919", "#666666", "#2a78d6", "#eb6834", "#191919"
+
+all_ = {"On-off keying": next((r for r in load("fair_repair.json") if r["wobble_ns"] == 60), None)}
+all_.update({f"Gap code, {r['step_us']} us": r for r in load("with_repair.json")
+             if r["wobble_ns"] == 60 and r["receiver"] == "shape" and r["fj_per_bit"]})
+all_.update(load("light_range.json"))
+point = lambda name: (all_[name]["fj_per_bit"], all_[name]["kbps"])
+
 plt.rcParams["font.family"] = ["Segoe UI", "DejaVu Sans"]
-fig, axes = plt.subplots(1, 2, figsize=(11, 4.2), facecolor="#ffffff")
-for ax, key, title in ((axes[0], "kbps", "Speed, kbit/s (higher is better)"),
-                       (axes[1], "fj_per_bit", "Light needed per bit, fJ (lower is better)")):
-    v = [r[key] for _, r in rows]
-    for i, x in enumerate(v):
-        ax.barh(i, x, height=0.5, color="#257de0" if i else "#b9b9b9")
-        ax.text(x + max(v) * 0.02, i, f"{x:.0f}", va="center", color="#191919", fontsize=12)
-    ax.set_yticks(range(len(rows)), [n for n, _ in rows], fontsize=12, color="#191919")
-    ax.invert_yaxis()
-    ax.set_xlim(0, max(v) * 1.15)
-    ax.set_xticks([])
-    ax.tick_params(length=0)
-    for s in ax.spines.values(): s.set_visible(False)
-    ax.set_title(title, loc="left", fontsize=12, color="#666666", pad=10)
-fig.suptitle("The gap code is faster, and needs more light (simulated)", x=0.02, ha="left", fontsize=15, weight="bold", color="#191919")
-fig.text(0.02, 0.02, f"Same laser, sensor, repair code and {WOBBLE} ns of timing wobble. Light is the least at which 99% of blocks arrive.", fontsize=10, color="#666666")
-fig.tight_layout(rect=(0, 0.05, 1, 0.95), w_pad=4)
+fig, ax = plt.subplots(figsize=(10, 5.6), facecolor="#ffffff")
+ax.set_xscale("log")
+def line(form, color, title, at, below):
+    pts = [(s, *point(form.format(s))) for s in STEPS if form.format(s) in all_]
+    if not pts:
+        return
+    ax.plot([p[1] for p in pts], [p[2] for p in pts], "-o", color=color, lw=2, ms=9, mec="#ffffff", mew=2, zorder=3)
+    for s, x, y in pts:
+        ax.annotate(f"{s:g} µs", (x, y), (0, -20) if below else (-9, 9), textcoords="offset points", ha="center" if below else "right", color=SOFT, fontsize=10)
+    ax.annotate(title, at, color=INK, fontsize=13, weight="bold", ha="center")
+line("Gap code, {} us", GAP, "Gap code (ours)", (92, 131), False)
+line("16-PPM, {} us", PPM, "16-PPM", (150, 98), True)
+x, y = point("On-off keying")
+ax.plot(x, y, "s", color=OOK, ms=10, mec="#ffffff", mew=2, zorder=3)
+ax.annotate("On-off keying", (x, y), (0, -22), textcoords="offset points", ha="center", color=INK, fontsize=13, weight="bold")
+ax.set_xlim(40, 260)
+ax.set_ylim(60, 145)
+ax.set_xticks([50, 75, 100, 150, 200], ["50", "75", "100", "150", "200"])
+ax.xaxis.set_minor_locator(matplotlib.ticker.NullLocator())
+ax.set_xlabel("Light needed per bit, fJ (further left is better)", color=SOFT, fontsize=11)
+ax.set_ylabel("Speed, kbit/s (higher is better)", color=SOFT, fontsize=11)
+ax.grid(color="#ececec", lw=1)
+ax.tick_params(length=0, colors=SOFT, labelsize=11)
+for s in ax.spines.values(): s.set_visible(False)
+fig.suptitle("The gap code is the fastest at any light level it can use (simulated)", x=0.02, ha="left", fontsize=15, weight="bold", color=INK)
+fig.text(0.02, 0.02, "Same laser, sensor, repair code and 60 ns of timing wobble. Labels show the timing step. Light is the least at which 99% of blocks arrive.", fontsize=9.5, color=SOFT)
+fig.tight_layout(rect=(0, 0.05, 1, 0.98))
 fig.savefig(os.path.join(here, "comparison.png"), dpi=150)

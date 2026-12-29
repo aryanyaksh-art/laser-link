@@ -67,6 +67,8 @@ class Pico:
         end = time.time() + 60
         while time.time() < end:
             line = self.s.readline().strip()
+            if line == b"READY" and start != b"READY":      # left over from plugging in
+                continue
             if line.startswith(start):
                 return line[len(start):]
             if line.startswith(b"E"):

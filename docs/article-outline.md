@@ -16,8 +16,8 @@ I built a laser link for under $150 that carries data in the time between flashe
    - Python was too slow to feed the laser, so the Pico's DMA hardware does it.
    - The decoder lost short messages until it learned where every burst must end.
    - I trained a neural network, and a straight line tied it.
-   - My first comparison said the gap code needs half the light. It was unfair to on-off keying, and the fair one says it needs more.
-6. **The result:** one chart, on-off keying against ours, on the same laser: speed and light per bit.
+   - My first comparison said the gap code needs half the light. It was unfair to on-off keying, and the fair one says it needs more. A better decoder then closed most of the difference.
+6. **The result:** one chart, on-off keying and PPM against ours, on the same laser: speed and light per bit.
 7. **What it means for space:** it fits short links with light to spare. From deep space, where light is scarce, PPM still wins.
 
 ## Paper (4 to 6 pages)

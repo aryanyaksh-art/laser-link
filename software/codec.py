@@ -13,9 +13,14 @@ which gaps merged, rebuilds them from the parity, and checks that the rebuilt
 gaps add up to the long gap it saw. A false flash splits one gap in two, so
 the decoder also tries adding neighbours back together. After a long blockage
 it finds its place again from the sync gaps.
+
+Every flash is sent a whole number of steps after the first, so the decoder
+rounds each flash's time to that grid. Rounding each gap instead would add up
+the timing errors of two flashes. If a block still fails, it moves the flashes
+that fell nearest to halfway between two grid lines, and tries again.
 """
 import binascii
-from itertools import combinations, islice
+from itertools import chain, combinations, islice
 from functools import lru_cache
 from math import log
 
@@ -28,6 +33,7 @@ STEPS = (2, 3, 4, 5, 10, 20, 50)    # step sizes to choose from, fastest first
 PERIOD = N + 2                      # gaps per block, with the two syncs
 PAYLOAD = 36                        # data bytes per block
 MAX_TRIES = 3000
+DOUBTS = 6                          # readings per block that may get a second choice
 
 # --- arithmetic in GF(64) ---
 EXP, LOG = [0] * 126, [0] * 64
@@ -148,11 +154,41 @@ def _open_block(syms):
     return body[0] << 8 | body[1], bool(body[2] & 128), body[3:3 + size]
 
 
+def second_choice(open_with, doubts):
+    """Try the most doubtful readings the other way, a few at a time, until a block opens."""
+    for moved in chain.from_iterable(combinations(doubts[:DOUBTS], n) for n in range(1, DOUBTS + 1)):
+        got = open_with(moved)
+        if got:
+            return got
+    return None
+
+
 _LOSS = -log(0.02)                  # cost of believing a flash was lost
 _FALSE = -log(0.02)                 # cost of believing a flash was false
 _JUMP = 45.0                        # cost of losing our place completely
 MOST = 8                            # most sent gaps one seen gap can cover (7 flashes lost in a row)
 SPLIT = 3                           # most seen gaps one sent gap can be split into
+
+
+def _snap(times):
+    """Times in steps -> (whole steps, how far each flash was from its grid line).
+    Allows for a sender whose clock runs up to 100 parts per million fast or slow."""
+    span = max(times[-1] - times[0], 1)
+    turns = np.arange(-4e-4 * span, 4e-4 * span + 0.25, 0.25) if span > 2500 else np.zeros(1)
+    turns = turns[np.abs(turns) <= 1e-4 * span + 0.25]
+    turns = np.append(turns, 0)
+    where = (times - times[0]) / span
+    wheel = np.exp(2j * np.pi * times)
+    sums = np.exp(-2j * np.pi * turns[:, None] * where) @ wheel / len(times)
+    size = np.abs(sums)
+    k = int(size.argmax())
+    if size[k] < size[-1] + 0.1:                                    # no clear drift
+        k = -1
+    if size[k] < 2.5 / np.sqrt(len(times)):                         # no grid to be seen
+        return None
+    line = times - turns[k] * where - np.angle(sums[k]) / (2 * np.pi)
+    whole = np.round(line)
+    return whole.astype(int), line - whole
 
 
 class Codec:
@@ -309,15 +345,29 @@ class Codec:
             if i != k and m - a == b - m == c == d == 1 and seen[a] + seen[m] <= BASE + 63:
                 yield flat[:i] + [(a, b, 1)] + flat[i + 2:]
 
+    def _second_choice(self, parts, off):
+        """Move the most doubtful flashes one step, a few at a time."""
+        ends = {f for a, b, *_ in parts for f in (a, b)}
+        def open_with(moved):
+            by = {f: 1 if off[f] > 0 else -1 for f in moved}
+            return self._solve([(None if u is None else u + by.get(b, 0) - by.get(a, 0), c) for a, b, c, u in parts], 1)
+        return second_choice(open_with, sorted(ends, key=lambda f: -abs(off[f])))
+
     def decode(self, gaps, tries=MAX_TRIES):
         """Seen gaps in steps (fractions allowed) -> ({index: (last, data)}, flashes rebuilt)"""
         out, rebuilt = {}, 0
         if not len(gaps):
             return out, rebuilt
-        # round the times, not the gaps, so that split gaps still add up
         exact = np.concatenate(([0], np.cumsum(gaps)))
-        total = lambda a, b: int(round(exact[b] - exact[a]))
-        seen = [int(round(g)) for g in gaps]
+        snapped = _snap(exact)
+        if snapped:
+            whole, off = snapped
+            seen = [int(g) for g in np.diff(whole)]
+            total = lambda a, b: int(whole[b] - whole[a])
+        else:
+            off = None
+            seen = [int(round(g)) for g in gaps]
+            total = lambda a, b: int(round(exact[b] - exact[a]))
         blocks = [[]]
         for a, b, p, c, lost_place in self._align(seen):
             if lost_place:
@@ -345,6 +395,8 @@ class Codec:
                     got = self._solve([(fixed.get((a, b), total(a, b)), c) for a, b, c in other], 50)
                     if got:
                         break
+            if not got and off is not None:
+                got = self._second_choice(parts, off)
             if got:
                 (index, last, data), lost = got
                 out[index] = last, data

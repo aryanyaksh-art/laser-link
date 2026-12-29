@@ -10,7 +10,7 @@
 
 # Laser Link
 
-A cheap laser can only flash so many times a second. This project gets more data out of every flash by putting the message in **the time between flashes**. In simulation it sends data **48% faster than on-off keying**, the ordinary way, with the same laser, sensor and repair code. The price is more light per bit.
+A cheap laser can only flash so many times a second. This project gets more data out of every flash by putting the message in **the time between flashes**. In simulation it sends data **up to 79% faster than on-off keying**, the ordinary way, with the same laser, sensor and repair code. The top speed takes more light per bit. A gentler setting is 30% faster for 17% more light.
 
 The code, circuit and tests are done. The parts are being ordered, and the real link is next.
 
@@ -20,20 +20,23 @@ The code, circuit and tests are done. The parts are being ordered, and the real 
 
 <p align="center"><img src="docs/same-message.svg" alt="The same six letters sent with on-off keying and with the gap code" width="100%"></p>
 
-The laser is rated for 50,000 flashes a second, so a flash can't be shorter than 10 µs. But the Pico can time *when* a flash starts far more finely than that. Each wait is one of 64 lengths, 0.6 µs apart, so it carries 6 bits.
+The laser is rated for 50,000 flashes a second, so a flash can't be shorter than 10 µs. But the Pico can time *when* a flash starts far more finely than that. Each wait is one of 64 lengths, as little as 0.4 µs apart, so it carries 6 bits.
 
-The picture shows the word "photon" sent both ways, before repair data is added. It is a typical case, close to the average.
+The picture shows the word "photon" sent both ways with 0.6 µs steps, before repair data is added. It is a typical case, close to the average.
 
 ## Results
 
-<p align="center"><img src="tests/link/comparison.png" alt="Speed and light needed per bit for on-off keying and the gap code" width="90%"></p>
+<p align="center"><img src="tests/link/comparison.png" alt="Speed against light needed per bit for the gap code, 16-PPM and on-off keying" width="90%"></p>
 
-| With repair data included | Speed | Light per bit | 95% range |
-|---|---|---|---|
-| On-off keying | 76 kbit/s | 57 fJ | 51 to 57 |
-| Gap code, 1.0 µs steps | 86 kbit/s | 68 fJ | 64 to 68 |
-| Gap code, 0.8 µs steps | 98 kbit/s | 96 fJ | 80 to 105 |
-| **Gap code, 0.6 µs steps** | **112 kbit/s** | 159 fJ | 136 to 182 |
+| With repair data included | Speed | Light per bit |
+|---|---|---|
+| On-off keying | 76 kbit/s | 51 fJ |
+| Gap code, 0.8 µs steps | 98 kbit/s | 59 fJ |
+| Gap code, 0.6 µs steps | 112 kbit/s | 77 fJ |
+| **Gap code, 0.4 µs steps** | **135 kbit/s** | 164 fJ |
+| 16-PPM, the fastest PPM tested | 87 to 117 kbit/s | 63 to 211 fJ |
+
+- **It beats PPM on speed too**, by about 13 to 19% at similar light.
 
 - **It repairs itself.** With 2% of flashes lost, 98% of blocks still arrive. Without repair, 26% do.
 - **It rejects false flashes** and recovers after the beam is briefly blocked.
@@ -71,24 +74,24 @@ One Pico does both ends. It records the sensor up to 25 million times a second, 
 
 The parts cost **$97 CAD** with shipping: a Raspberry Pi Pico H, a 5 mW red laser module (Adafruit 1056), SFH 213 photodiodes, an MCP6022 op-amp and a basic electronics kit.
 
-Wiring tables and step-by-step bring-up are in [the results](tests/RESULTS.md#wiring-that-passed). **Never look into the beam or its reflection.**
+Follow the **[picture build guide](docs/build-guide.md)**: one wire, then an LED, then the laser. After each step, `python check_parts.py` says PASS, or names the problem and what to try. **Never look into the beam or its reflection.**
 
 ## What's in here
 
 | Folder | What it holds |
 |---|---|
-| [`software/`](software) | The code: [`codec.py`](software/codec.py) (gap code and repair), [`receive.py`](software/receive.py) (finds flashes), [`onoff.py`](software/onoff.py) (on-off keying), and the apps |
+| [`software/`](software) | The code: [`codec.py`](software/codec.py) (gap code and repair), [`receive.py`](software/receive.py) (finds flashes), [`onoff.py`](software/onoff.py) (on-off keying), the apps, and [`check_parts.py`](software/check_parts.py) (tests each build step) |
 | [`software/pico/`](software/pico) | The MicroPython program for the Pico |
 | [`tests/`](tests) | [Results](tests/RESULTS.md), reviewer notebook, and the light, circuit and Pico simulations |
 | [`ml/`](ml) | A neural network for timing errors. A straight line did as well, so the link uses the line |
-| [`docs/`](docs) | [Paper summaries](docs/paper-summaries.md), article outline and images |
+| [`docs/`](docs) | [Build guide](docs/build-guide.md), [paper summaries](docs/paper-summaries.md), article outline and images |
 | [`scripts/`](scripts) | Video scripts and a small browser demo for Wokwi |
 | [`PROJECT_LOG.md`](PROJECT_LOG.md) | What was done, learned and decided, day by day |
 
 ## Next
 
 - [x] Design, code and simulate the link
-- [x] Fair comparison with on-off keying
+- [x] Fair comparison with on-off keying and PPM
 - [ ] Build it: one wire, then an LED, then the laser
 - [ ] Run the same comparison on the real beam
 - [ ] Write it up

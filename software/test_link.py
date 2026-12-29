@@ -1,4 +1,5 @@
 """Checks the receiver, on-off keying, timing fix and messy signals. Run: python test_link.py"""
+import base64
 import os
 import random
 
@@ -6,7 +7,7 @@ import numpy as np
 
 import codec
 import onoff
-from link import BURST, Demo, GapLink, NoSignal, gap_pulses
+from link import BURST, Demo, GapLink, NoSignal, Pico, gap_pulses
 from receive import find_flashes
 
 
@@ -84,6 +85,18 @@ def test_messages_arrive():
         raise AssertionError("a dead beam was not noticed")
     except NoSignal:
         pass
+
+
+def test_leftover_ready():
+    """A second READY from plugging in must not be read as a recording."""
+    class Port:
+        lines = [b"READY\n", b"R" + base64.b64encode(bytes([1, 2, 3])) + b"\n"]
+        write = lambda self, data: None
+        readline = lambda self: self.lines.pop(0)
+    beam = Pico.__new__(Pico)
+    beam.s = Port()
+    x, _ = beam.record([(50, 300)])
+    assert len(x) == 24 and x.sum() == 4
 
 
 if __name__ == "__main__":

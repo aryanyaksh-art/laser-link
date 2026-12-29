@@ -3,154 +3,160 @@
   "receiver": "edge",
   "step_us": 0.4,
   "wobble_ns": 20,
-  "need_nw": 120,
+  "need_nw": 72,
+  "wrong": 0,
+  "kbps": 134.8,
+  "fj_per_bit": 164,
+  "ok": 1.0
+ },
+ {
+  "receiver": "shape",
+  "step_us": 0.4,
+  "wobble_ns": 20,
+  "need_nw": 44,
   "wrong": 0,
   "kbps": 135.9,
-  "fj_per_bit": 273,
-  "ok": 1.0
- },
- {
-  "receiver": "shape",
-  "step_us": 0.4,
-  "wobble_ns": 20,
-  "need_nw": 70,
-  "wrong": 0,
-  "kbps": 135.7,
-  "fj_per_bit": 159,
-  "ok": 0.99
+  "fj_per_bit": 100,
+  "ok": 0.995
  },
  {
   "receiver": "edge",
   "step_us": 0.6,
   "wobble_ns": 20,
-  "need_nw": 70,
-  "wrong": 0,
-  "kbps": 111.8,
-  "fj_per_bit": 159,
-  "ok": 0.99
- },
- {
-  "receiver": "shape",
-  "step_us": 0.6,
-  "wobble_ns": 20,
-  "need_nw": 42,
+  "need_nw": 58,
   "wrong": 0,
   "kbps": 112.2,
-  "fj_per_bit": 96,
-  "ok": 0.995
+  "fj_per_bit": 132,
+  "ok": 1.0
+ },
+ {
+  "receiver": "shape",
+  "step_us": 0.6,
+  "wobble_ns": 20,
+  "need_nw": 31,
+  "wrong": 0,
+  "kbps": 112.7,
+  "fj_per_bit": 71,
+  "ok": 0.99
  },
  {
   "receiver": "edge",
   "step_us": 0.8,
   "wobble_ns": 20,
-  "need_nw": 60,
+  "need_nw": 53,
+  "wrong": 0,
+  "kbps": 97.3,
+  "fj_per_bit": 121,
+  "ok": 1.0
+ },
+ {
+  "receiver": "shape",
+  "step_us": 0.8,
+  "wobble_ns": 20,
+  "need_nw": 26,
   "wrong": 0,
   "kbps": 97.8,
-  "fj_per_bit": 136,
-  "ok": 1.0
- },
- {
-  "receiver": "shape",
-  "step_us": 0.8,
-  "wobble_ns": 20,
-  "need_nw": 34,
-  "wrong": 0,
-  "kbps": 97.5,
-  "fj_per_bit": 77,
-  "ok": 0.995
+  "fj_per_bit": 59,
+  "ok": 0.99
  },
  {
   "receiver": "edge",
   "step_us": 1.0,
   "wobble_ns": 20,
-  "need_nw": 60,
+  "need_nw": 53,
+  "wrong": 0,
+  "kbps": 85.2,
+  "fj_per_bit": 121,
+  "ok": 0.99
+ },
+ {
+  "receiver": "shape",
+  "step_us": 1.0,
+  "wobble_ns": 20,
+  "need_nw": 24,
   "wrong": 0,
   "kbps": 85.8,
-  "fj_per_bit": 136,
-  "ok": 1.0
- },
- {
-  "receiver": "shape",
-  "step_us": 1.0,
-  "wobble_ns": 20,
-  "need_nw": 30,
-  "wrong": 0,
-  "kbps": 85.9,
-  "fj_per_bit": 68,
+  "fj_per_bit": 55,
   "ok": 1.0
  },
  {
   "receiver": "edge",
   "step_us": 0.4,
   "wobble_ns": 60,
-  "need_nw": null,
-  "wrong": 0
+  "need_nw": 90,
+  "wrong": 0,
+  "kbps": 135.4,
+  "fj_per_bit": 205,
+  "ok": 0.99
  },
  {
   "receiver": "shape",
   "step_us": 0.4,
   "wobble_ns": 60,
-  "need_nw": null,
-  "wrong": 0
+  "need_nw": 65,
+  "wrong": 0,
+  "kbps": 135.9,
+  "fj_per_bit": 148,
+  "ok": 0.99
  },
  {
   "receiver": "edge",
   "step_us": 0.6,
   "wobble_ns": 60,
-  "need_nw": 100,
+  "need_nw": 58,
   "wrong": 0,
-  "kbps": 112.8,
-  "fj_per_bit": 227,
+  "kbps": 112.5,
+  "fj_per_bit": 132,
   "ok": 0.99
  },
  {
   "receiver": "shape",
   "step_us": 0.6,
   "wobble_ns": 60,
-  "need_nw": 70,
+  "need_nw": 34,
   "wrong": 0,
-  "kbps": 112.3,
-  "fj_per_bit": 159,
-  "ok": 0.995
+  "kbps": 112.8,
+  "fj_per_bit": 77,
+  "ok": 0.99
  },
  {
   "receiver": "edge",
   "step_us": 0.8,
   "wobble_ns": 60,
-  "need_nw": 70,
+  "need_nw": 58,
   "wrong": 0,
-  "kbps": 98.0,
-  "fj_per_bit": 159,
+  "kbps": 97.7,
+  "fj_per_bit": 132,
   "ok": 1.0
  },
  {
   "receiver": "shape",
   "step_us": 0.8,
   "wobble_ns": 60,
-  "need_nw": 42,
+  "need_nw": 26,
   "wrong": 0,
-  "kbps": 97.9,
-  "fj_per_bit": 96,
-  "ok": 1.0
+  "kbps": 98.1,
+  "fj_per_bit": 59,
+  "ok": 0.995
  },
  {
   "receiver": "edge",
   "step_us": 1.0,
   "wobble_ns": 60,
-  "need_nw": 60,
+  "need_nw": 53,
+  "wrong": 0,
+  "kbps": 85.8,
+  "fj_per_bit": 121,
+  "ok": 0.99
+ },
+ {
+  "receiver": "shape",
+  "step_us": 1.0,
+  "wobble_ns": 60,
+  "need_nw": 22,
   "wrong": 0,
   "kbps": 85.7,
-  "fj_per_bit": 136,
-  "ok": 1.0
- },
- {
-  "receiver": "shape",
-  "step_us": 1.0,
-  "wobble_ns": 60,
-  "need_nw": 30,
-  "wrong": 0,
-  "kbps": 86.0,
-  "fj_per_bit": 68,
-  "ok": 0.995
+  "fj_per_bit": 50,
+  "ok": 0.99
  }
 ]

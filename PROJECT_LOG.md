@@ -205,3 +205,24 @@
 - When the parts arrive, follow the steps in `tests/RESULTS.md`: one wire, LED, laser, then the blocked-beam check.
 - Run `compare_codes.py` on the real laser. That result decides the headline.
 - Read the two DPIM papers listed in `docs/article-outline.md`.
+
+### Overnight
+
+**Did**
+- Improved the decoder (`software/codec.py`). It rounds every flash to one shared time grid, and gives the most doubtful flashes a second try. On-off keying got the same second try, to keep the test fair.
+- Tested PPM on the same laser model, with the same repair code (`tests/link/ppm_repair.py`). It covers 4, 16, 32 and 64 positions.
+- Remeasured every pattern with 1,200 blocks at each brightness (`tests/link/light_range.py`).
+- Made a picture build guide (`docs/build-guide.md`) and a program that checks each build step and names the problem (`software/check_parts.py`). It passed on the emulated Pico, including with faults put in on purpose.
+- Reran the reviewer notebook from an empty folder: 20 of 20 numbers matched.
+- Drafted the Medium article, with blanks for the real laser's numbers.
+
+**Learned** (all simulated)
+1. The gap code now reaches 135 kbit/s, 79% faster than on-off keying, for 3.2 times the light. Before tonight, 0.4 µs steps did not work at 60 ns of wobble.
+2. At 98 kbit/s it is 30% faster for 17% more light. That is the best trade.
+3. The 0.6 µs setting needs 77 fJ per bit, down from 159.
+4. The gap code beats the best PPM by about 13 to 19% in speed at similar light. 64-PPM still needs the least light.
+5. The first PPM test was unfair to PPM at 0.4 µs, because its receiver could not settle ties. Fixed before using the numbers.
+6. The laptop could mistake a leftover `READY` from the Pico for a recording. Fixed, with a test.
+
+**Decision**
+- These numbers replace the ones above for Day 39. The headline is "up to 79% faster than on-off keying, in simulation".

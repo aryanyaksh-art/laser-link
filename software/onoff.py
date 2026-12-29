@@ -43,12 +43,15 @@ def decode(x, rate_mhz, blocks):
     start = np.arange(late)
     score = sum((1 if m else -1) * at(start, k) for k, m in enumerate(MARK))
     s = int(np.median(np.flatnonzero(score >= score.max() - 0.5)))
-    bits = at(s, np.arange(len(MARK), count)) > 0
-    symbols = bits.reshape(-1, 6) @ (1 << np.arange(5, -1, -1))
+    light = at(s, np.arange(len(MARK), count))
     out = {}
-    for b in symbols.reshape(blocks, codec.N):
-        fixed = codec.rs_decode([int(v) for v in b], [])
-        got = codec._open_block(fixed) if fixed else None
+    for part in light.reshape(blocks, codec.N * 6):
+        def open_with(flipped):
+            bits = part > 0
+            bits[list(flipped)] ^= True
+            fixed = codec.rs_decode((bits.reshape(-1, 6) @ (1 << np.arange(5, -1, -1))).tolist(), [])
+            return codec._open_block(fixed) if fixed else None
+        got = open_with(()) or codec.second_choice(open_with, np.argsort(np.abs(part), kind="stable").tolist())
         if got:
             out[got[0]] = got[1], got[2]
     return out

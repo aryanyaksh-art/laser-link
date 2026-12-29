@@ -2,7 +2,7 @@
 
 All of this is simulated: an emulated Pico running real MicroPython, a SPICE model of the circuit, and a noise model of the light. No parts have been powered up yet. Speeds in kbit/s count laser time only, not the USB cable or the laptop's decoding.
 
-**Correction, 2026-12-29.** Earlier versions said the gap code needs half the light per bit of on-off keying, and is 12 times faster than 64-PPM. Both are wrong. The first test judged on-off keying and PPM by one noisy look at each bit, and only let PPM place its flashes in 10 us steps. With a fair receiver, the gap code is faster than on-off keying but needs more light per bit.
+**Correction, 2026-12-29.** Earlier versions said the gap code needs half the light per bit of on-off keying, and is 12 times faster than 64-PPM. Both are wrong. The first test judged on-off keying and PPM by one noisy look at each bit, and only let PPM place its flashes in 10 us steps. With a fair receiver, the gap code is faster than both but needs more light per bit than on-off keying.
 
 ## Results
 
@@ -21,58 +21,51 @@ All of this is simulated: an emulated Pico running real MicroPython, a SPICE mod
 | Room light | Works up to 50 uA of background current, fails at 100 uA. Keep it out of sunlight |
 | Laser turn-on speed | Works if the laser's rise time constant is 3 us or less. Fails at 5 us |
 
-## Gap code against on-off keying
+## Gap code against on-off keying and PPM
 
-Both use the same laser, sensor, noise, 60 ns of timing wobble, message blocks and repair code. Every flash is at least 10 us, because the laser is rated for 50 kHz. Light per bit is the least at which 99% of 200 blocks arrive.
+All use the same laser, sensor, noise, 60 ns of timing wobble, message blocks and repair code. Every flash is 10 us, because the laser is rated for 50 kHz. When a block fails, every receiver gets the same second chance: it tries its 6 most doubtful readings the other way. Light per bit is the least at which 99% of 1,200 blocks arrive (`link/light_range.py`). The range shows how sure that is, going by 95% intervals at the light levels tested.
 
 ![Comparison](link/comparison.png)
 
-| Pattern, repair included | Speed (kbit/s) | Light per bit (fJ) |
-|---|---|---|
-| On-off keying | 76 | 57 |
-| Gap code, 1.0 us steps | 86 | 68 |
-| Gap code, 0.8 us steps | 98 | 96 |
-| Gap code, 0.6 us steps | 112 | 159 |
-| Gap code, 0.4 us steps | 136 | Needs steadier timing: 159 at 20 ns, never reaches 99% at 60 ns |
+| Pattern, repair included | Speed (kbit/s) | Light per bit (fJ) | Range |
+|---|---|---|---|
+| On-off keying | 76 | 51 | 51 |
+| Gap code, 1.0 us steps | 86 | 55 | 55 to 59 |
+| Gap code, 0.8 us steps | 98 | 59 | 59 to 68 |
+| Gap code, 0.6 us steps | 112 | 77 | 77 to 100 |
+| **Gap code, 0.4 us steps** | **135** | 164 | 164 to 227 |
+| 16-PPM, 1.0 us steps | 87 | 63 | 63 |
+| 16-PPM, 0.8 us steps | 95 | 79 | 69 to 79 |
+| 16-PPM, 0.6 us steps | 104 | 106 | 96 to 106 |
+| 16-PPM, 0.4 us steps | 117 | 211 | 185 to 211 |
+| 32-PPM, 0.4 us steps | 117 | 148 | 132 to 148 |
+| 64-PPM, 1.0 us steps | 55 | 39 | 35 to 39 |
+| 64-PPM, 0.6 us steps | 79 | 63 | 57 to 63 |
+| 64-PPM, 0.4 us steps | 101 | 114 | 98 to 114 |
+| 4-PPM, 10 us steps | 38 | 39 | 39 |
+| 64-PPM, 10 us steps | 7 | 15 | 15 |
 
-- At 0.6 us steps, the gap code is 48% faster than on-off keying and needs 2.8 times the light per bit.
-- At 1 us steps, it is 14% faster and needs 1.2 times the light per bit.
-- So it suits cheap lasers that can only flash so often, when there is light to spare.
-- On-off keying was given a known burst length. The gap code finds its own block edges.
-
-**How sure are the light figures?** A second run sent 1,200 fresh blocks at each brightness (`link/light_range.py`). The true 99% point lies between these two values, going by 95% ranges:
-
-| Pattern | Light per bit (fJ), table above | 95% range |
-|---|---|---|
-| On-off keying | 57 | 51 to 57 |
-| Gap code, 1.0 us steps | 68 | 64 to 68 |
-| Gap code, 0.8 us steps | 96 | 80 to 105 |
-| Gap code, 0.6 us steps | 159 | 136 to 182 |
-
-No range for the gap code overlaps the one for on-off keying, so the order is solid.
-
-PPM without repair data, with a receiver that averages each 10 us slot (`link/fair_light.py`):
-
-| Pattern | Speed (kbit/s) | Light per bit (fJ) |
-|---|---|---|
-| On-off keying | 92 | 76 |
-| 4-PPM | 46 | 54 |
-| 64-PPM | 9 | 18 |
-
+- At 0.4 us steps, the gap code is 79% faster than on-off keying and needs 3.2 times the light per bit.
+- At 0.8 us steps, it is 30% faster and needs 17% more light per bit.
+- It beats the best PPM tested by about 13 to 19% in speed at similar light. PPM has to wait for the end of each frame, and the gap code does not.
 - 64-PPM needs the least light by far. It is the better choice when light is scarce, as it is from deep space.
-- With 1 us positions, 64-PPM would need 83 us per symbol to keep its flashes 20 us apart. That is about 72 kbit/s, by arithmetic. The gap code sends the same 6 bits in 52 us on average, because it does not wait for the end of a frame.
+- On-off keying still needs slightly less light than any gap code here.
+- PPM was told when each burst starts, how late the light arrives, and the sender's clock. On-off keying was told the burst length. The gap code works all of this out itself.
+- The PPM frames are long enough to keep flashes 20 us apart, as the laser needs. 8-PPM was not run: by arithmetic it is slower than 16-PPM at every step here.
+
+**Update, 2026-12-29.** The gap code used to need 68, 96 and 159 fJ at 1.0, 0.8 and 0.6 us steps, and never reached 99% at 0.4 us. Two changes to the decoder fixed that. It rounds each flash to one shared time grid instead of rounding each gap, which has the timing error of two flashes. And it uses the second chance above, which also took on-off keying from 57 to 51 fJ.
 
 The same comparison on the emulated Pico (`software/compare_codes.py`, 60 ns wobble, 100 blocks each):
 
 | Pattern, repair included | No flashes lost | 1% of flashes lost | Laser on per bit |
 |---|---|---|---|
-| On-off keying | 75.6 kbit/s, 100 of 100 | 74.8 kbit/s, 99 of 100 | 6.3 us |
-| Gap code, 1.0 us steps | 85.6 kbit/s, 100 of 100 | 86.0 kbit/s, 100 of 100 | 2.3 us |
-| Gap code, 0.4 us steps | 135.3 kbit/s, 100 of 100 | 135.7 kbit/s, 100 of 100 | 2.3 us |
+| On-off keying | 75.6 kbit/s, 100 of 100 | 74.1 kbit/s, 98 of 100 | 6.3 us |
+| Gap code, 1.0 us steps | 85.7 kbit/s, 100 of 100 | 85.6 kbit/s, 100 of 100 | 2.3 us |
+| Gap code, 0.4 us steps | 135.4 kbit/s, 100 of 100 | 135.3 kbit/s, 100 of 100 | 2.3 us |
 
-The beam test measured 45 ns of wobble or less here, which is why 0.4 us steps worked. The gap code keeps the laser on for less time per bit, but needs a brighter beam to time each flash, so its total light per bit is still higher at the dimmest usable setting. Numbers are in `emulator/compare_no_loss.json` and `compare_1pct_loss.json`.
+The gap code keeps the laser on for less time per bit, but needs a brighter beam to time each flash, so its total light per bit is higher at the dimmest usable setting. Numbers are in `emulator/compare_no_loss.json` and `compare_1pct_loss.json`.
 
-Sending data in the gap between pulses is a known idea, called digital pulse interval modulation (DPIM). Ghassemlooy et al. (1998) found that it carries more than PPM for the same bits per symbol, with slightly more errors. Those studies make each flash as short as one time step. Our laser cannot do that: its flash is 10 us and the steps are about 1 us, so each flash uses more light than the timing needs. That is why DPIM loses to on-off keying on light here. The original part of this project is tuning the gaps to the measured limits of $100 hardware.
+Sending data in the gap between pulses is a known idea, called digital pulse interval modulation (DPIM). Ghassemlooy et al. (1998) found that it carries more than PPM for the same bits per symbol, with slightly more errors. Those studies make each flash as short as one time step. Our laser cannot do that: its flash is 10 us and the steps are about 1 us, so each flash uses more light than the timing needs. That is why DPIM needs more light than on-off keying here. The original part of this project is tuning the gaps to the measured limits of $100 hardware.
 
 ## Repair for lost flashes
 
@@ -86,7 +79,7 @@ A lost flash merges two gaps into one long gap. The decoder finds the long gap, 
 | 3% | 94.2% | 13% |
 | 5% | 80.0% | 3% |
 
-Each row is 400 blocks at 1 us steps, sent four at a time, with 60 ns of wobble. The 0.6 us step gives nearly the same numbers. Messages of a single block (up to 36 bytes) arrive 98% of the time at 2% loss, and 69.5% at 5%. At 1 us steps, the spare gaps, sync gaps and block headers bring the speed from 106 to 86 kbit/s.
+Each row is 400 blocks at 1 us steps, sent four at a time, with 60 ns of wobble. The 0.6 us step gives the same or slightly better numbers. Messages of a single block (up to 36 bytes) arrive 98% of the time at 2% loss, and 69.5% at 5%. At 1 us steps, the spare gaps, sync gaps and block headers bring the speed from 106 to 86 kbit/s.
 
 ## False flashes and blocked beams
 
@@ -108,9 +101,12 @@ The Pico now records the sensor pin up to 25 million times a second, and the lap
 
 | Step | First edge only | Whole flash |
 |---|---|---|
-| 0.6 us | 227 fJ | 159 fJ |
-| 0.8 us | 159 fJ | 96 fJ |
-| 1.0 us | 136 fJ | 68 fJ |
+| 0.4 us | 205 fJ | 148 fJ |
+| 0.6 us | 132 fJ | 77 fJ |
+| 0.8 us | 132 fJ | 59 fJ |
+| 1.0 us | 121 fJ | 50 fJ |
+
+These use 200 blocks per point (`link/with_repair.py`), so they differ a little from the table above.
 
 ## Choosing the step
 
@@ -120,13 +116,15 @@ Blocks arriving with 1% of flashes lost, by timing wobble:
 
 | Step | 30 ns | 60 ns | 100 ns | 150 ns | 250 ns | 400 ns |
 |---|---|---|---|---|---|---|
-| 0.4 us | 100% | 91% | 4% | 0% | 0% | 0% |
-| 0.6 us | 100% | 100% | 85% | 3% | 0% | 0% |
-| 0.8 us | 100% | 100% | 99% | 59% | 0% | 0% |
-| 1.0 us | 100% | 99% | 100% | 94% | 3% | 0% |
-| 2.0 us | 99% | 99% | 100% | 100% | 99% | 34% |
-| 4.0 us | 100% | 98% | 98% | 100% | 100% | 99% |
-| 10 us | 100% | 100% | 97% | 98% | 100% | 97% |
+| 0.4 us | 100% | 100% | 43% | 0% | 0% | 0% |
+| 0.6 us | 100% | 100% | 99% | 65% | 0% | 0% |
+| 0.8 us | 100% | 100% | 100% | 95% | 5% | 0% |
+| 1.0 us | 99% | 99% | 99% | 99% | 65% | 0% |
+| 2.0 us | 100% | 100% | 100% | 100% | 100% | 94% |
+| 4.0 us | 100% | 100% | 100% | 100% | 100% | 100% |
+| 10 us | 98% | 98% | 98% | 98% | 98% | 98% |
+
+Each cell is 104 blocks. A 0.6 us step now takes about as much wobble as a 0.8 us step did before.
 
 ## Timing correction: neural network against a straight line
 
@@ -140,7 +138,7 @@ Both see how long each flash lasted and the gaps around it, learn from a known p
 | Slow laser switch-on (assumed), bright | 113 | 59 | 59 |
 | Slow laser switch-on (assumed), dim | 128 | 63 | 59 |
 
-In very dim light at 0.4 us steps, either one takes blocks arriving from 59% to 99%. The straight line is simpler and as good, so it is the one to use. The network is worth another try on real flashes.
+With the improved decoder, 98% or more of blocks arrive in every one of these tests even with no correction. The straight line is simpler and as good as the network, so it is the one to use. The network is worth another try on real flashes.
 
 The straight-line fix is now in the laptop app (`software/link.py`). It learns from 12 known bursts at the start, and is only used if it helps on bursts it has not seen. With a simulated laser that switches on up to 0.4 us late, it brings the wobble back to 31 ns, where the laser's own wobble is 30 ns.
 
@@ -154,6 +152,9 @@ The straight-line fix is now in the laptop app (`software/link.py`). It learns f
 6. The beam test picked speeds with too little margin on a shaky beam. It now prefers the steadier step when speeds are close.
 7. The Pico ran out of usable memory after a few dozen bursts. It now sets the memory aside once, at start-up.
 8. Short messages often failed when two or more flashes were lost, because the decoder miscounted them. It now uses the fact that every burst ends on a sync gap. One-block messages at 2% loss went from 85.5% to 98%.
+
+9. The laptop could mistake a leftover `READY` from the Pico for a recording, which spoiled the first burst after plugging in. It now skips it.
+10. The first PPM test broke at 0.4 us steps, because its receiver could not choose between equally good positions. It now compares slightly shifted windows, and PPM's numbers improved.
 
 ## Wiring that passed
 
@@ -184,6 +185,8 @@ Never look into the beam or its reflection.
 
 ## When parts arrive
 
+The [build guide](../docs/build-guide.md) has pictures and a check for every step (`software/check_parts.py`). In short:
+
 1. Put MicroPython 1.22 or newer on the Pico, then copy the three files in `software/pico/` to it with Thonny.
 2. Join GP15 to GP16 with one wire and run `bench_test.py` in Thonny. It should print PASS.
 3. Close Thonny, unplug the Pico and plug it back in. On the laptop, run `python talk.py` in `software/` and type a message.
@@ -197,12 +200,13 @@ The bench test prints the real timing wobble. That number decides how far the ga
 
 ## Run the simulations again
 
-- Easiest: open `tests/check_our_results.ipynb` in Google Colab and choose Run all. It holds all the code it needs, runs the tests, and compares its numbers with ours. Run from an empty folder on 2026-12-29, 18 of 18 matched. It has not been run on Colab itself yet. After changing the code, rebuild it with `python tests/make_notebook.py`
+- Easiest: open `tests/check_our_results.ipynb` in Google Colab and choose Run all. It holds all the code it needs, runs the tests, and compares its numbers with ours. Run from an empty folder on 2026-12-29, 20 of 20 matched. It has not been run on Colab itself yet. After changing the code, rebuild it with `python tests/make_notebook.py`
 - Emulator: in `emulator/`, run `npm install`, download the v1.22.0 Pico firmware (.uf2) from micropython.org, then `npx tsx run.ts <firmware.uf2> ../../software/pico/laser_link.py test_edge.py`
 - Circuit: in `circuit/`, run `npm install`, then `node circuit.mjs driver` (or `power`, `light`, `laser`, `cap`)
 - Repair code: in `software/`, run `python test_codec.py`
+- Parts checker: in `software/`, run `python test_check_parts.py`
 - Receiver, on-off keying, false flashes and blocked beams: in `software/`, run `python test_link.py`
 - Both patterns, no hardware: in `software/`, run `python compare_codes.py --demo`
 - Laptop app with no hardware: in `software/`, run `python talk.py --demo --drop 2`
-- Light needed: in `link/`, run `python with_repair.py` (about 3 minutes), `python fair_repair.py` and `python fair_light.py`, then `python chart.py`. For the error ranges, run `python light_range.py`
+- Light needed: in `link/`, run `python with_repair.py` (about 3 minutes), `python fair_repair.py` and `python fair_light.py`, then `python chart.py`. For every pattern with error ranges, including PPM, run `python light_range.py` (about 13 minutes)
 - Timing network: in `ml/`, run `python experiment.py` (about 2 minutes)

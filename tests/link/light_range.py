@@ -1,37 +1,70 @@
-"""How sure are the light figures? 1,200 fresh blocks at each brightness, with 95% ranges.
+"""Speed and light per bit for every pattern: 1,200 fresh blocks at each brightness, with 95% ranges.
 
-with_repair.py and fair_repair.py stop at the first brightness where 198 of 200
-blocks arrive. This measures the share arriving around that point much more
-closely. 60 ns of wobble. Writes light_range.json.
+All use the same laser, sensor, noise, 60 ns of wobble, message blocks, repair
+code and second-choice decoding. "Light needed" is the dimmest level where 99%
+of blocks arrive, and stay above 99% at every brighter level tested. The range
+runs from the dimmest level that could be at 99% to the first that surely is,
+going by 95% intervals. Writes light_range.json.
+To redo only some rows, name them: python light_range.py "PPM, 0.4 us"
 """
-import json, os
+import json, os, sys
 from concurrent.futures import ProcessPoolExecutor
 import fair_repair as f
+import ppm_repair as q
 import with_repair as w
 from compare_codes import interval
 
 WOBBLE, PARTS, BURSTS = 60, 6, 50
-ROWS = {"On-off keying": (None, [6, 7, 8, 9, 10, 11]),
-        "Gap code, 1.0 us": (5, [24, 26, 28, 30, 32, 34, 38]),
-        "Gap code, 0.8 us": (4, [32, 35, 38, 42, 46, 50, 55]),
-        "Gap code, 0.6 us": (3, [50, 55, 60, 65, 70, 80, 90])}
+ROWS = {"On-off keying": ("onoff", [5, 6, 7, 8, 9, 10, 11, 12]),
+        "Gap code, 1.0 us": (5, [18, 20, 22, 24, 26, 28, 30, 33]),
+        "Gap code, 0.8 us": (4, [22, 24, 26, 28, 30, 32, 35, 38]),
+        "Gap code, 0.6 us": (3, [28, 31, 34, 37, 40, 44, 48, 53]),
+        "Gap code, 0.4 us": (2, [58, 65, 72, 80, 90, 100, 115, 130]),
+        "64-PPM, 1.0 us": (("fine", 1.0, 6), [13, 14, 15, 16, 18, 20, 23]),
+        "64-PPM, 0.6 us": (("fine", 0.6, 6), [18, 20, 22, 24, 26, 29, 32]),
+        "64-PPM, 0.4 us": (("fine", 0.4, 6), [26, 29, 32, 36, 40, 45, 52]),
+        "32-PPM, 0.4 us": (("fine", 0.4, 5), [32, 36, 40, 45, 50, 56, 64]),
+        "16-PPM, 1.0 us": (("fine", 1.0, 4), [13, 15, 17, 19, 21, 24, 27]),
+        "16-PPM, 0.8 us": (("fine", 0.8, 4), [15, 17, 19, 21, 24, 27, 31]),
+        "16-PPM, 0.6 us": (("fine", 0.6, 4), [20, 23, 26, 29, 32, 36, 40]),
+        "16-PPM, 0.4 us": (("fine", 0.4, 4), [32, 36, 40, 45, 50, 56, 64]),
+        "4-PPM, 10 us": (("slots", 2), [4, 5, 6, 7, 8, 9, 10]),
+        "64-PPM, 10 us": (("slots", 6), [4, 5, 6, 7, 8, 9, 10])}
 
 def job(a):
-    step, p, part = a
-    return f.run(p, WOBBLE, BURSTS, (part + 1,)) if step is None else w.run("shape", step, p, WOBBLE, BURSTS, (part + 1,))
+    kind, p, part = a
+    if kind == "onoff":
+        return f.run(p, WOBBLE, BURSTS, (part + 1,))
+    if isinstance(kind, tuple):
+        return q.run(kind, p, WOBBLE, BURSTS, (part + 1,))
+    return w.run("shape", kind, p, WOBBLE, BURSTS, (part + 1,))
+
+def summary(rows):
+    """-> (light needed, low end, high end) in fJ per bit; None where the test did not reach it"""
+    good = [r for i, r in enumerate(rows) if all(s["share"] >= 0.99 for s in rows[i:])]
+    could = [r for i, r in enumerate(rows) if r["high"] >= 0.99]
+    sure = [r for i, r in enumerate(rows) if all(s["low"] >= 0.99 for s in rows[i:])]
+    return [x[0]["fj_per_bit"] if x else None for x in (good, could, sure)]
 
 if __name__ == "__main__":
-    jobs = [(s, p, k) for s, ps in ROWS.values() for p in ps for k in range(PARTS)]
+    path = os.path.join(w.HERE, "light_range.json")
+    chosen = {k: v for k, v in ROWS.items() if k in sys.argv[1:]} or ROWS
+    jobs = [(s, p, k) for s, ps in chosen.values() for p in ps for k in range(PARTS)]
+    jobs.sort(key=lambda j: j[0] != ("slots", 6))               # the slowest first
     with ProcessPoolExecutor(6) as ex:
         got = dict(zip(jobs, ex.map(job, jobs)))
-    out, n = {}, PARTS * BURSTS * 4
-    for name, (s, ps) in ROWS.items():
-        out[name] = []
+    out, n = json.load(open(path)) if chosen is not ROWS and os.path.exists(path) else {}, PARTS * BURSTS * 4
+    for name, (s, ps) in chosen.items():
+        rows = []
         for p in ps:
             r = [got[s, p, k] for k in range(PARTS)]
             good = round(sum(x[0] for x in r) * BURSTS * 4)
             lo, hi = interval(good, n)
-            out[name].append(dict(nw=p, share=good / n, low=lo, high=hi, wrong=sum(x[1] for x in r),
-                                  kbps=float(sum(x[2] for x in r) / PARTS), fj_per_bit=float(sum(x[3] for x in r) / PARTS)))
-            print(f"{name:18} {p:3} nW {good / n:7.2%} ({lo:.2%} to {hi:.2%})  {out[name][-1]['fj_per_bit']:4.0f} fJ  {out[name][-1]['kbps']:.1f} kbit/s  wrong {out[name][-1]['wrong']}")
-    json.dump(out, open(os.path.join(w.HERE, "light_range.json"), "w"), indent=1)
+            rows.append(dict(nw=p, share=good / n, low=lo, high=hi, wrong=sum(x[1] for x in r),
+                             kbps=float(sum(x[2] for x in r) / PARTS), fj_per_bit=float(sum(x[3] for x in r) / PARTS)))
+        need, lo, hi = summary(rows)
+        out[name] = dict(kbps=rows[0]["kbps"], fj_per_bit=need, low=lo, high=hi, wrong=sum(r["wrong"] for r in rows), rows=rows)
+        show = lambda v: "?" if v is None else f"{v:.0f}"
+        print(f"{name:18} {out[name]['kbps']:6.1f} kbit/s  {show(need):>4} fJ ({show(lo)} to {show(hi)})  wrong {out[name]['wrong']}   "
+              + " ".join(f"{r['nw']}:{r['share']:.3f}" for r in rows), flush=True)
+    json.dump(out, open(path, "w"), indent=1)

@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "..", "software"))
 import codec
 from receive import find_flashes
 
-POWERS = [14, 17, 20, 23, 26, 30, 34, 38, 42, 46, 50, 55, 60, 70, 80, 90, 100, 120, 150, 200, 400]
+POWERS = [14, 16, 18, 20, 22, 24, 26, 28, 31, 34, 37, 40, 44, 48, 53, 58, 65, 72, 80, 90, 100, 120, 150, 200, 400]
 BURSTS = 50             # of 4 blocks
 
 def edges(y, i):

@@ -1,0 +1,182 @@
+# Build guide
+
+Build it in five steps. Each step adds one thing and ends with one check, so if a check fails, the problem is in what you just added.
+
+**Laser safety: never look into the beam or its reflection.**
+
+## Parts
+
+| Part | Used for |
+|---|---|
+| Raspberry Pi Pico H and a micro-USB data cable | Sends and receives |
+| MCP6022 | Receiver amplifier |
+| SFH 213 | Light sensor |
+| Laser, Adafruit 1056 | The beam |
+| 2 transistors (2N2222) | Laser driver |
+| 1 red LED and 1 potentiometer | LED test, receiver threshold |
+| Resistors: one 100 ohm, one 220 ohm, four 1k, one 5k, two 10k, one 100k | |
+| Capacitors: one 22 pF, three 100 nF | |
+
+The small parts are all in the electronics kit on the parts list.
+
+![Which leg is which](wiring-legs.svg)
+
+**Transistors:** read the print on the flat side. PN2222A and P2N2222A look the same, but their legs are in opposite order. If yours only says 2N2222, check its order with a meter that has a transistor test.
+
+## Set up once
+
+1. Put MicroPython 1.22 or newer on the Pico.
+2. Copy the three files in `software/pico/` to it with Thonny.
+3. Close Thonny, unplug the Pico and plug it back in.
+4. On the laptop, in the project folder:
+
+```powershell
+pip install -r requirements.txt
+```
+
+```powershell
+cd software
+```
+
+Run every check below from the `software` folder with Thonny closed. **Unplug the Pico before you change any wires.**
+
+Each check prints `PASS`, or the name of the problem and what to try, most likely first.
+
+## 1. One wire
+
+![One wire from GP15 to GP16](wiring-wire.svg)
+
+1. Join GP15 (pin 20) to GP16 (pin 21) with one wire.
+2. Plug in the Pico and run:
+
+```powershell
+python check_parts.py wire
+```
+
+**You should see** `Flashes seen: 100%`, a length near 10 us, and `PASS`.
+
+**If not:**
+- `No Pico found on USB`: try another cable. Some only charge.
+- `Another program is using the Pico`: close Thonny.
+- `NO SIGNAL`: check the wire is on pins 20 and 21, and pushed in fully.
+
+Then take the wire out.
+
+## 2. Receiver
+
+![Receiver wiring](wiring-receiver.svg)
+
+1. Put the MCP6022 across the middle gap of the breadboard, notch at the top.
+2. Power it from **3V3 (pin 36), not VBUS**. Pico pins are not 5 V safe.
+3. Add the parts one pin at a time:
+
+| MCP6022 pin | Goes to |
+|---|---|
+| 8 | 3V3 |
+| 4 | GND |
+| 8 to 4 | 100 nF, close to the chip |
+| 2 | Sensor's short leg. Its long leg goes to GND |
+| 1 to 2 | 10k and 22 pF, side by side |
+| 3 | 10k to 3V3, 1k to GND, 100 nF to GND |
+| 1 to 5 | 1k |
+| 7 to 5 | 100k |
+| 6 | Potentiometer's middle pin, and 100 nF to GND |
+| 7 | 100 ohm, then GP16 (pin 21) |
+
+4. Connect the potentiometer's outer pins to 3V3 and GND.
+5. Plug in the Pico and turn the potentiometer until its middle pin reads 1.0 V. With no meter, start about a third of the way up from the GND end.
+
+There is no check yet. The LED tests this step.
+
+## 3. LED
+
+![LED held against the sensor](wiring-led.svg)
+
+1. Connect GP15 (pin 20) to the LED's long leg.
+2. Connect its short leg to 220 ohm, then to GND.
+3. Hold the LED against the sensor, tip to tip, and run:
+
+```powershell
+python check_parts.py led
+```
+
+**You should see** nearly all flashes seen, a length between 8 and 13 us, and `PASS`.
+
+**If not:**
+- `NO SIGNAL`: line up the LED, then turn the sensor around, then check the 1.0 V.
+- `STUCK HIGH`: shade the sensor, then check the 1.0 V.
+- `FLASHES TOO SHORT`: move the LED closer.
+- `FLASHES TOO LONG`: move it back a little.
+
+## 4. Laser
+
+![Laser driver wiring](wiring-laser.svg)
+
+1. Take out the LED and its 220 ohm resistor. Leave the receiver as it is.
+2. Build the driver:
+
+| From | To |
+|---|---|
+| GP15 (pin 20) | 1k, then Q1 base |
+| Q1 collector | Q2 base, and 5k to VBUS |
+| Q2 collector | Laser yellow wire, and 1k to VBUS |
+| Q1 and Q2 emitters | GND |
+| Laser red wire | VBUS (pin 40) |
+| Laser black wire | GND |
+
+3. Point the laser at a wall or paper, away from faces, then plug in the Pico. It should stay **off**.
+4. Fix the laser and sensor down, a few cm apart. Aim using the spot on a piece of paper, then run:
+
+```powershell
+python check_parts.py laser
+```
+
+**You should see** the same as with the LED, and `PASS`.
+
+**If not:**
+- Laser always on or never on: check the transistor legs first.
+- `UPSIDE DOWN`: one transistor is missing or bypassed.
+- `NO SIGNAL`: aim again, using the spot on paper.
+- `FLASHES TOO LONG`: too much light. Put tinted film in the way.
+- `TOO MANY LOST FLASHES`: fix both ends down so nothing moves.
+
+## 5. Block the beam
+
+![A hand blocking the beam](wiring-block.svg)
+
+This shows the data really travels by light, and does not leak through the wires.
+
+1. Leave everything as it is and run:
+
+```powershell
+python check_parts.py block
+```
+
+2. When it says `BLOCK the beam now`, put your hand in front of the sensor and hold it there.
+3. When it says `CLEAR the beam now`, take your hand away.
+
+**You should see** `Good, nothing gets through`, then `Messages arrive again` and `PASS`.
+
+**If not:**
+- `STILL ARRIVING`: block it again with something solid. If it still arrives, move GP15's wires away from GP16's.
+- `THE SIGNAL DID NOT COME BACK`: something was knocked. Aim again and repeat step 4.
+
+## Send something
+
+```powershell
+python talk.py
+```
+
+Type a message and press Enter. It goes out through the laser and comes back through the sensor.
+
+## Where the pins come from
+
+The wiring is the circuit that passed in [tests/RESULTS.md](../tests/RESULTS.md). The pins were checked against the makers' pages:
+
+- [Raspberry Pi Pico datasheet](https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf), figure 2
+- [Microchip MCP6022 datasheet](https://ww1.microchip.com/downloads/aemDocuments/documents/MSLD/ProductDocuments/DataSheets/MCP6021-Data-Sheet-DS20001685.pdf), page 1
+- [Osram SFH 213 datasheet](https://docs.rs-online.com/f594/0900766b814f568d.pdf), page 5
+- [Adafruit 1056 laser](https://www.adafruit.com/product/1056)
+- [PN2222A](https://www.onsemi.com/pdf/datasheet/pn2222a-d.pdf) and [P2N2222A](https://www.onsemi.com/download/data-sheet/pdf/p2n2222a-d.pdf) datasheets
+
+The pictures are drawn by [make_wiring.py](make_wiring.py).
