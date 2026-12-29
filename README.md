@@ -57,7 +57,7 @@ python talk.py --demo --drop 2                     # type messages, with 2% of f
 python compare_codes.py --demo                     # both methods on the same beam
 ```
 
-**Check our numbers:** open the notebook, then choose **Run all**. It takes a few minutes and holds all the code it needs.
+**Check our numbers:** open the notebook, then choose **Run all**. It takes about 15 minutes and holds all the code it needs.
 
 <a href="https://colab.research.google.com/github/aryanyaksh-art/laser-link/blob/main/tests/check_our_results.ipynb"><img alt="Open in Colab" src="https://colab.research.google.com/assets/colab-badge.svg"></a>
 
