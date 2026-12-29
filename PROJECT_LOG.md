@@ -235,6 +235,6 @@
 - Added PN2222ABU transistors with a known leg order, and a spare op-amp.
 - The total is now $105.23 CAD with tax and DigiKey shipping.
 - Added a second Pico, laser and USB cable, a fourth transistor, and a stand that holds the laser still. This brings DigiKey to $100.06, which makes shipping free.
-- The final total is $143.57 CAD with tax. Not ordered yet.
+- The final total is $143.57 CAD with tax. Both orders were placed on 2026-12-29.
 
 **Idea for later:** the spares are nearly enough for a second station, so the link could send both ways. One-way comes first.
