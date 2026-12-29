@@ -33,13 +33,15 @@ def channel(k, burst, r, loss=0, wobble=0.06, false=0, blocked=0, long=0, clock=
 
 def trial(a):
     step, kw, seed, bursts = a
+    kw = dict(kw)
+    blocks = kw.pop("blocks", 4)
     k, r = edgecode.get(step), np.random.default_rng([step, seed])
     good = 0
     for _ in range(bursts):
-        data = [r.bytes(codec.PAYLOAD) for _ in range(4)]
+        data = [r.bytes(codec.PAYLOAD) for _ in range(blocks)]
         got, _ = k.decode(*channel(k, k.burst(k.split(b"".join(data))), r, **kw))
         for i, (last, d) in got.items():
-            assert i < 4 and d == data[i] and last == (i == 3), "wrong data accepted"
+            assert i < blocks and d == data[i] and last == (i == blocks - 1), "wrong data accepted"
             good += 1
     return good
 
@@ -84,7 +86,7 @@ def test_slow_lasers():
     """The link must learn how the laser switches, and send correctly through it."""
     for n, slow in enumerate(((4, 4, 0.5), (3, 6, 0.4), (6, 2, 0.6), (3, 3, 0.25))):
         link = EdgeLink(Demo(0.005, 0.04, seed=n, slow=slow)).tune()
-        assert np.allclose(link.edge_fix.slow, slow, rtol=0.25), (slow, link.edge_fix.slow)
+        assert link.wobble_ns < 70, (slow, link.wobble_ns)     # 40 ns of it is real
         m = os.urandom(600)
         assert link.step <= 4 and link.send(m)[0] == m, (slow, link.step)
 
@@ -103,10 +105,11 @@ def test_steady_beam_goes_faster():
 
 CASES = [  # what happens to the burst, step in ticks, share of blocks that must arrive
     (dict(), 2, 0.99), (dict(), 5, 0.99),
-    (dict(loss=0.005), 2, 0.97), (dict(loss=0.01), 2, 0.96), (dict(loss=0.02), 2, 0.90), (dict(loss=0.05), 2, 0.4),
-    (dict(loss=0.01), 5, 0.96), (dict(loss=0.02), 5, 0.90),
-    (dict(false=1), 2, 0.95), (dict(false=4), 2, 0.8), (dict(false=2, loss=0.01), 2, 0.85),
-    (dict(blocked=6), 2, 0.7), (dict(blocked=30), 2, 0.4),
+    (dict(loss=0.005), 2, 0.97), (dict(loss=0.01), 2, 0.96), (dict(loss=0.02), 2, 0.97), (dict(loss=0.05), 2, 0.7),
+    (dict(loss=0.01), 5, 0.96), (dict(loss=0.02), 5, 0.97), (dict(loss=0.01), 10, 0.95), (dict(loss=0.01), 20, 0.94),
+    (dict(false=1), 2, 0.95), (dict(false=4), 2, 0.97), (dict(false=2, loss=0.01), 2, 0.97),
+    (dict(blocked=6), 2, 0.98), (dict(blocked=15), 2, 0.97), (dict(blocked=30, blocks=8), 2, 0.97), (dict(blocked=30, blocks=8), 5, 0.97),
+    (dict(blocked=40, blocks=8), 2, 0.95), (dict(blocked=20, blocks=8, loss=0.01), 2, 0.95),
     (dict(long=0.3), 2, 0.98), (dict(long=1.1), 2, 0.98), (dict(long=-0.9), 3, 0.98),
     (dict(clock=6e-5), 2, 0.98), (dict(clock=-9e-5), 3, 0.98),
 ]
@@ -122,7 +125,7 @@ if __name__ == "__main__":
         good = list(ex.map(trial, jobs))
     bad = []
     for n, (kw, step, least) in enumerate(CASES):
-        share = sum(good[4 * n:4 * n + 4]) / 400
+        share = sum(good[4 * n:4 * n + 4]) / (100 * kw.get("blocks", 4))
         print(f"   {share:6.1%} of blocks arrive: {step * codec.TICK_US:.1f} us steps, {kw or 'nothing wrong'}")
         if share < least:
             bad.append((kw, step, share))

@@ -38,11 +38,12 @@ The picture shows the word "photon" sent all three ways with 0.6 µs steps, befo
 | Gap code, 0.8 µs steps | 98 kbit/s | 59 fJ |
 | Gap code, 0.4 µs steps | 135 kbit/s | 164 fJ |
 | Edge code, 1.0 µs steps | 173 kbit/s | 88 fJ |
-| **Edge code, 0.4 µs steps** | **232 kbit/s** | 218 fJ |
+| **Edge code, 0.4 µs steps** | **232 kbit/s** | 196 fJ |
 
 - **It beats PPM on speed too.** The edge code is 1.7 to 2 times as fast as the best PPM at similar light.
-- **It repairs itself.** With 2% of flashes lost, 97% of blocks still arrive.
-- **It rejects false flashes** and recovers after the beam is briefly blocked.
+- **It repairs itself.** With 2% of flashes lost, 99% of blocks still arrive.
+- **It survives a blocked beam.** Every block is spread over the whole burst, so 40 flashes in a row can be blocked (about 1 ms) and 99% of blocks still arrive on the first try.
+- **It rejects false flashes.**
 - **It rejects wrong data.** None got through in any test of the final code.
 - **It learns the laser.** Cheap lasers can switch slowly, which blurs the timing. The link measures this from a few known bursts and corrects it, so it now works with a laser more than twice as slow as before.
 - **It picks its own speed** by testing the beam before it sends.

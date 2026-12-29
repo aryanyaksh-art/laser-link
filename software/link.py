@@ -153,7 +153,7 @@ class GapLink:
         self.wobble_ns = self.speed = None
         self.log = []                       # (step in us, blocks arriving, kbit/s) for each speed tested
 
-    code, steps = staticmethod(codec.get), codec.STEPS
+    code, steps, per_burst = staticmethod(codec.get), codec.STEPS, BURST
 
     def exchange(self, blocks, c, tries):
         """Send blocks as one burst. -> (blocks that arrived, flashes rebuilt, us of laser time, flashes sent, flashes seen)"""
@@ -211,8 +211,8 @@ class GapLink:
         for attempt in range(tries):
             c = self.code(speeds[min(attempt, len(speeds) - 1)])
             blocks = c.split(message)
-            for i in range(0, len(todo), BURST):
-                new, rebuilt, us, sent, seen = self.exchange([blocks[b] for b in todo[i:i + BURST]], c, codec.MAX_TRIES)
+            for i in range(0, len(todo), self.per_burst):
+                new, rebuilt, us, sent, seen = self.exchange([blocks[b] for b in todo[i:i + self.per_burst]], c, codec.MAX_TRIES)
                 got.update(new)
                 st["flashes"] += sent
                 st["lost"] += max(0, sent - seen)
@@ -233,6 +233,7 @@ class EdgeLink(GapLink):
     """The edge code over a beam: the length of each flash carries data too. Faster than the gap code."""
 
     code, steps = staticmethod(edgecode.get), edgecode.STEPS
+    per_burst = 8           # blocks share a burst, so a longer one survives longer blockages
 
     def __init__(self, beam):
         super().__init__(beam)

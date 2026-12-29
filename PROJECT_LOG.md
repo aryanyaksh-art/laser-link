@@ -275,3 +275,17 @@
 
 **Decision**
 - The edge code is now the first choice for a slow laser too. The gap code stays in the comparison.
+
+### Blocked beams
+
+**Did**
+- Spread every block over the whole burst, and doubled the burst to 8 blocks. One blockage now costs each block a little instead of wiping out one or two.
+- Made the decoder find its place from the clock after a long blockage, skip false flashes, and use each opened block to correct its neighbours.
+- Wrote `tests/link/edge_blocked.py` to measure it.
+
+**Learned** (all simulated)
+1. With 6 flashes in a row blocked, first-try arrivals went from 77% to 100%. With 30 blocked, from 67% to 100%. At 40 (about 1 ms) it is 99%.
+2. Past that it falls off a cliff: at 50 flashes the whole burst is lost and sent again. The gap code loses fewer blocks there.
+3. The top speed also needs less light now: 196 fJ per bit, down from 218. That is 3.8 times on-off keying.
+4. The first version was worse at 4.0 µs steps, 80 to 90% of blocks. A lost flash could be put in the wrong gap, and with spread blocks that hurt all of them. The decoder now tries the other gaps it fits, and accepts one only if at least two blocks open. That brought it back to 91 to 100%.
+5. At the very edge of what it can take, such as a 9 µs laser at 0.4 µs steps, the spread code does worse (40% before, 12% now). Blocks now tend to arrive or fail together.
