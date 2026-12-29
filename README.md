@@ -72,7 +72,7 @@ One Pico does both ends. It records the sensor up to 25 million times a second, 
 
 ## Build it
 
-The parts cost **$97 CAD** with shipping: a Raspberry Pi Pico H, a 5 mW red laser module (Adafruit 1056), SFH 213 photodiodes, an MCP6022 op-amp and a basic electronics kit.
+The parts cost about **$105 CAD** with tax and DigiKey shipping, including spares. The [full list with links](docs/build-guide.md#parts) is in the build guide.
 
 Follow the **[picture build guide](docs/build-guide.md)**: one wire, then an LED, then the laser. After each step, `python check_parts.py` says PASS, or names the problem and what to try. **Never look into the beam or its reflection.**
 

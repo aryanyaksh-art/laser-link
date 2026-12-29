@@ -6,22 +6,30 @@ Build it in five steps. Each step adds one thing and ends with one check, so if 
 
 ## Parts
 
-| Part | Used for |
-|---|---|
-| Raspberry Pi Pico H and a micro-USB data cable | Sends and receives |
-| MCP6022 | Receiver amplifier |
-| SFH 213 | Light sensor |
-| Laser, Adafruit 1056 | The beam |
-| 2 transistors (2N2222) | Laser driver |
-| 1 red LED and 1 potentiometer | LED test, receiver threshold |
-| Resistors: one 100 ohm, one 220 ohm, four 1k, one 5k, two 10k, one 100k | |
-| Capacitors: one 22 pF, three 100 nF | |
+Prices are in CAD before tax, checked on 2026-12-29. All of it was in stock.
 
-The small parts are all in the electronics kit on the parts list.
+| Buy | Part | Used for | Each |
+|---|---|---|---|
+| 1 | [Raspberry Pi Pico H](https://www.digikey.ca/en/products/detail/raspberry-pi/SC0917/16608257) | Sends and receives | $7.53 |
+| 1 | [Micro-USB data cable, 1 m](https://www.digikey.ca/en/products/detail/cvilux-usa/DH-20M50055/13175849) | Connects the Pico | $2.54 |
+| 1 | [Laser, Adafruit 1056](https://www.digikey.ca/en/products/detail/adafruit-industries-llc/1056/7035009) | The beam | $30.41 |
+| 2 | [SFH 213](https://www.digikey.ca/en/products/detail/ams-osram-ag/SFH-213/607286) (one spare) | Light sensor | $1.54 |
+| 2 | [MCP6022-I/P](https://www.digikey.ca/en/products/detail/microchip-technology/MCP6022-I-P/417828) (one spare) | Receiver amplifier | $3.02 |
+| 3 | [PN2222ABU](https://www.digikey.ca/en/products/detail/onsemi/PN2222ABU/6534) (one spare) | Laser driver, Q1 and Q2 | $0.51 |
+| 1 | [BOJACK electronics kit](https://www.amazon.ca/dp/B099MQV8ZW) | Breadboard, wires and small parts | $26.99 |
+
+With $15 DigiKey shipping and 13% tax, it comes to about $105.
+
+The kit's USB cable has a full-size plug on both ends, so it does not fit the Pico.
+
+These small parts come from the kit:
+- One red LED and one potentiometer
+- Resistors: one 100 ohm, one 220 ohm, four 1k, one 5k, two 10k, one 100k
+- Capacitors: one 22 pF, three 100 nF
 
 ![Which leg is which](wiring-legs.svg)
 
-**Transistors:** read the print on the flat side. PN2222A and P2N2222A look the same, but their legs are in opposite order. If yours only says 2N2222, check its order with a meter that has a transistor test.
+**Transistors:** read the print on the flat side. PN2222A and P2N2222A look the same, but their legs are in opposite order. The PN2222ABU on the list has the PN2222A order. The kit's transistors may only say 2N2222, which does not tell you the order, so use the PN2222ABU ones for the laser.
 
 ## Set up once
 

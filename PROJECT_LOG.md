@@ -226,3 +226,11 @@
 
 **Decision**
 - These numbers replace the ones above for Day 39. The headline is "up to 79% faster than on-off keying, in simulation".
+
+### Parts list check
+
+**Did**
+- Checked every part again on the store pages. All are in stock, and the kit has every small part the circuit needs.
+- Added a micro-USB data cable, because the one in the kit does not fit the Pico.
+- Added PN2222ABU transistors with a known leg order, and a spare op-amp.
+- The total is now $105.23 CAD with tax and DigiKey shipping.
