@@ -2,10 +2,12 @@
 
 Laptop sends:  S<rate in 100 kHz, 4 hex digits><length in us, 6 hex digits><pulse words, 8 hex digits each>
 Pico replies:  R<recording of the receiver pin, in base64>
+Laptop sends:  V        Pico replies: V<voltage on GP26 (pin 31), in millivolts>
 """
 import binascii
 import gc
 import sys
+from machine import ADC
 try:
     from laser_link import Link
 except ImportError:
@@ -13,12 +15,15 @@ except ImportError:
 
 link = Link()
 link.reserve()
+meter = ADC(26)
 gc.collect()
 print("READY")
 while True:
     line = sys.stdin.readline().strip()
     if line == "?":
         print("READY")
+    elif line == "V":
+        print("V%d" % (sum(meter.read_u16() for _ in range(200)) * 3300 // (200 * 65535)))
     elif line[:1] == "S":
         try:
             gc.collect()

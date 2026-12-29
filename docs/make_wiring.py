@@ -70,7 +70,7 @@ def pico():
     b = box(500, 110, 180, 440, GREY) + box(560, 96, 60, 34, INK, "#2a2e36", 4) + text(590, 119, "USB", 16, DIM, MID)
     b += text(590, 330, "Pico", 26, extra=MID)
     left = {20: ("GP15", RED), **{p: ("GND", DIM) for p in (3, 8, 13, 18)}}
-    right = {40: ("VBUS (5 V)", RED), 38: ("GND", DIM), 36: ("3V3", BLUE), 28: ("GND", DIM), 23: ("GND", DIM), 21: ("GP16", RED)}
+    right = {40: ("VBUS (5 V)", RED), 38: ("GND", DIM), 36: ("3V3", BLUE), 31: ("GP26", YELLOW), 28: ("GND", DIM), 23: ("GND", DIM), 21: ("GP16", RED)}
     for i in range(20):
         y = 130 + 21 * i
         for x, p, names in ((512, i + 1, left), (668, 40 - i, right)):
@@ -140,6 +140,7 @@ def receiver():
     b += f'<path d="M838 643 l12 7 l-12 7 z" fill="{INK}"/>' + cap(725, 700, "100 nF") + tag(725, 754, "GND")
     b += wire((860, 590), (860, 740)) + box(850, 612, 20, 76, INK, rx=4) + tag(860, 580, "3V3") + tag(860, 754, "GND")
     b += text(890, 645, "Potentiometer", 18) + text(890, 670, "set the middle pin to 1.0 V", 17, DIM)
+    b += text(890, 695, "test wire: GP26, pin 31", 17, YELLOW)
     # the chip last
     b += box(500, 205, 180, 340, INK) + f'<path d="M574 205 a16 16 0 0 0 32 0" fill="{BG}" stroke="{INK}" stroke-width="2"/>' \
         + text(590, 384, "MCP6022", 22, extra=MID + ' font-weight="600"')

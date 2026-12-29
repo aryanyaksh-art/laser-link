@@ -2,6 +2,7 @@
 // through a simple model of the light path.
 // usage: npx tsx run.ts <uf2> <script.py>... [--delay=ns] [--jitter=ns] [--drop=prob] [--false=prob]
 // --false adds a 3 us blip 5 us after that share of flashes
+// --volts=1.0 puts that voltage on GP26
 // --tcp=port hands the Pico's USB serial to a network port, so talk.py can use it
 import fs from 'fs';
 import net from 'net';
@@ -36,6 +37,7 @@ mcu.gpio[15].addListener((s: any) => {
   if (d <= 0) mcu.gpio[16].setInputValue(high);
   else { const a = sim.clock.createAlarm(() => mcu.gpio[16].setInputValue(high)); a.schedule(d); }
 });
+mcu.adc.channelValues[0] = Math.round(opt('volts', 0) / 3.3 * 4095);
 const cdc = new USBCDC(mcu.usbCtrl);
 let out = '', sent = false;
 const queue: number[] = [];

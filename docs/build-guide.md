@@ -34,10 +34,10 @@ These small parts come from the kit:
 
 ## Set up once
 
-1. Put MicroPython 1.22 or newer on the Pico.
-2. Copy the three files in `software/pico/` to it with Thonny.
-3. Close Thonny, unplug the Pico and plug it back in.
-4. On the laptop, in the project folder:
+You can do steps 1 and 2 before the parts arrive.
+
+1. Install [Thonny](https://thonny.org), and download [MicroPython 1.22.0 for the Pico](https://micropython.org/resources/firmware/RPI_PICO-20231227-v1.22.0.uf2), the version all our tests used. The program needs 1.22 or newer.
+2. On the laptop, in the project folder:
 
 ```powershell
 pip install -r requirements.txt
@@ -47,7 +47,14 @@ pip install -r requirements.txt
 cd software
 ```
 
-Run every check below from the `software` folder with Thonny closed. **Unplug the Pico before you change any wires.**
+3. Put MicroPython on the Pico. Hold its BOOTSEL button while you plug it in, then let go. It shows up as a drive called `RPI-RP2`. Drag the `.uf2` file onto it. The drive disappears by itself when it is done.
+4. Put our program on the Pico:
+   1. Open Thonny. At the bottom right, choose **MicroPython (Raspberry Pi Pico)**. The Shell should show `>>>`.
+   2. Open `software/pico/laser_link.py`, choose **File > Save copy**, then **Raspberry Pi Pico**, and keep the same name.
+   3. Do the same with `software/pico/main.py`.
+5. Close Thonny, unplug the Pico and plug it back in. The program now starts by itself.
+
+Run every check below from the `software` folder with Thonny closed. **Unplug the Pico before you change any wires.** The one exception is the test wire in step 2.
 
 Each check prints `PASS`, or the name of the problem and what to try, most likely first.
 
@@ -93,9 +100,25 @@ Then take the wire out.
 | 7 | 100 ohm, then GP16 (pin 21) |
 
 4. Connect the potentiometer's outer pins to 3V3 and GND.
-5. Plug in the Pico and turn the potentiometer until its middle pin reads 1.0 V. With no meter, start about a third of the way up from the GND end.
+5. You don't need a meter: the Pico can read voltages itself. Push one end of a spare wire into GP26 (pin 31). This is the test wire. **Never touch it to VBUS (pin 40)**, because 5 V can damage the Pico.
+6. Plug in the Pico and run:
 
-There is no check yet. The LED tests this step.
+```powershell
+python check_parts.py receiver
+```
+
+It tells you where to put the other end of the test wire, and when to turn the knob, shade the sensor and shine your phone's light at it.
+
+**You should see** about 0.30 V on pin 3, 0.25 to 0.60 V on pin 1 in the shade, more than 1.2 V in bright light, and `PASS`.
+
+**If not:**
+- `THE KNOB NEVER REACHED 1.0 V`: check the knob's outer pins, and that the test wire is on its middle pin.
+- `WRONG VOLTAGE ON PIN 3`: check the 10k goes to 3V3 and the 1k to GND.
+- `WRONG VOLTAGE ON PIN 1`: shade the sensor, then turn it around.
+- `THE SENSOR DOES NOT SEE THE LIGHT`: hold the light closer, then turn the sensor around.
+- `PIN 7 DOES NOT FOLLOW THE LIGHT`: check the wires on pins 5, 6 and 7.
+
+To read any voltage up to 3.3 V later, run `python check_parts.py volts`.
 
 ## 3. LED
 
@@ -112,7 +135,7 @@ python check_parts.py led
 **You should see** nearly all flashes seen, a length between 8 and 13 us, and `PASS`.
 
 **If not:**
-- `NO SIGNAL`: line up the LED, then turn the sensor around, then check the 1.0 V.
+- `NO SIGNAL`: line up the LED. Some LEDs are dim, so then turn the knob down to 0.6 V (`python check_parts.py volts`, test wire on the knob's middle pin).
 - `STUCK HIGH`: shade the sensor, then check the 1.0 V.
 - `FLASHES TOO SHORT`: move the LED closer.
 - `FLASHES TOO LONG`: move it back a little.
@@ -121,7 +144,7 @@ python check_parts.py led
 
 ![Laser driver wiring](wiring-laser.svg)
 
-1. Take out the LED and its 220 ohm resistor. Leave the receiver as it is.
+1. Take out the LED and its 220 ohm resistor. Leave the receiver as it is. If you turned the knob down for the LED, set it back to 1.0 V.
 2. Build the driver:
 
 | From | To |
@@ -177,6 +200,20 @@ python talk.py
 ```
 
 Type a message and press Enter. It goes out through the laser and comes back through the sensor.
+
+To watch a picture arrive, slowly enough to film:
+
+```powershell
+python photo.py --file ../docs/planet.png --slow 0.1
+```
+
+## Measure it
+
+This sends the edge code, the gap code and on-off keying in turn, and saves the results in `measurements/`. These are the first real numbers, so put the distance, film and room light in the note.
+
+```powershell
+python compare_codes.py --rounds 50 --note "distance, film, room light"
+```
 
 ## Where the pins come from
 

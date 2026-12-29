@@ -1,9 +1,11 @@
 """Checks one step of the build and says what is wrong in plain words. Takes under a minute.
 
 python check_parts.py wire      one wire from GP15 to GP16
+python check_parts.py receiver  the receiver alone, with one test wire on GP26
 python check_parts.py led       LED on GP15, light sensor on GP16
 python check_parts.py laser     laser and its driver on GP15, light sensor on GP16
 python check_parts.py block     as laser, then you block the beam with your hand
+python check_parts.py volts     show the voltage on GP26, like a meter
 python check_parts.py laser --demo    see a good result with no hardware
 
 Close Thonny first: only one program can use the Pico at a time.
@@ -27,6 +29,7 @@ SHORT, LONG = 8, 13                 # us; a flash should be 10
 WOBBLE = {"wire": 60}               # ns; a wire has no light or amplifier to add any
 WOBBLE_LIGHT = 200                  # beyond this the fast speeds stop working
 WAIT = 25                           # seconds to block or clear the beam
+PAUSE = 0.25                        # seconds between voltage readings
 
 TITLE = {
     "pass": "PASS",
@@ -42,6 +45,11 @@ TITLE = {
     "messages": "MESSAGES FAIL, although the flashes look good",
     "leak": "STILL ARRIVING: flashes got through while the beam should be blocked",
     "not_back": "THE SIGNAL DID NOT COME BACK after the beam was cleared",
+    "knob": "THE KNOB NEVER REACHED 1.0 V",
+    "pin3": "WRONG VOLTAGE ON PIN 3: it should be 0.30 V",
+    "rest": "WRONG VOLTAGE ON PIN 1: it should be 0.25 to 0.60 V with no light on the sensor",
+    "blind": "THE SENSOR DOES NOT SEE THE LIGHT: pin 1 did not rise",
+    "stuck": "PIN 7 DOES NOT FOLLOW THE LIGHT: GP16 should be low in the shade and high in bright light",
 }
 KNOB = "Turn the potentiometer until its middle pin reads 1.0 V"
 # what to try, most likely first: one list for the wire, one for light
@@ -49,7 +57,7 @@ TRY = {
     "low": (["Check the wire goes from GP15 (pin 20) to GP16 (pin 21)", "Push both ends in fully, or try another wire"],
             ["Point the light straight at the sensor, a few cm away",
              "Check the light is on at all (LED: long leg towards GP15. Laser: look at the spot on paper, never into the beam)",
-             "Turn the photodiode around", KNOB + ". Too high hides the light", "Check the amplifier has 3V3 and GND, and pin 7 reaches GP16"]),
+             "Turn the photodiode around", KNOB + ". Too high hides the light. A dim LED may need 0.6 V", "Check the amplifier has 3V3 and GND, and pin 7 reaches GP16"]),
     "high": (["GP16 is probably touching 3V3. Check nothing else is on that row of the breadboard"],
              ["Shade the sensor from room light and sunlight", KNOB + ". Too low sees light all the time",
               "Check pin 7 of the amplifier is not touching 3V3"]),
@@ -75,6 +83,18 @@ TRY = {
     "leak": ([], ["Block the beam completely with something solid, right at the sensor, and run this again",
                   "If it still arrives, the signal is leaking through the wires. Move GP15's wires away from GP16's"]),
     "not_back": ([], ["The light or sensor was knocked. Aim it again, then run: python check_parts.py laser"]),
+    "knob": ([], ["Check the knob's outer pins go to 3V3 and GND, and the test wire is on its middle pin",
+                  "Turn it slowly from one end to the other: 1.0 V is about a third of the way up from GND"]),
+    "pin3": ([], ["About 3 V: the 10k and the 1k are swapped. The 10k goes to 3V3 and the 1k to GND",
+                  "Near 0 V: the 10k to 3V3 is missing, or it is a 100k", "Near 3.3 V: the 1k to GND is missing",
+                  "Check the chip's notch is at the top, so that pin 3 is third down on the left"]),
+    "rest": ([], ["Above 0.60 V: shade the sensor. If it stays high, check the 10k between pins 1 and 2",
+                  "Below 0.25 V: turn the sensor around. Its short leg goes to pin 2",
+                  "Check pin 8 has 3V3 and pin 4 has GND"]),
+    "blind": ([], ["Hold the phone light closer, pointing straight at the tip of the sensor", "Turn the sensor around. Its short leg goes to pin 2",
+                   "Check the sensor's legs are in the rows for pin 2 and GND"]),
+    "stuck": ([], ["Check pin 7 goes through the 100 ohm to GP16 (pin 21)", "Check the 1k from pin 1 to pin 5, and the 100k from pin 7 to pin 5",
+                   KNOB, "Check the knob's middle pin goes to pin 6"]),
 }
 
 
@@ -295,13 +315,70 @@ def block(beam, link, say):
     return "pass"
 
 
+def quick(beam):
+    """Share of the time that GP16 is high"""
+    return float(np.mean(beam.record(pattern(1)[0])[0]))
+
+
+def receiver(beam, say=print, ask=lambda text: input("\n" + text + ": ")):
+    """Checks the receiver with the Pico as the meter. -> name of the problem, or "pass" """
+    ask("Run one test wire from GP26 (pin 31) to the potentiometer's middle pin. Never touch it to VBUS. Press Enter")
+    say(f"Turn the knob slowly until it stays at 1.0 V. You have {4 * WAIT} seconds")
+    end, row = time.time() + 4 * WAIT, 0
+    while row < 8:
+        if time.time() > end:
+            say(explain("knob", "receiver"))
+            return "knob"
+        v = beam.volts()
+        row = row + 1 if 0.95 <= v <= 1.05 else 0
+        print(f"\r   {v:.2f} V  ", end="", flush=True)
+        time.sleep(PAUSE)
+    print()
+    problem = "pass"
+    ask("Good. Move the test wire to MCP6022 pin 3 and press Enter")
+    v = beam.volts()
+    say(f"Pin 3: {v:.2f} V (should be 0.30)")
+    if not 0.25 <= v <= 0.35:
+        problem = "pin3"
+    if problem == "pass":
+        ask("Move the test wire to pin 1. Shade the sensor with your hand and press Enter")
+        dark, low = beam.volts(), quick(beam)
+        say(f"Pin 1, shaded: {dark:.2f} V (should be 0.25 to 0.60)")
+        if not 0.25 <= dark <= 0.60:
+            problem = "rest"
+    if problem == "pass":
+        ask("Hold your phone's light right at the sensor, keep it there and press Enter")
+        lit, high = beam.volts(), quick(beam)
+        say(f"Pin 1, bright: {lit:.2f} V (should be above 1.2)")
+        if lit < 1.2:
+            problem = "blind"
+        elif low > 0.05 or high < 0.5:              # some phone lights flicker
+            problem = "stuck"
+    say(explain(problem, "receiver"))
+    if problem == "pass":
+        say("Take the test wire out")
+    return problem
+
+
+def volts(beam):
+    print("Voltage on GP26 (pin 31). Never touch that wire to VBUS. Press Ctrl+C to stop")
+    try:
+        while True:
+            print(f"\r   {beam.volts():.2f} V  ", end="", flush=True)
+            time.sleep(PAUSE)
+    except KeyboardInterrupt:
+        print()
+
+
 def main():
     ap = argparse.ArgumentParser(description="Check one step of the build")
-    ap.add_argument("stage", choices=("wire", "led", "laser", "block"))
+    ap.add_argument("stage", choices=("wire", "receiver", "led", "laser", "block", "volts"))
     ap.add_argument("--port", help="serial port, found automatically if left out")
     ap.add_argument("--demo", action="store_true", help="simulate a good link, no hardware needed")
     a = ap.parse_args()
     say = print
+    if a.demo and a.stage in ("receiver", "volts"):
+        sys.exit("The simulated beam has no voltages to measure. Try: python check_parts.py led --demo")
     try:
         if a.demo:
             print("Simulated beam, not real parts")
@@ -313,11 +390,18 @@ def main():
                     beam.drop = float("BLOCK the" in text)
         else:
             beam = connect(a.port)
+        if a.stage == "volts":
+            volts(beam)
+            return
+        if a.stage == "receiver":
+            sys.exit(receiver(beam) != "pass")
         sys.exit(check(beam, a.stage, say) != "pass")
     except SetupProblem as e:
         sys.exit("\nPICO NOT READY: " + str(e))
     except OSError as e:
         sys.exit(f"\nLOST THE PICO: {e}\n  - Check the USB cable, unplug the Pico, plug it back in, and run this again")
+    except KeyboardInterrupt:
+        sys.exit("\nStopped")
 
 
 if __name__ == "__main__":

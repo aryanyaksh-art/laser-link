@@ -21,6 +21,8 @@ All of this is simulated: an emulated Pico running real MicroPython, a SPICE mod
 | 60 ns of timing wobble added | 12 of 12 packets correct at the default setting |
 | Laser driver | Pass. Laser stays off while the Pico boots |
 | Receiver, 10k resistor, threshold at 1.0 V | Works from 0.14 mW to the full 5 mW. From 1 mW up the amplifier is at its limit, so keep some dimming film at hand |
+| Receiver, dim light (an LED may be dim) | At 1.0 V it needs about 0.2 mW on the sensor. With the threshold at 0.6 V, 0.1 mW is enough, and it still works at 5 mW |
+| Voltage reading for the build (GP26) on the emulated Pico | Pass. 1.00 V in, 1.00 V read |
 | Room light | Works up to 50 uA of background current, fails at 100 uA. Keep it out of sunlight |
 | Laser turn-on speed | First code: works if the laser's rise time constant is 3 us or less, fails at 5 us. The edge code now learns the switching and works to 9 us in a bright beam |
 
@@ -284,18 +286,9 @@ Never look into the beam or its reflection.
 
 ## When parts arrive
 
-The [build guide](../docs/build-guide.md) has pictures and a check for every step (`software/check_parts.py`). In short:
+Follow the [build guide](../docs/build-guide.md). It has pictures and a check for every step (`software/check_parts.py`), and ends with the first real measurement.
 
-1. Put MicroPython 1.22 or newer on the Pico, then copy the three files in `software/pico/` to it with Thonny.
-2. Join GP15 to GP16 with one wire and run `bench_test.py` in Thonny. It should print PASS.
-3. Close Thonny, unplug the Pico and plug it back in. On the laptop, run `python talk.py` in `software/` and type a message.
-4. Build the receiver. Put a red LED from the kit on GP15 (220 ohm resistor to GND), hold it against the sensor and repeat steps 2 and 3.
-5. Swap in the laser and its driver, then repeat them again.
-6. Block the beam with your hand. Everything must stop. If data still arrives, it is leaking through the wires and not the light, so move GP15's wires away from GP16's.
-7. Run `python compare_codes.py --rounds 50 --note "distance, film, room light"` in `software/`. It sends all the patterns in turn and saves the numbers and some raw recordings in `measurements/`.
-8. Run `python photo.py --file photo.jpg` to watch a photo arrive. Add `--slow 0.1` for filming.
-
-The bench test prints the real timing wobble. That number decides how far the gaps can be tuned.
+`software/pico/bench_test.py` is a second check of the timing. Run it in Thonny with a wire or a working beam between GP15 and GP16. It prints the real timing wobble, which decides how far the gaps can be tuned.
 
 ## Run the simulations again
 
@@ -309,4 +302,4 @@ The bench test prints the real timing wobble. That number decides how far the ga
 - All patterns, no hardware: in `software/`, run `python compare_codes.py --demo`
 - Laptop app with no hardware: in `software/`, run `python talk.py --demo --drop 2`
 - Light needed: in `link/`, run `python with_repair.py` (about 3 minutes), `python fair_repair.py` and `python fair_light.py`, then `python chart.py`. For every pattern with error ranges, including PPM, run `python light_range.py` (about 13 minutes)
-- Timing network: in `ml/`, run `python experiment.py` (about 2 minutes)
+- Timing network: in `ml/` (top folder), run `python experiment.py` (about 2 minutes)

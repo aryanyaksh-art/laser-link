@@ -106,6 +106,11 @@ class Pico:
         self.s.write(("S%04x%06x" % (round(rate * 10), us) + words + "\n").encode())
         return np.unpackbits(np.frombuffer(base64.b64decode(self._reply(b"R")), np.uint8), bitorder="little"), rate
 
+    def volts(self):
+        """Voltage on GP26 (pin 31). Never touch that wire to 5 V."""
+        self.s.write(b"V\n")
+        return int(self._reply(b"V")) / 1000
+
 
 def find_pico():
     from serial.tools import list_ports

@@ -25,7 +25,11 @@ def connect(a):
         port = a.port or find_pico()
         if not port:
             sys.exit("No Pico found on USB. Plug it in, or try: python talk.py --demo")
-        beam = Pico(port)
+        import serial
+        try:
+            beam = Pico(port)
+        except serial.SerialException as e:
+            sys.exit(f"Could not open the Pico on {port}. Close Thonny, or any other program using it, and try again.\n({e})")
         print("Connected to the Pico on", port)
     link = EdgeLink(beam)
     try:
@@ -71,7 +75,9 @@ def main():
             report(0, st)
             sys.exit("Some blocks never arrived. Check the aim and try again.")
         name, ext = os.path.splitext(os.path.basename(a.file))
-        out = name + "_received" + ext
+        out, n = name + "_received" + ext, 2
+        while os.path.exists(out):              # keep earlier copies
+            out, n = f"{name}_received_{n}{ext}", n + 1
         with open(out, "xb") as f:
             f.write(got)
         print("Saved", out, "- identical to the original" if got == data else "- DIFFERENT from the original")

@@ -95,6 +95,31 @@ def test_blocked_beam():
         assert cp.check(beam, "block", say) == want, want
 
 
+class Receiver:
+    """A receiver on the test wire. rest and lit: pin 1 in volts; pin7: whether GP16 follows it"""
+    def __init__(self, knob=1.0, pin3=0.30, rest=0.35, lit=3.2, pin7=True):
+        self.values, self.lit, self.pin7 = [knob, pin3, rest, lit], lit, pin7
+        self.at = -1
+    def ask(self, text):
+        self.at += 1
+    def volts(self):
+        return self.values[self.at]
+    def record(self, pulses):
+        return np.full(1000, self.pin7 and self.values[self.at] > 1.0), 1
+
+
+def test_receiver():
+    before, cp.PAUSE, cp.WAIT = (cp.PAUSE, cp.WAIT), 0, 0.05
+    for want, kw in (("pass", {}), ("pass", dict(rest=0.5, lit=1.3)), ("knob", dict(knob=0)), ("pin3", dict(pin3=3.0)), ("pin3", dict(pin3=0.03)),
+                     ("rest", dict(rest=0.15)), ("rest", dict(rest=3.28)), ("blind", dict(lit=0.36)), ("stuck", dict(pin7=False))):
+        beam, said = Receiver(**kw), []
+        with contextlib.redirect_stdout(io.StringIO()):
+            got = cp.receiver(beam, said.append, beam.ask)
+        assert got == want, (want, got, said)
+        assert any(cp.TITLE[want] in t for t in said)
+    cp.PAUSE, cp.WAIT = before
+
+
 class Serial:
     """A Pico's USB port in some state. answers: what it says to each line it is sent"""
     def __init__(self, *answers):

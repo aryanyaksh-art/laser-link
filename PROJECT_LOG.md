@@ -306,3 +306,15 @@
 5. Testing more lengths of blockage found an old bug. The code survived 40 or 60 blocked flashes but not 50, because a frame has 48 flashes and losing 50 looked like losing 2. Fixed, with a test.
 6. The bigger blocks make the limits sharper. At 0.4 µs steps with 100 ns of wobble, half the blocks used to arrive and now none do. The beam test then picks a wider step.
 7. The gap code still has its old small blocks, so PPM with the new ones has caught up with it.
+
+### Dry run of the build
+
+**Did**
+- Went through the build guide as if the parts had arrived: every command, every wire against the tested circuit, and every small part against the kit's list.
+- Added `check_parts.py receiver`. The receiver step had no check, and it needed a meter that the kit does not have. Now the Pico reads the voltages through one spare wire on GP26.
+- Wrote out how to put MicroPython and our program on a new Pico, with the exact version we tested.
+- Fixed `talk.py`: it crashed when the same file was sent twice, and when Thonny was still open.
+
+**Learned**
+1. A dim LED could fail step 3 with perfect wiring. In the circuit model the receiver needs about 0.2 mW at the 1.0 V setting, but only 0.1 mW at 0.6 V. The guide now says to turn the knob down for the LED.
+2. All the small parts we need are on the kit's list.
