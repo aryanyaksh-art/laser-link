@@ -1,12 +1,19 @@
-"""Edge code: the length of every flash carries data, and so does every dark gap.
+"""Edge code: the moment the light turns on carries data, and so does the moment it turns off.
 
 The gap code (codec.py) keeps every flash at 10 us, so only one edge per flash
 carries data. Here both edges do. Each flash and each gap lasts 10 us plus 0 to
 15 steps, which is 4 bits. Flashes still start at least 20 us apart, and the
 light is never on or off for less than 10 us, the same limits as on-off keying.
 
+The data is where each edge lands on the time grid, counted round and round in
+16 places. The length before it is whatever gets there. So one misread edge
+spoils one value, where reading the lengths themselves would spoil two.
+
+At 0.2 us steps there are 32 places. The extra bit is often misread, so it has
+its own repair (finebit.py), and the rest is as safe as with 0.4 us steps.
+
 The blocks and their repair are in blocks.py. A burst is made of frames: one
-extra long flash, then 95 lengths. Each flash and the gap after it hold one byte.
+extra long flash, then 95 lengths. A gap's end and the flash after it hold one byte.
 The blocks take turns, one byte each, so a blocked stretch costs every block a
 little. A lost flash can never look like the long flash, because losing light
 only makes gaps longer.
@@ -20,18 +27,22 @@ import numpy as np
 
 import blocks
 import codec
+import finebit
 
 SHORTEST_US = 10
 LEVELS = 16
 PARTS = 95                                  # lengths of 4 bits per frame
 FLASHES = 48                                # flashes per frame, with the long one
 FRAMES = 4                                  # frames per block
-PAIRS = 47                                  # bytes per frame held by a flash and the gap after it
+PAIRS = 47                                  # bytes per frame held by a gap's end and the flash after it
 MARGIN = 4                                  # steps between the longest data flash and the long flash
 MOVES = 40                                  # other places to try for a lost flash
 MOST = 7                                    # most flashes lost in a row that can be bridged
 _LOSS, _JUMP, _ODD = codec._LOSS, codec._JUMP, 7.0
-STEPS = (1,) + codec.STEPS                  # step sizes to choose from, fastest first
+STEPS = (0, 0.5, 1) + codec.STEPS                # step sizes to choose from, fastest first
+# three settings at 0.2 us steps, with 32 lengths: how many of the 1,140 finest bits carry data. The rest repair them.
+FINE = {0: 1008, 0.5: 816, 1: 312}          # good up to about 35, 45 and 60 ns of wobble, even if both ends of a flash move together
+FINE_BLOCKS = 3                             # blocks that share that repair
 KNOWN = (2, 3, 5)                           # step sizes of the known bursts that teach the timing fix
 GRAY = [i ^ i >> 1 for i in range(LEVELS)]  # neighbouring lengths differ in one bit
 UNGRAY = [GRAY.index(i) for i in range(LEVELS)]
@@ -200,37 +211,49 @@ def match(on, off, sent_on, sent_off):
     return best and (on, off, sent_on[best[1]], sent_off[best[1]])
 
 
-def _snap(on, off):
-    """Edge times in steps -> (whole steps, how far each was from its grid line), as rows of (on, off).
+def _snap(on, off, sure=0.1):
+    """Edge times in steps -> (whole steps, how far each was from its grid line, typical error), as rows of (on, off).
     Edges going up and going down each get their own offset, so a flash that always looks a little
-    long or short does no harm. Allows for a sender's clock up to 100 parts per million off."""
+    long or short does no harm. Allows for a sender's clock up to 100 parts per million off, and
+    believes it is off only if that lines the edges up better by more than sure."""
     t0, span = on[0], max(off[-1] - on[0], 1)
     turns = np.arange(-1e-4 * span - 0.25, 1e-4 * span + 0.5, 0.25) if span > 2500 else np.zeros(1)
     turns = np.append(turns, 0)
     sums = [np.exp(2j * np.pi * (t - turns[:, None] * (t - t0) / span)).sum(1) / len(t) for t in (on, off)]
     size = np.abs(sums[0]) + np.abs(sums[1])
     k = int(size.argmax())
-    if size[k] < size[-1] + 0.1:
+    if size[k] < size[-1] + sure:
         k = len(turns) - 1
     late = [np.angle(s[k]) / (2 * np.pi) for s in sums]
     late[1] = late[0] + (late[1] - late[0] + 0.5) % 1 - 0.5
     line = np.column_stack([t - turns[k] * (t - t0) / span - l for t, l in zip((on, off), late)])
     whole = np.round(line)
-    return whole.astype(int), line - whole
+    spread = np.sqrt(-np.log(np.clip(size[k] / 2, 1e-3, 0.999)) / 2) / np.pi
+    return whole.astype(int), line - whole, float(spread)
 
 
 class EdgeCodec:
     def __init__(self, step=5, parity=None):
-        self.blocks = blocks.get(parity)
+        fine = FINE.get(step)                                   # data bits held by the finest bit of a burst's edges
+        self.fine = fine and finebit.get(FINE_BLOCKS * FRAMES * PARTS, fine)
+        self.group = FINE_BLOCKS if fine else 1                 # a burst holds a multiple of this many blocks
+        self.step = 1 if fine else step                         # ticks of 0.2 us
+        self.levels = 2 * LEVELS if fine else LEVELS
+        self.margin, self.slack = (5, 3) if fine else (MARGIN, 1)
+        size = blocks.SIZE + (fine // (8 * FINE_BLOCKS) if fine else 0)
+        self.blocks = blocks.get(parity, size)
         self.payload = self.blocks.payload                      # data bytes per block
-        self.step = step                                        # ticks of 0.2 us
-        self.base = -(-round(SHORTEST_US / codec.TICK_US) // step)
-        self.sync = self.base + LEVELS - 1 + MARGIN
+        self.base = -(-round(SHORTEST_US / codec.TICK_US) // self.step)
+        self.sync = self.base + self.levels - 1 + self.margin
         self._costs()
 
     @property
     def step_us(self):
         return self.step * codec.TICK_US
+
+    @property
+    def name(self):
+        return f"{self.step_us:.1f} us" + (f" (finest bit {self.fine.data / self.fine.bits:.0%} data)" if self.fine else "")
 
     # --- sending ---
     def split(self, message):
@@ -239,15 +262,22 @@ class EdgeCodec:
 
     def burst(self, some):
         """Blocks -> list of (flash, gap) in steps. One more long flash closes the burst."""
+        some = [some[i % len(some)] for i in range(-(-len(some) // self.group) * self.group)]   # fill up with repeats
         stream = blocks.mix(some)
         frames = FRAMES * len(some)
-        size = self.base + np.array(UNGRAY)
-        pairs = size[np.column_stack((stream >> 4, stream & 15))]
-        first = pairs[PAIRS * frames:].ravel()                  # the gap after each long flash holds half a byte
+        # where each edge must land, counted within one turn of LEVELS places: a gap's end and the flash after it
+        # hold a byte, and the start of each long flash holds half a byte
+        half = np.array(UNGRAY)[np.column_stack((stream >> 4, stream & 15))]
+        turn = np.concatenate((half[:PAIRS * frames].reshape(frames, 2 * PAIRS),
+                               half[PAIRS * frames:][:frames // 2].reshape(frames, 1)), 1).ravel()
+        if self.fine:
+            extra = np.unpackbits(stream[PAIRS * frames + frames // 2:].astype(np.uint8))
+            turn = 2 * turn + np.concatenate([self.fine.encode(e) for e in extra.reshape(-1, self.fine.data)])
+        size = (self.base + np.diff(turn, prepend=0) % self.levels).reshape(frames, PARTS)
         out = []
-        for f in range(frames):
-            out.append((self.sync, int(first[f])))
-            out += map(tuple, pairs[PAIRS * f:PAIRS * (f + 1)].tolist())
+        for f in size.tolist():
+            f = [self.sync] + f
+            out += zip(f[::2], f[1::2])
         return out + [(self.sync, self.base)]
 
     def pulses(self, burst):
@@ -266,10 +296,12 @@ class EdgeCodec:
     # --- receiving ---
     def _costs(self):
         """How likely is a dark time, if n flashes were lost and the next flash seen is at place p?"""
-        top = (2 * MOST + 1) * (self.base + LEVELS) + 3 * self.sync + 2 * LEVELS
+        top = (2 * MOST + 1) * (self.base + self.levels) + 3 * self.sync + 2 * self.levels
         one, sync = np.zeros(top), np.zeros(top)
-        one[self.base:self.base + LEVELS] = 1 / LEVELS
+        one[self.base:self.base + self.levels] = 1 / self.levels
         sync[self.sync] = 1
+        if self.fine:                                           # unsteady edges can look a step off
+            one, sync = (np.convolve(x, [0.02, 0.16, 0.64, 0.16, 0.02], "same") for x in (one, sync))
         kinds = {(1, 0): one}
         self.top = top
         self.cost = np.zeros((MOST + 1, FLASHES, top), np.float32)
@@ -281,8 +313,8 @@ class EdgeCodec:
                     if key not in kinds:
                         kinds[key] = np.convolve(kinds[d, 0], sync)[:top] if key[1] else self._add(kinds, d, one, top)
                 self.cost[n, p] = _LOSS * n - np.log(kinds[d, s] + 1e-6)
-                longest = d * (self.base + LEVELS) + s * self.sync
-                self.cost[n, p, longest + LEVELS:] = 2 * _JUMP      # far too long for this: we lost our place
+                longest = d * (self.base + self.levels) + s * self.sync
+                self.cost[n, p, longest + self.levels:] = 2 * _JUMP      # far too long for this: we lost our place
         self.before = (np.arange(FLASHES) - 1 - np.arange(MOST + 1)[:, None]) % FLASHES
 
     @staticmethod
@@ -299,8 +331,8 @@ class EdgeCodec:
         lit = whole[:, 1] - whole[:, 0]
         dark = np.clip(whole[1:, 0] - whole[:-1, 1], 0, self.top - 1)
         dark2 = np.clip(whole[2:, 0] - whole[:-2, 1], 0, self.top - 1)          # if the flash between is false
-        long = lit > self.sync - MARGIN // 2
-        odd = ~long & ((lit < self.base - 1) | (lit > self.base + LEVELS))
+        long = lit > self.sync - self.margin // 2
+        odd = ~long & ((lit < self.base - self.slack) | (lit > self.base + self.levels - 1 + self.slack))
         best = np.empty((n, FLASHES))
         lost, came = np.zeros((n, FLASHES), int), np.zeros((n, FLASHES), int)
         first = np.arange(FLASHES) == 0
@@ -342,8 +374,8 @@ class EdgeCodec:
     def _number(self, whole, places, gone):
         """-> the number of each flash in the burst, or -1 for a few stray ones.
         Each stretch without a jump is counted. Where it starts comes from the clock."""
-        flash = 2 * self.base + LEVELS - 1                      # average time per flash
-        frame = flash * FLASHES + self.sync - self.base - (LEVELS - 1) / 2
+        flash = 2 * self.base + self.levels - 1                      # average time per flash
+        frame = flash * FLASHES + self.sync - self.base - (self.levels - 1) / 2
         n, number = len(places), np.zeros(len(places), int)
         starts = np.flatnonzero(gone < 0).tolist()
         for a, b in zip([0] + starts, starts + [n]):
@@ -359,7 +391,7 @@ class EdgeCodec:
         put in the wrong place. -> other ways to number the flashes, the most likely first"""
         dark = np.append(0, whole[1:, 0] - whole[:-1, 1])
         found = []
-        for e in np.flatnonzero((gone == 1) & (dark < self.base + LEVELS)):
+        for e in np.flatnonzero((gone == 1) & (dark < self.base + self.levels)):
             for way in (-1, 1):
                 f = e
                 while True:
@@ -375,69 +407,76 @@ class EdgeCodec:
             other[a:b] += by
             yield other
 
-    def _open(self, number, edge, away, gone, frames, guesses=(False, True)):
-        """Try to read a burst of this many frames. -> {place in the burst: (index, last, data)}"""
+    def _open(self, number, place, frames, guesses=(False, True)):
+        """Try to read a burst of this many frames. place: where each edge fell, in steps, as rows of (on, off).
+        -> {place in the burst: (index, last, data)}"""
         n, end = frames // FRAMES, frames * FLASHES
-        # which edges bound each length? Flash g has two: 2g is its light, 2g + 1 the dark after it.
-        ends = np.full((2 * end, 2), -1)
-        e = np.flatnonzero((number >= 0) & (number < end))
-        ends[2 * number[e]] = np.column_stack((2 * e, 2 * e + 1))
-        e = np.flatnonzero((number[:-1] >= 0) & (number[1:] <= end) & (gone[1:] >= 0) & (np.diff(number) == 1)) + 1
-        ends[2 * number[e - 1] + 1] = np.column_stack((2 * e - 1, 2 * e))
-        # two lengths a byte, in the order that burst() wrote them
-        ends = ends.reshape(frames, 2 * FLASHES, 2)
-        ends = np.concatenate((ends[:, 2:].reshape(-1, 2), ends[:, 1]))
-        def read():
-            size = edge[ends[:, 1]] - edge[ends[:, 0]] - self.base
-            known = (ends[:, 0] >= 0) & (size >= 0) & (size < LEVELS)
-            half = np.where(known, np.array(GRAY)[np.clip(size, 0, LEVELS - 1)], 0)
-            return size, known, half[::2] << 4 | half[1::2], known[::2] & known[1::2]
-        size, known, value, sure = read()
-        # what would change if a doubtful edge were moved to its second choice?
-        where = {}
-        for i in np.flatnonzero(ends[:, 0] >= 0).tolist():
-            where.setdefault(int(ends[i, 0]), []).append((i, -1))
-            where.setdefault(int(ends[i, 1]), []).append((i, 1))
-        def moved(e):
-            """-> {byte number: new value or None} if edge e moves"""
-            to = 1 if away[e] > 0 else -1
-            new, out = {i: size[i] + sign * to for i, sign in where[e]}, {}
-            for k in {i // 2 for i in new}:
-                a, b = (new.get(i, size[i] if known[i] else -1) for i in (2 * k, 2 * k + 1))
-                out[k] = GRAY[a] << 4 | GRAY[b] if 0 <= a < LEVELS and 0 <= b < LEVELS else None
-            return out
-        doubts = sorted((e for e in where if abs(away[e]) > 0.2), key=lambda e: -abs(away[e]))
-        out, truth = {}, {}
+        e = np.flatnonzero((number >= 0) & (number <= end))
+        if not len(e):
+            return {}
+        # take off the time that every length has anyway. What is left tells the data, once we know where the count started
+        frame, flash = number[e] // FLASHES, number[e] % FLASHES
+        extra = self.sync - self.base
+        start = 2 * self.base * number[e] + extra * (frame + (flash > 0))
+        here = place[e] - np.column_stack((start, start + self.base + extra * (flash == 0)))
+        # flash 1 to 47 of a frame: its two edges are parts 2g - 2 and 2g - 1. A long flash's edges are both the last part
+        # of the frame before.
+        part = frame * PARTS + 2 * flash - 2
+        part = np.column_stack((part, part + 1))
+        part[flash == 0] = (frame[flash == 0] * PARTS - 1)[:, None]
+        first = here[number[e] == 0]
+        zero = round(float(first.mean())) if len(first) else 0
+        told = part >= 0
+        seen = np.full(frames * PARTS, np.nan)
+        seen[part[told][::-1]] = (here - zero)[told][::-1]
+        turns = [0] if len(first) else list(range(LEVELS))
+        found = {}
+        for way in range(2 if self.fine else 1):
+            fine = None
+            at = seen - way
+            if self.fine:
+                belief = np.where(np.isnan(at), 0, finebit.beliefs(np.nan_to_num(at), self.spread))
+                bits = [self.fine.decode(b) for b in belief.reshape(-1, self.fine.bits)]
+                if any(b is None for b in bits):
+                    continue
+                fine = np.concatenate([b[:self.fine.data] for b in bits])
+                at = (at - np.concatenate(bits)) / 2
+            tries = turns if not self.fine or not len(first) else [0, 1, -1]
+            for by in tries:
+                got = self._read(at - by, fine, frames, guesses if len(tries) < LEVELS else (False,))
+                if len(got) > len(found):
+                    found = got
+                if found:
+                    return found
+        return found
+
+    def _read(self, at, fine, frames, guesses):
+        """at: where each part fell, in places. -> {place in the burst: (index, last, data)}"""
+        n = frames // FRAMES
+        sure = ~np.isnan(at)
+        near = np.round(np.nan_to_num(at)).astype(int)
+        away = np.where(sure, np.nan_to_num(at) - near, 0)
+        other = near + np.where(away > 0, 1, -1)
+        gray = np.array(GRAY)
+        def order(x):                                           # the order that burst() wrote the half bytes in
+            x = x.reshape(frames, PARTS)
+            return np.concatenate((x[:, :-1].ravel(), x[:, -1])).reshape(-1, 2)
+        near, other, away, sure = (order(x) for x in (gray[near % LEVELS], gray[other % LEVELS], away, sure))
+        value, sure = near[:, 0] << 4 | near[:, 1], sure.all(1)
+        if fine is not None:
+            known = np.packbits(fine.astype(np.uint8))
+            value, sure = np.append(value, known), np.append(sure, np.ones(len(known), bool))
+        changed = np.column_stack((other[:, 0] << 4 | near[:, 1], near[:, 0] << 4 | other[:, 1]))
+        doubts = [(k, h) for k, h in zip(*np.unravel_index(np.argsort(-np.abs(away), axis=None, kind="stable"), away.shape))
+                  if sure[k] and abs(away[k, h]) > 0.2]
+        out = {}
         for guess in guesses:
-            again = True
-            while again:
-                again = False
-                for c in range(n):
-                    if c in out:
-                        continue
-                    others = []
-                    if guess:
-                        for e in doubts:
-                            d = {k // n: v for k, v in moved(e).items() if k % n == c and (not sure[k] or v != value[k])}
-                            if d:
-                                others.append(d)
-                                if len(others) == 2 * self.blocks.parity:
-                                    break
+            for c in range(n):
+                if c not in out:
+                    others = [{int(k // n): int(changed[k, h])} for k, h in doubts if k % n == c][:2 * self.blocks.parity] if guess else []
                     got = self.blocks.open(value[c::n], np.flatnonzero(~sure[c::n]).tolist(), others)
-                    if not got:
-                        continue
-                    out[c], fixed = got
-                    truth.update((j * n + c, v) for j, v in enumerate(fixed.tolist()))
-                    again = True
-                    # what this block really said may show that an edge was misread, which helps its neighbours
-                    if len(out) == n:
-                        break
-                    for e in doubts[:]:
-                        new = {k: v for k, v in moved(e).items() if k in truth}
-                        if new and all(v == truth[k] for k, v in new.items()) and any(not sure[k] or value[k] != truth[k] for k in new):
-                            edge[e] += 1 if away[e] > 0 else -1
-                            doubts.remove(e)
-                            size, known, value, sure = read()
+                    if got:
+                        out[c] = got[0]
         return out
 
     def decode(self, on, off):
@@ -448,36 +487,40 @@ class EdgeCodec:
         on, off = on[real] / self.step_us, off[real] / self.step_us
         if len(on) < 2:
             return out, rebuilt
-        whole, away = _snap(on, off)
+        whole, away, self.spread = _snap(on, off, 0.03 if self.fine else 0.1)
         # flashes may always look some whole steps long: pick the shift that puts most lengths in range
         lit, dark = whole[:, 1] - whole[:, 0] - self.base, whole[1:, 0] - whole[:-1, 1] - self.base
         def fits(s):
             a, d = lit - s, dark + s
-            return ((a >= 0) & (a < LEVELS)).sum() + 3 * (a == LEVELS - 1 + MARGIN).sum() + ((d >= 0) & (d < LEVELS)).sum()
+            return ((a >= 0) & (a < self.levels)).sum() + 3 * (a == self.levels - 1 + self.margin).sum() + ((d >= 0) & (d < self.levels)).sum()
         reach = int(2 / self.step_us)
         whole[:, 1] -= max(sorted(range(-reach, reach + 1), key=abs), key=fits)
         places, gone = self._place(whole)
         real = places >= 0
         whole, away, places, gone = whole[real], away[real], places[real], gone[real]
-        edge, away = whole.ravel(), away.ravel()
         number = self._number(whole, places, gone)
+        if self.fine:                                           # every long flash is equally long: a finer look at that shift
+            long = (whole + away)[places == 0]
+            if len(long) > 3:
+                whole[:, 1] -= round(float(np.mean(long[:, 1] - long[:, 0]) - self.sync))
         last = number.max()
         if last < 1:
             return out, rebuilt
+        unit = FRAMES * self.group
         seen = -(-int(last) // FLASHES)
-        frames = -(-seen // FRAMES) * FRAMES
+        frames = -(-seen // unit) * unit
         # usually the first and last flash were seen. If not, the burst was longer than it looks.
         best = {}
         for early in range(frames - seen + 1):
             shifted = np.where(number >= 0, number + early * FLASHES, -1)
-            best = self._open(shifted, edge.copy(), away, gone, frames)
+            best = self._open(shifted, whole + away, frames)
             if best:
                 break
         n = frames // FRAMES
-        if len(best) < n:
+        if len(best) < n and not self.fine:
             for other in self._moves(whole, number, gone):
-                if len(self._open(other, edge.copy(), away, gone, frames, (False,))) > len(best):
-                    best = self._open(other, edge.copy(), away, gone, frames)
+                if len(self._open(other, whole + away, frames, (False,))) > len(best):
+                    best = self._open(other, whole + away, frames)
                     number = other
                     break
         for index, final, data in best.values():

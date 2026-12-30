@@ -47,9 +47,11 @@ def same_message():
         else: i += 1
     end = gap[-1][0] + 10
     e = edgecode.get(3)
+    # each edge lands on one of 16 places, counted round and round, so a length is the step from one place to the next
+    turn = [edgecode.UNGRAY[int(bits[j:j + 4], 2)] for j in range(0, 48, 4)]
+    size = [e.base + (b - a) % e.levels for a, b in zip([0] + turn, turn)]
     edge, at = [], 0
-    for i in range(0, 48, 8):
-        on, dark = (e.base + edgecode.UNGRAY[int(bits[j:j + 4], 2)] for j in (i, i + 4))
+    for on, dark in zip(size[::2], size[1::2]):
         edge.append((at, on * e.step_us))
         at += (on + dark) * e.step_us
     edge.append((at, 10))                                       # the next flash ends the last gap

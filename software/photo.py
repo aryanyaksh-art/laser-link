@@ -55,8 +55,8 @@ class Window:
 
     def _send(self):
         try:
-            def arrived(new, count):
-                self.q.put((new, count))
+            def arrived(new, share):
+                self.q.put((new, share))
                 if self.slow:
                     threading.Event().wait(self.slow)
             self.q.put(self.link.send(self.data, arrived))
@@ -71,18 +71,17 @@ class Window:
                 self.text.config(text=f"Stopped: {item}", fg=RED)
                 return
             if isinstance(item[0], dict):
-                for i, (_, d) in item[0].items():
-                    self.seen[i * self.link.payload:i * self.link.payload + len(d)] = np.frombuffer(d, np.uint8)
-                    self.done += 1
-                self.count, fresh = item[1], True
+                for start, d in item[0].items():
+                    self.seen[start:start + len(d)] = np.frombuffer(d, np.uint8)
+                self.done, fresh = item[1], True
             else:
                 self.result = item
         if fresh:
             self.right = self._image(self.seen.tobytes())
             self.view.config(image=self.right)
             self.bar.delete("all")
-            self.bar.create_rectangle(0, 0, self.bar.winfo_width() * self.done / self.count, 6, fill=RED, width=0)
-            self.text.config(text=f"{self.done} of {self.count} blocks")
+            self.bar.create_rectangle(0, 0, self.bar.winfo_width() * self.done, 6, fill=RED, width=0)
+            self.text.config(text=f"{self.done:.0%} arrived")
         if self.result:
             got, s = self.result
             same = "every byte matches" if got == self.data else "some blocks never arrived" if got is None else "DIFFERENT from the original"

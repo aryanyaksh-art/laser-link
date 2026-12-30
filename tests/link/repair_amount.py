@@ -1,4 +1,4 @@
-"""How much repair should a block carry? Speed, light needed, and what each amount survives, at 0.4 us steps.
+"""How much repair should a block carry? Speed, light needed, and what each amount survives, at 0.2 us steps, the fastest.
 
 Light: least per bit at which 98% of blocks arrive, 240 blocks per brightness.
 Loss and blocked columns: share of blocks arriving on the first try, 300 blocks per cell.
@@ -13,15 +13,15 @@ import edgecode
 import test_edgecode as t
 
 PARITY = (12, 16, 20, 24, 32, 40, 48)
-LIGHT = (72, 80, 90, 100, 115)          # nW
+LIGHT = (180, 210, 240, 270, 300)          # nW
 CASES = [("2% lost", dict(loss=0.02)), ("3% lost", dict(loss=0.03)), ("5% lost", dict(loss=0.05)), ("8% lost", dict(loss=0.08)),
          ("40 blocked", dict(blocked=40)), ("40 blocked, 1% lost", dict(blocked=40, loss=0.01)), ("60 blocked", dict(blocked=60)), ("90 blocked", dict(blocked=90))]
 
 def job(a):
     kind, parity, x, part = a
     if kind == "light":
-        return e.run(2, x, 60, 40, (part,), parity=parity)
-    return t.trial((2, dict(CASES[x][1], parity=parity), 40 + part, 50)) / 150
+        return e.run(1, x, 60, 40, (part,), parity=parity)
+    return t.trial((1, dict(CASES[x][1], parity=parity), 40 + part, 50)) / 150
 
 if __name__ == "__main__":
     jobs = [("light", p, x, k) for p in PARITY for x in LIGHT for k in range(2)] + [("case", p, x, k) for p in PARITY for x in range(len(CASES)) for k in range(2)]

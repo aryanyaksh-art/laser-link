@@ -1,18 +1,18 @@
 [
  {
   "wobble_ns": 20,
-  "need_nw": 8,
-  "kbps": 84.5,
-  "fj_per_bit": 47,
+  "need_nw": 9,
+  "kbps": 88.7,
+  "fj_per_bit": 50,
   "ok": 1.0,
   "wrong": 0
  },
  {
   "wobble_ns": 60,
   "need_nw": 8,
-  "kbps": 84.5,
-  "fj_per_bit": 47,
-  "ok": 1.0,
+  "kbps": 88.7,
+  "fj_per_bit": 45,
+  "ok": 0.9933333333333333,
   "wrong": 0
  }
 ]

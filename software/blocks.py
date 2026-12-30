@@ -2,7 +2,8 @@
 
 Used by the edge code, on-off keying and pulse-position modulation, so none of
 them gets better repair than another. Longer blocks share one header over more
-data, and a longer repair code needs a smaller share of spare bytes.
+data, and a longer repair code needs a smaller share of spare bytes. At 0.2 us
+steps the edge code uses 210 or 232 bytes, to fit the extra data it carries.
 """
 import binascii
 from functools import lru_cache
@@ -13,8 +14,9 @@ import codec
 
 SIZE = 190                  # bytes in a block, repair included
 HEADER = 5                  # block number and "last" (2), data size (1), check (2)
-PARITY = 24                 # repair bytes. Fixes this many bytes known to be missing, or half as many wrong ones
-STRONG = 40                 # for beams that lose many flashes
+PARITY = 16                 # repair bytes on a clean beam. Fixes this many bytes known to be missing, or half as many wrong ones
+MORE = 24                   # for beams that lose some flashes
+STRONG = 40                 # for beams that lose many
 SPARE = 2                   # repair bytes left over to confirm a guess
 
 # --- arithmetic in GF(256) ---
@@ -55,9 +57,9 @@ def _open_body(body, payload):
 
 
 class Blocks:
-    def __init__(self, parity):
-        self.parity, self.payload = parity, SIZE - HEADER - parity
-        power = SIZE - 1 - np.arange(SIZE)                          # byte i is the coefficient of x**(189 - i)
+    def __init__(self, parity, size=SIZE):
+        self.parity, self.size, self.payload = parity, size, size - HEADER - parity
+        power = size - 1 - np.arange(size)                          # byte i is the coefficient of x**(size - 1 - i)
         self._up = np.arange(parity)[:, None] * power % 255
         self._down = -np.arange(parity + 1)[:, None] * power % 255
         gen = [1]
@@ -86,7 +88,7 @@ class Blocks:
         return np.bitwise_xor.reduce(EXP[LOG[word[k]] + self._up[:, k]], axis=1) if len(k) else np.zeros(self.parity, int)
 
     def repair(self, word, missing=()):
-        """190 bytes, some known to be missing -> the bytes as sent, or None. Finds wrong bytes with the parity left over."""
+        """A block, some known to be missing -> the bytes as sent, or None. Finds wrong bytes with the parity left over."""
         e = len(missing)
         if e > self.parity:
             return None
@@ -97,7 +99,7 @@ class Blocks:
             return word
         gamma = [1]
         for i in missing:
-            gamma = _polymul(gamma, [1, _exp[SIZE - 1 - i]])
+            gamma = _polymul(gamma, [1, _exp[self.size - 1 - i]])
         # Berlekamp-Massey, started from the missing bytes
         loc, prev, length = gamma[:], gamma[:], e
         for r in range(e, self.parity):
@@ -126,7 +128,7 @@ class Blocks:
         omega = _polymul(synd, loc)[:self.parity]
         slope = [loc[j] if j % 2 else 0 for j in range(1, len(loc))]
         for i in where:
-            x = SIZE - 1 - i
+            x = self.size - 1 - i
             inv = _exp[255 - x]
             den = _eval(slope, inv)
             if not den:
@@ -146,7 +148,7 @@ class Blocks:
             changed[missing] = False
             if len(missing) + 2 * int(changed.sum()) > self.parity - spare:
                 return None
-        got = _open_body(bytes(fixed[:SIZE - self.parity].tolist()), self.payload)
+        got = _open_body(bytes(fixed[:self.size - self.parity].tolist()), self.payload)
         return got and (got, fixed)
 
     def open(self, word, missing=(), doubts=()):
@@ -182,8 +184,8 @@ class Blocks:
 
 
 @lru_cache(None)
-def get(parity=None):
-    return Blocks(PARITY if parity is None else parity)
+def get(parity=None, size=SIZE):
+    return Blocks(PARITY if parity is None else parity, size)
 
 
 def mix(blocks):

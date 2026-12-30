@@ -30,15 +30,15 @@ def interval(good, n):
     return max(0.0, (mid - half) / (1 + z * z / n)), min(1.0, (mid + half) / (1 + z * z / n))
 
 
-def compare(link, rounds, steps, edge_steps=(), keep=3, progress=None):
-    """steps: gap code speeds to test. edge_steps: edge code speeds to test."""
-    ways = [f"gap {s * codec.TICK_US:.1f} us" for s in steps] + ["on-off keying"] + [f"edge {s * codec.TICK_US:.1f} us" for s in edge_steps]
+def compare(link, rounds, steps, edge_steps=(), keep=3, progress=None, edge_fix=lambda on, off: (on, off)):
+    """steps: gap code speeds to test. edge_steps: edge code speeds to test. edge_fix: what the edge code's beam test learned."""
+    ways = [f"gap {s * codec.TICK_US:.1f} us" for s in steps] + ["on-off keying"] + [f"edge {edgecode.get(s).name}" for s in edge_steps]
     tally = {w: dict(sent=0, arrived=0, bits=0, wrong=0, air_us=0.0, lit_us=0.0) for w in ways}
     raw = {}
     for n in range(rounds):
         for k in np.random.permutation(len(ways)):
             # the gap code has its own small blocks. The edge code and on-off keying share the same ones.
-            size, count = (codec.PAYLOAD, BURST) if k < len(steps) else (blocks.get().payload, EdgeLink.per_burst)
+            size, count = (codec.PAYLOAD, BURST) if k < len(steps) else (edgecode.get(edge_steps[k - len(steps) - 1]).payload if k > len(steps) else blocks.get().payload, EdgeLink.per_burst)
             data = [os.urandom(size) for _ in range(count)]
             if k < len(steps):
                 c = codec.get(steps[k])
@@ -53,7 +53,7 @@ def compare(link, rounds, steps, edge_steps=(), keep=3, progress=None):
             if k < len(steps):
                 got, _ = c.decode(np.diff(link.fix(*find_flashes(x, rate))) / c.step_us)
             elif k > len(steps):
-                got, _ = e.decode(*edgecode.find_edges(x, rate))
+                got, _ = e.decode(*edge_fix(*edgecode.find_edges(x, rate)))
             else:
                 got = onoff.decode(x, rate, count)
             t = tally[ways[k]]
@@ -89,7 +89,7 @@ def main():
         print("The gap code found no usable signal, so it runs at 1.0 us steps, untuned.")
         link.step = 5
     steps, edge_steps = sorted({link.step, 5}), sorted({edge.step, 5})
-    tally, raw = compare(link, a.rounds, steps, edge_steps, progress=lambda n: print(f"\r   round {n} of {a.rounds}", end="", flush=True))
+    tally, raw = compare(link, a.rounds, steps, edge_steps, edge_fix=edge.edge_fix, progress=lambda n: print(f"\r   round {n} of {a.rounds}", end="", flush=True))
     print(f"\n\n{'':14} {'speed':>12} {'blocks arriving (95% range)':>30} {'wrong':>6} {'laser on per bit':>17}")
     for w, t in tally.items():
         lit = "-" if t["lit_us_per_bit"] is None else f"{t['lit_us_per_bit']:.2f} us"

@@ -25,7 +25,7 @@ def job(a):
     return n, round(ok * n), wrong, reached[0]
 
 if __name__ == "__main__":
-    jobs = [(s, p, k) for s, ps in ((2, (50, 65, 80)), (5, (18, 24, 27))) for p in ps for k in range(6)]
+    jobs = [(s, p, k) for s, ps in ((1, (100, 140, 180)), (2, (50, 65, 80)), (5, (18, 24, 27))) for p in ps for k in range(6)]
     with ProcessPoolExecutor(6) as ex:
         n, ok, wrong, reached = (sum(x) for x in zip(*ex.map(job, jobs)))
     failed = n - ok - wrong

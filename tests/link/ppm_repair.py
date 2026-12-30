@@ -7,6 +7,7 @@ Two kinds, both with 10 us flashes:
   slots  the ordinary way: positions 10 us apart
   fine   positions a small step apart, with frames long enough to keep
          flashes 20 us apart, as the laser needs
+  finest 0.2 us positions, with the edge code's own repair for the finest bit
 PPM is told when the burst starts, how late the light arrives, and the
 sender's clock, all for free. The gap code works out its own timing.
 """
@@ -14,7 +15,7 @@ import numpy as np
 
 import compare as c
 import with_repair as w                 # also finds software/
-import blocks
+import blocks, edgecode, finebit
 
 def layout(kind):
     """-> (bits per flash, us between positions, us per frame)"""
@@ -46,7 +47,59 @@ def read(x, frames, bits, step, frame):
 
 BLOCKS = 3                              # blocks per burst
 
+def run_finest(kind, p, wobble, bursts, seed=(), parity=None):
+    """16 places of 0.4 us, and one more bit that says which half. The three blocks share the repair of that bit."""
+    fine = finebit.get(1140, edgecode.FINE[1])
+    b = blocks.get(parity, blocks.SIZE + fine.data // 24)
+    rng = np.random.default_rng([78, p, wobble, *seed])
+    flashes, frame = fine.bits, 20 + 31 * 0.2
+    ok = wrong = 0
+    for _ in range(bursts):
+        sent = [rng.bytes(b.payload) for _ in range(BLOCKS)]
+        stream = blocks.mix([b.make(i, i == BLOCKS - 1, d) for i, d in enumerate(sent)])
+        half = np.column_stack((stream[:flashes // 2] >> 4, stream[:flashes // 2] & 15)).ravel()
+        v = 2 * np.array(edgecode.UNGRAY)[half] + fine.encode(np.unpackbits(stream[flashes // 2:].astype(np.uint8)))
+        t = 5 + np.arange(flashes) * frame + v * 0.2 + rng.normal(0, wobble / 1000, flashes)
+        i_peak = c.RESP * p * 1e-9
+        y = c.waveform(t * 1e-6, t * 1e-6 + c.SLOT, (flashes * frame + 40) * 1e-6, i_peak, rng)
+        on, off = edgecode.find_edges(y > i_peak / 2, c.FS / 1e6)
+        real = off - on > 7.5
+        at = ((on + off) / 2 - c.SLOT * 5e5 - LATE - 5)[real]
+        k = np.floor((at + 5) / frame).astype(int)
+        place = np.full(flashes, np.nan)
+        good = (k >= 0) & (k < flashes)
+        place[k[good]] = (at[good] - k[good] * frame) / 0.2
+        seen = ~np.isnan(place)
+        place = np.nan_to_num(place)
+        gone = place - np.round(place)                          # how steady the beam is, from the misses themselves
+        spread = np.sqrt(-np.log(np.clip(abs(np.exp(2j * np.pi * gone[seen]).mean()), 1e-3, 0.999)) / 2) / np.pi if seen.any() else 1
+        bits = fine.decode(np.where(seen, finebit.beliefs(place, spread), 0))
+        if bits is None:
+            continue
+        x = (place - bits) / 2
+        near = np.clip(np.round(x), 0, 15).astype(int)
+        other = np.clip(near + np.where(x > near, 1, -1), 0, 15)
+        g = np.array(edgecode.GRAY)
+        word = g[near[::2]] << 4 | g[near[1::2]]
+        known = np.packbits(bits[:fine.data].astype(np.uint8)).astype(int)
+        word, sure = np.append(word, known), np.append(seen[::2] & seen[1::2], np.ones(len(known), bool))
+        order = np.argsort(-np.abs(x - near) * seen, kind="stable")[:96]
+        got = {}
+        for q in range(BLOCKS):
+            doubts = [{int(e // 2 // 3): int(g[other[e]] << 4 | word[e // 2] & 15 if e % 2 == 0 else word[e // 2] & 240 | g[other[e]])}
+                      for e in order if e // 2 % 3 == q and seen[e]]
+            r = b.open(word[q::3], np.flatnonzero(~sure[q::3]).tolist(), doubts[:32])
+            if r:
+                got[r[0][0]] = r[0][2]
+        good = sum(q < BLOCKS and d == sent[q] for q, d in got.items())
+        ok, wrong = ok + good, wrong + len(got) - good
+    bits_sent = bursts * BLOCKS * b.payload * 8
+    count = bursts * flashes
+    return ok / (BLOCKS * bursts), wrong, bits_sent / (count * frame) * 1e3, p * 1e-9 * count * c.SLOT / bits_sent * 1e15
+
 def run(kind, p, wobble, bursts, seed=(), parity=None):
+    if kind[0] == "finest":
+        return run_finest(kind, p, wobble, bursts, seed, parity)
     b190 = blocks.get(parity)
     bits, step, frame = layout(kind)
     rng = np.random.default_rng([77, bits, round(step * 10), p, wobble, *seed])

@@ -318,3 +318,24 @@
 **Learned**
 1. A dim LED could fail step 3 with perfect wiring. In the circuit model the receiver needs about 0.2 mW at the 1.0 V setting, but only 0.1 mW at 0.6 V. The guide now says to turn the knob down for the LED.
 2. All the small parts we need are on the kit's list.
+
+## Day 40: Wed 2026-12-30
+
+**Did**
+- Changed what the edge code reads. The data is now where each edge lands on the time grid, not the length between two edges, so one misread edge spoils one value instead of two.
+- Cut the usual repair from 24 to 16 bytes a block, for on-off keying and PPM too. The link goes back up to 24 or 40 by itself on a beam that loses more.
+- Added 0.2 µs steps that work on a normal beam. The finest bit is often misread, so it has its own repair (`software/finebit.py`).
+- Tested many amounts of that repair at ten levels of wobble, and kept three. The beam test picks between them.
+- Gave 16-PPM the same trick, to keep the comparison fair, and measured nearly everything again. The gap code did not change.
+- Sent four files through emulated Picos, with 20 to 60 ns of wobble and 1 to 6% of flashes lost. All arrived identical.
+
+**Learned** (all simulated)
+1. The edge code went from 257 to 288 kbit/s with 60 ns of wobble. That is 3.3 times on-off keying, which gained a little too (85 to 89).
+2. A steadier beam gets 322 kbit/s at 45 ns of wobble and 334 at 30 ns. The best before was 291.
+3. The top speed needs a lot of light: 7.3 times the light per bit of on-off keying. The 0.4 µs setting is 3 times as fast for 4.3 times the light.
+4. Less repair has a price. The usual setting now survives about 40 blocked flashes in a row, down from 60.
+5. The 0.2 µs step needs a laser that switches in about 1 µs. For a slower one the beam test picks a wider step.
+6. 16-PPM gained from the same trick too, up to 146 kbit/s. The edge code is still about twice as fast.
+7. The first version reached 299 kbit/s and passed the main tests, but those moved the two ends of each flash separately. In the demo, where both ends move together, it lost about 4% of blocks. More repair fixed that for 11 kbit/s, and it needs less light too. There is now a test for it.
+
+**Idea for later:** use short flashes and gaps more often than long ones, since they take less time. Worked out on paper, this would add at most 5 to 6% at the top speed (289 to about 306 kbit/s) and about 7% at 1.0 µs steps. But all three blocks of a burst would then have to arrive before any could be read. Not worth it before the real laser is tested.

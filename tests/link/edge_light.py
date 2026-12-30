@@ -28,8 +28,8 @@ BLOCKS = 3                              # blocks per burst
 
 def run(step, p, wobble, bursts, seed=(), fixed=False, level=0.5, parity=None):
     """fixed: learn the laser's switching first. level: the threshold, as a share of the full signal"""
-    k, rng = edgecode.get(step, parity), np.random.default_rng([55, step, p, wobble, *seed])
-    fix = learn(p, wobble, np.random.default_rng([77, step, p, *seed]), level) if fixed else lambda on, off: (on, off)
+    k, rng = edgecode.get(step, parity), np.random.default_rng([55, int(step), p, wobble, *seed])
+    fix = learn(p, wobble, np.random.default_rng([77, int(step), p, *seed]), level) if fixed else lambda on, off: (on, off)
     ok = wrong = 0
     air = lit = 0.0
     for _ in range(bursts):

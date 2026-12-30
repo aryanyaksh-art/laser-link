@@ -159,7 +159,12 @@ class GapLink:
         self.wobble_ns = self.speed = None
         self.log = []                       # (step in us, blocks arriving, kbit/s) for each speed tested
 
-    code, steps, per_burst, payload = staticmethod(codec.get), codec.STEPS, BURST, codec.PAYLOAD
+    code, steps, per_burst = staticmethod(codec.get), codec.STEPS, BURST
+
+    @staticmethod
+    def payload_of(c):
+        """Data bytes in a block at this speed"""
+        return getattr(c, "payload", codec.PAYLOAD)
 
     def exchange(self, blocks, c, tries):
         """Send blocks as one burst. -> (blocks that arrived, flashes rebuilt, us of laser time, flashes sent, flashes seen)"""
@@ -190,12 +195,13 @@ class GapLink:
         self.speed, tested = 0, []
         for step in self.steps:
             c, arrived, air = self.code(step), 0, 0
+            size = self.payload_of(c)
             for _ in range(TEST_BURSTS):
-                data = [os.urandom(self.payload) for _ in range(self.per_burst)]
+                data = [os.urandom(size) for _ in range(self.per_burst)]
                 got, _, us, _, _ = self.exchange(c.split(b"".join(data)), c, 300)
                 arrived += sum(got.get(i, (0, None))[1] == d for i, d in enumerate(data))
                 air += us
-            speed = arrived * self.payload * 8000 / air
+            speed = arrived * size * 8000 / air
             self.log.append((c.step_us, arrived / (self.per_burst * TEST_BURSTS), speed))
             tested.append((step, speed))
             if arrived == self.per_burst * TEST_BURSTS:
@@ -209,30 +215,37 @@ class GapLink:
 
     def send(self, message, on_blocks=None, tries=6):
         """-> (message received or None, stats). Each resend goes one speed slower.
-        on_blocks(new, count) is called after every burst with the blocks that arrived."""
+        on_blocks(new, share) is called after every burst with what arrived, as {first byte: data}, and the share done."""
         speeds = self.steps[self.steps.index(self.step):]
-        count = max(1, -(-len(message) // self.payload))
-        todo, got = list(range(count)), {}
+        # the finest steps only fill whole bursts, so a short message goes faster one step up
+        full = lambda c: max(1, len(message)) > (getattr(c, "group", 1) - 1) * self.payload_of(c)
+        speeds = [s for s in speeds if full(self.code(s))]
+        size = max(1, len(message))                             # an empty message still needs one block
+        got, have = bytearray(size), np.zeros(size, bool)
         st = {"flashes": 0, "lost": 0, "rebuilt": 0, "resent": 0, "air_us": 0, "seconds": time.time()}
         for attempt in range(tries):
             c = self.code(speeds[min(attempt, len(speeds) - 1)])
-            blocks = c.split(message)
+            # block sizes differ between speeds, so work out what is missing in bytes
+            blocks, each = c.split(message), self.payload_of(c)
+            todo = [b for b in range(len(blocks)) if not have[b * each:(b + 1) * each].all()]
+            if attempt:
+                st["resent"] += len(todo)
             for i in range(0, len(todo), self.per_burst):
                 new, rebuilt, us, sent, seen = self.exchange([blocks[b] for b in todo[i:i + self.per_burst]], c, codec.MAX_TRIES)
-                got.update(new)
+                pieces = {b * each: data for b, (_, data) in new.items() if b < len(blocks)}
+                for start, data in pieces.items():
+                    got[start:start + len(data)] = data
+                    have[start:start + max(1, len(data))] = True
                 st["flashes"] += sent
                 st["lost"] += max(0, sent - seen)
                 st["rebuilt"] += rebuilt
                 st["air_us"] += us
                 if on_blocks:
-                    on_blocks(new, count)
-            todo = [b for b in range(count) if b not in got]
-            if not todo:
+                    on_blocks(pieces, float(have.mean()))
+            if have.all():
                 break
-            if attempt < tries - 1:
-                st["resent"] += len(todo)
         st["seconds"] = time.time() - st["seconds"]
-        return codec.join(got)[0], st
+        return bytes(got[:len(message)]) if have.all() else None, st
 
 
 class EdgeLink(GapLink):
@@ -247,16 +260,12 @@ class EdgeLink(GapLink):
     def code(self, step):
         return edgecode.get(step, self.parity)
 
-    @property
-    def payload(self):
-        return big.get(self.parity).payload
-
     def learn(self):
         """Send known bursts. Learns how the laser switches, and measures the wobble that is left."""
         runs, flashes, sent = [], 0, 0
         for n in range(12):
             c = self.code(edgecode.KNOWN[n % 3])
-            burst = c.burst(c.split(os.urandom(self.payload)))
+            burst = c.burst(c.split(os.urandom(c.payload)))
             on, off = edgecode.find_edges(*self.beam.record(c.pulses(burst)))
             flashes, sent = flashes + len(on), sent + len(burst)
             run = edgecode.match(on, off, *c.times(burst))
@@ -264,7 +273,8 @@ class EdgeLink(GapLink):
                 runs.append(run)
         if flashes < sent / 4:
             raise NoSignal
-        self.parity = big.STRONG if flashes < 0.965 * sent else big.PARITY
+        lost = 1 - flashes / sent
+        self.parity = big.PARITY if lost < 0.015 else big.MORE if lost < 0.045 else big.STRONG
         self.edge_fix.learn(runs)
         if runs:
             self.wobble_ns = self.edge_fix.spread(runs) * 1000

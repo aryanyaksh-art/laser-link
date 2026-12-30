@@ -10,7 +10,7 @@
 
 # Laser Link
 
-A cheap laser can only flash so many times a second. This project gets more data out of every flash by putting the message in **the timing of the flashes**: how long each one lasts, and how long the dark gap after it is. In simulation it sends data **3 times as fast as on-off keying**, the ordinary way, with the same laser, sensor, blocks and repair. The top speed takes 4.1 times the light per bit. A gentler setting is 2.3 times as fast for 1.7 times the light, and a very steady beam reaches 3.4 times.
+A cheap laser can only flash so many times a second. This project gets more data out of every flash by putting the message in **the timing of the flashes**: how long each one lasts, and how long the dark gap after it is. In simulation it sends data **3.3 times as fast as on-off keying**, the ordinary way, with the same laser, sensor and repair. That top speed takes 7.3 times the light per bit. Gentler settings are 3 times as fast for 4.3 times the light, or 2.3 times as fast for 1.7 times the light. A very steady beam reaches 3.8 times.
 
 The code, circuit and tests are done. The parts are ordered, and the real link is next.
 
@@ -23,7 +23,7 @@ The code, circuit and tests are done. The parts are ordered, and the real link i
 The laser is rated for 50,000 flashes a second, so a flash can't be shorter than 10 µs. But the Pico can time *when* the light turns on and off far more finely than that. There are two versions:
 
 - **Gap code:** every flash is the same. Each wait is one of 64 lengths, as little as 0.4 µs apart, so it carries 6 bits.
-- **Edge code:** the flash carries data too. Each flash and each wait is one of 16 lengths, so each carries 4 bits. The light is still never on or off for less than 10 µs.
+- **Edge code:** the flash carries data too. Each flash and each wait ends on one of 16 places on a fine time grid, so each carries 4 bits. At the top speed there are 32 places, and the extra bit gets its own repair. The light is still never on or off for less than 10 µs.
 
 The picture shows the word "photon" sent all three ways with 0.6 µs steps, before repair data is added. It is a typical case, close to the average.
 
@@ -33,15 +33,16 @@ The picture shows the word "photon" sent all three ways with 0.6 µs steps, befo
 
 | With repair data included | Speed | Light per bit |
 |---|---|---|
-| On-off keying | 85 kbit/s | 47 fJ |
-| 16-PPM, the best all-round PPM tested | 97 to 130 kbit/s | 56 to 189 fJ |
+| On-off keying | 89 kbit/s | 50 fJ |
+| 16-PPM, the best all-round PPM tested | 102 to 137 kbit/s | 59 to 202 fJ |
 | Gap code, 0.4 µs steps (older, smaller blocks) | 135 kbit/s | 164 fJ |
-| Edge code, 1.0 µs steps | 191 kbit/s | 79 fJ |
-| **Edge code, 0.4 µs steps** | **257 kbit/s** | 195 fJ |
+| Edge code, 1.0 µs steps | 201 kbit/s | 83 fJ |
+| Edge code, 0.4 µs steps | 270 kbit/s | 214 fJ |
+| **Edge code, 0.2 µs steps** | **288 kbit/s** | 365 fJ |
 
-- **It beats PPM on speed too.** The edge code is 1.8 to 2 times as fast as the best PPM at similar light.
+- **It beats PPM on speed too.** The edge code is 1.8 to 2 times as fast as the best PPM that works on the same light or less.
 - **It repairs itself.** With 2% of flashes lost, every block in the test still arrived. If the beam loses more, the link adds repair data by itself.
-- **It survives a blocked beam.** Every block is spread over the whole burst, so 60 flashes in a row can be blocked (about 1.6 ms) and over 99% of blocks still arrive on the first try.
+- **It survives a blocked beam.** Every block is spread over the whole burst, so 40 flashes in a row can be blocked (about 1 ms) and about 99% of blocks still arrive on the first try. The rest are sent again.
 - **It rejects false flashes.**
 - **It rejects wrong data.** None got through in any test of the final code.
 - **It learns the laser.** Cheap lasers can switch slowly, which blurs the timing. The link measures this from a few known bursts and corrects it, so it now works with a laser more than twice as slow as before.
@@ -84,7 +85,7 @@ Follow the **[picture build guide](docs/build-guide.md)**: one wire, then an LED
 
 | Folder | What it holds |
 |---|---|
-| [`software/`](software) | The code: [`codec.py`](software/codec.py) (gap code), [`blocks.py`](software/blocks.py) (blocks and repair), [`edgecode.py`](software/edgecode.py) (edge code), [`receive.py`](software/receive.py) (finds flashes), [`onoff.py`](software/onoff.py) (on-off keying), the apps, and [`check_parts.py`](software/check_parts.py) (tests each build step) |
+| [`software/`](software) | The code: [`codec.py`](software/codec.py) (gap code), [`blocks.py`](software/blocks.py) (blocks and repair), [`finebit.py`](software/finebit.py) (repair for the finest bit), [`edgecode.py`](software/edgecode.py) (edge code), [`receive.py`](software/receive.py) (finds flashes), [`onoff.py`](software/onoff.py) (on-off keying), the apps, and [`check_parts.py`](software/check_parts.py) (tests each build step) |
 | [`software/pico/`](software/pico) | The MicroPython program for the Pico |
 | [`tests/`](tests) | [Results](tests/RESULTS.md), reviewer notebook, and the light, circuit and Pico simulations |
 | [`ml/`](ml) | A neural network for timing errors. A straight line did as well, so the link uses the line |

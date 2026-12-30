@@ -37,7 +37,7 @@ def connect(a):
     except NoSignal:
         sys.exit("No usable signal. Check the aim, the threshold knob, the room light and the wiring.")
     wobble = "unknown" if link.wobble_ns is None else f"{link.wobble_ns:.0f} ns"
-    print(f"Beam test: wobble {wobble}, using {link.step * codec.TICK_US:.1f} us steps, about {link.speed:.0f} kbit/s")
+    print(f"Beam test: wobble {wobble}, using {link.code(link.step).step_us:.1f} us steps, about {link.speed:.0f} kbit/s")
     return link
 
 
@@ -65,10 +65,8 @@ def main():
 
     if a.file:
         data = open(a.file, "rb").read()
-        done = set()
-        def progress(new, count):
-            done.update(new)
-            print(f"\r   {len(done)} of {count} blocks", end="", flush=True)
+        def progress(new, share):
+            print(f"\r   {share:4.0%} arrived", end="", flush=True)
         got, st = link.send(data, progress)
         print()
         if got is None:

@@ -6,7 +6,7 @@ changing either. Nothing is uploaded.
 import json, os
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
-FILES = ["software/codec.py", "software/blocks.py", "software/edgecode.py", "software/receive.py", "software/onoff.py", "software/link.py", "software/talk.py", "software/compare_codes.py",
+FILES = ["software/codec.py", "software/blocks.py", "software/finebit.py", "software/edgecode.py", "software/receive.py", "software/onoff.py", "software/link.py", "software/talk.py", "software/compare_codes.py",
          "software/test_codec.py", "software/test_link.py", "software/test_edgecode.py", "tests/link/compare.py", "tests/link/with_repair.py",
          "tests/link/fair_repair.py", "tests/link/ppm_repair.py", "tests/link/edge_light.py", "tests/link/light_range.py", "tests/link/chart.py"]
 read = lambda p: open(os.path.join(ROOT, p), encoding="utf-8").read().replace("\r\n", "\n")
@@ -30,13 +30,13 @@ We send data in the timing of laser flashes, in two ways:
 
 Our part is fitting them to a cheap laser that can flash at most 50,000 times a second, with repair for lost flashes.
 
-**The claim:** with the same laser, sensor, message blocks and repair, the edge code is about 3 times as fast as on-off keying and up to twice as fast as pulse-position modulation (PPM). It needs more light per bit than on-off keying.
+**The claim:** with the same laser, sensor, and repair, the edge code is up to 3.3 times as fast as on-off keying and about twice as fast as pulse-position modulation (PPM). It needs more light per bit than on-off keying: 7 times as much at its top speed, and 1.7 times at its gentlest setting here.
 
 The gap code is our older version. It keeps its own smaller blocks, so its speed is not a like-for-like comparison.
 
 Everything here is simulated. Speeds count laser time only.
 """)
-add("markdown", "## 1. The code\n\nThese cells write our files to disk. `codec.py` holds the gap code, `blocks.py` holds the blocks and repair that the other codes share, `edgecode.py` holds the edge code, `receive.py` finds the flashes, and `onoff.py` is on-off keying.")
+add("markdown", "## 1. The code\n\nThese cells write our files to disk. `codec.py` holds the gap code, `blocks.py` holds the blocks and repair that the other codes share, `edgecode.py` holds the edge code, `finebit.py` repairs its finest bit, `receive.py` finds the flashes, and `onoff.py` is on-off keying.")
 add("code", "import os\nTOP = os.getcwd()\nfor d in ('software', 'tests/link'):\n    os.makedirs(d, exist_ok=True)")
 for f in FILES:
     add("code", f"%%writefile {f}\n" + read(f), jupyter={"source_hidden": True}, cellView="form")

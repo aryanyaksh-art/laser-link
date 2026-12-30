@@ -36,7 +36,7 @@ def trial(a):
     step, kw, seed, bursts = a
     kw = dict(kw)
     count = kw.pop("blocks", 3)
-    k, r = edgecode.get(step, kw.pop("parity", None)), np.random.default_rng([step, seed])
+    k, r = edgecode.get(step, kw.pop("parity", None)), np.random.default_rng([int(step), seed])
     good = 0
     for _ in range(bursts):
         data = [r.bytes(k.payload) for _ in range(count)]
@@ -101,25 +101,68 @@ def test_fast_laser_is_left_alone():
 
 def test_steady_beam_goes_faster():
     link = EdgeLink(Demo(0, 0.02, seed=6)).tune()
-    assert link.step == 1 and link.speed > 280, (link.step, link.speed)
+    assert link.step == 0 and link.speed > 320, (link.step, link.speed)
+
+
+def test_middling_beam_uses_the_middle_setting():
+    link = EdgeLink(Demo(0, 0.045, seed=6)).tune()
+    assert link.step == 0.5 and link.speed > 310, (link.step, link.speed)
+
+
+def test_flashes_that_move_as_one():
+    """both ends of a flash late or early together: harder on the finest bit than each end alone"""
+    for step, wobble in ((1, 0.06), (0.5, 0.045), (0, 0.035)):
+        k, beam, r, good = edgecode.get(step), Demo(0.01, wobble, seed=8), np.random.default_rng(8), 0
+        for _ in range(25):
+            data = [r.bytes(k.payload) for _ in range(3)]
+            got, _ = k.decode(*edgecode.find_edges(*beam.record(k.pulses(k.burst(k.split(b"".join(data)))))))
+            good += sum(got.get(i, (0, None))[1] == d for i, d in enumerate(data))
+        assert good >= 72, (step, good)
 
 
 def test_heavy_loss_gets_more_repair():
-    for drop, parity in ((0.01, blocks.PARITY), (0.07, blocks.STRONG)):
+    for drop, parity in ((0.003, blocks.PARITY), (0.03, blocks.MORE), (0.08, blocks.STRONG)):
         link = EdgeLink(Demo(drop, 0.04, seed=7)).tune()
         m = os.urandom(1500)
         assert link.parity == parity and link.send(m)[0] == m, (drop, link.parity)
 
 
+def test_resend_with_other_block_sizes():
+    """The finest steps use bigger blocks, so a resend at a slower speed must still fill the right holes."""
+    link, m = EdgeLink(Demo(0, 0.03, seed=8)).tune(), os.urandom(3000)
+    real, left, seen = link.exchange, [4], []
+    def patchy(blocks, c, tries):
+        new, *rest = real(blocks, c, tries)
+        if left[0]:
+            left[0] -= 1
+            new.pop(min(new))                                   # one block of this burst never arrived
+        return new, *rest
+    link.exchange = patchy
+    got, stats = link.send(m, lambda new, share: seen.append(share))
+    assert link.step == 0 and got == m and stats["resent"] >= 4 and seen[-1] == 1, stats
+
+
+def test_short_messages_stay_short():
+    link = EdgeLink(Demo(0, 0.03, seed=9)).tune()
+    got, stats = link.send(b"hello")
+    assert link.step == 0 and got == b"hello" and stats["air_us"] < 6000, stats
+    assert link.send(b"")[0] == b""
+
+
 CASES = [  # what happens to the burst, step in ticks, share of blocks that must arrive
     (dict(), 2, 0.99), (dict(), 5, 0.99),
-    (dict(loss=0.005), 2, 0.97), (dict(loss=0.01), 2, 0.96), (dict(loss=0.02), 2, 0.97), (dict(loss=0.05), 2, 0.7), (dict(loss=0.07, parity=blocks.STRONG), 2, 0.95),
+    (dict(loss=0.005), 2, 0.97), (dict(loss=0.01), 2, 0.96), (dict(loss=0.02), 2, 0.97), (dict(loss=0.05, parity=blocks.MORE), 2, 0.97), (dict(loss=0.07, parity=blocks.STRONG), 2, 0.95),
     (dict(loss=0.01), 5, 0.96), (dict(loss=0.02), 5, 0.97), (dict(loss=0.01), 10, 0.95), (dict(loss=0.01), 20, 0.94),
     (dict(false=1), 2, 0.95), (dict(false=4), 2, 0.97), (dict(false=2, loss=0.01), 2, 0.97),
     (dict(blocked=6), 2, 0.98), (dict(blocked=15), 2, 0.97), (dict(blocked=30), 2, 0.97), (dict(blocked=30), 5, 0.97),
-    (dict(blocked=40), 2, 0.98), (dict(blocked=50), 2, 0.97), (dict(blocked=60), 2, 0.97), (dict(blocked=20, loss=0.01), 2, 0.95),
+    (dict(blocked=40), 2, 0.97), (dict(blocked=50, parity=blocks.MORE), 2, 0.97), (dict(blocked=60, parity=blocks.MORE), 2, 0.97), (dict(blocked=20, loss=0.01), 2, 0.95),
     (dict(long=0.3), 2, 0.98), (dict(long=1.1), 2, 0.98), (dict(long=-0.9), 3, 0.98),
     (dict(clock=6e-5), 2, 0.98), (dict(clock=-9e-5), 3, 0.98),
+    # the finest steps, with repair for the finest bit
+    (dict(), 1, 0.99), (dict(loss=0.02), 1, 0.97), (dict(loss=0.05, parity=blocks.MORE), 1, 0.95), (dict(false=2, loss=0.01), 1, 0.95),
+    (dict(blocked=30), 1, 0.97), (dict(long=1.1), 1, 0.97), (dict(long=-0.5), 1, 0.97), (dict(clock=9e-5), 1, 0.97), (dict(clock=-4e-5, loss=0.01), 1, 0.97),
+    (dict(wobble=0.045), 0.5, 0.99), (dict(wobble=0.045, loss=0.02), 0.5, 0.97), (dict(wobble=0.045, blocked=30), 0.5, 0.95),
+    (dict(wobble=0.03), 0, 0.99), (dict(wobble=0.03, loss=0.02), 0, 0.97), (dict(wobble=0.03, false=2, clock=5e-5), 0, 0.95),
 ]
 
 
@@ -134,7 +177,7 @@ if __name__ == "__main__":
     bad = []
     for n, (kw, step, least) in enumerate(CASES):
         share = sum(good[4 * n:4 * n + 4]) / 300
-        print(f"   {share:6.1%} of blocks arrive: {step * codec.TICK_US:.1f} us steps, {kw or 'nothing wrong'}")
+        print(f"   {share:6.1%} of blocks arrive: {edgecode.get(step).name} steps, {kw or 'nothing wrong'}")
         if share < least:
             bad.append((kw, step, share))
     assert not bad, bad
