@@ -351,3 +351,10 @@
 1. The check first failed with only 24% of flashes seen, though the wire was good. The laptop was reading the Pico's answer one byte at a time, and pieces of it were lost on USB. Reading in big pieces fixed it: nothing missing in 20 bursts, and each took a third of the time. A short answer is now asked for again and never used.
 2. The emulated Pico could not show this.
 3. Over a wire the best speed is about 335 kbit/s. That only checks the Pico and the software. It is not a laser result.
+
+**Later the same day: first light on the sensor**
+- Built half of the receiver: the op-amp, its power wires, the sensor (SFH 213) and the parts around pins 1 to 3.
+- The bias point reads 0.301 V, as designed (0.30 V).
+- The output reads 0.32 V in room light and reached 2.99 V with a phone flashlight aimed at it. This is the first light measured on real hardware.
+- The sensor only sees what is straight in front of it: aimed a little off, the reading stayed near 0.4 V.
+- Still to build: the second amplifier stage, the threshold knob, the wire back to the Pico, the laser driver.
