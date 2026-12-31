@@ -4,7 +4,7 @@
   <a href="https://github.com/aryanyaksh-art/laser-link/actions/workflows/tests.yml"><img alt="tests" src="https://github.com/aryanyaksh-art/laser-link/actions/workflows/tests.yml/badge.svg"></a>
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-1f2722?style=flat-square">
   <img alt="hardware" src="https://img.shields.io/badge/hardware-Raspberry%20Pi%20Pico-1f2722?style=flat-square">
-  <img alt="status" src="https://img.shields.io/badge/status-building%20the%20hardware-e0a21a?style=flat-square">
+  <img alt="status" src="https://img.shields.io/badge/status-working%20on%20a%20real%20laser-2e9e5b?style=flat-square">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-1f2722?style=flat-square">
 </p>
 
@@ -20,11 +20,11 @@
 
 A cheap laser can only flash so many times a second. Laser Link gets more out of every flash by putting the message in **the timing**: how long each flash lasts, and how long the dark gap after it is.
 
-| **3.3× as fast** | **288 kbit/s** | **40 flashes in a row** | **About $144 CAD** |
+| **3.8× as fast** | **334 kbit/s** | **40 flashes in a row** | **About $144 CAD** |
 |:---:|:---:|:---:|:---:|
-| as on-off keying, the ordinary way | top speed, repair data included | can be blocked, and about 99% of blocks still arrive first try | for all the parts, with spares |
+| as on-off keying, the ordinary way, on a real laser | top speed on a real laser, repair data included | can be blocked, and about 99% of blocks still arrive first try | for all the parts, with spares |
 
-<p align="center"><sub>Speeds and repair are simulated. The real link is being built now.</sub></p>
+<p align="center"><sub>Speeds are measured on the real laser over a few cm (<a href="measurements/2026-12-31_183018.json">data</a>). The 40 blocked flashes are simulated.</sub></p>
 
 <p align="center"><img src="docs/images/demo.gif" alt="A picture arriving block by block over a simulated beam" width="85%"><br><sub>A picture arriving over a simulated beam that loses 2% of its flashes. Gaps fill in when missing blocks are sent again.</sub></p>
 
@@ -38,8 +38,8 @@ A cheap laser can only flash so many times a second. Laser Link gets more out of
 | Light receiver | ✅ Done: 0.01 V in room light, 3.30 V under a flashlight |
 | First message by light, from a red LED | ✅ "HELLO EARTH" arrived: 193 flashes, 0 lost |
 | First message by laser | ✅ Beam test passed 3 out of 3, and a 34-letter message arrived with 0 lost |
-| Fix the aim, then compare the codes on the real laser | 🔧 In progress |
-| The same comparison on the real beam | ⬜ |
+| The same comparison on the real laser | ✅ 334 kbit/s against 89 for on-off keying. Every block arrived |
+| Block the laser and check the message stops | 🔧 Next |
 | Two Picos: one sends, one receives | ⬜ |
 
 ## The idea
@@ -54,6 +54,23 @@ The laser is rated for 50,000 flashes a second, so a flash can't be shorter than
 The picture shows the word "photon" sent all three ways with 0.6 µs steps, before repair data is added. It is a typical case, close to the average.
 
 ## Results
+
+### On the real laser
+
+50 bursts each, taking turns on the same laser, sensor and Pico, a few cm apart. Repair data is included in the speeds.
+
+| | Speed | Blocks that arrived | Laser on, per bit |
+|---|---|---|---|
+| On-off keying | 88.7 kbit/s | 150 of 150 | 5.61 µs |
+| Gap code, 0.4 µs steps (older, smaller blocks) | 135.6 kbit/s | 200 of 200 | 2.27 µs |
+| Edge code, 1.0 µs steps | 200.3 kbit/s | 150 of 150 | 2.51 µs |
+| **Edge code, 0.2 µs steps** | **334.3 kbit/s** | 150 of 150 | 1.50 µs |
+
+No wrong data got through. This is one run in a bright, short beam, and PPM has not been run on the real laser yet. The numbers and some raw recordings are in [`measurements/`](measurements).
+
+### In simulation
+
+These assume 60 ns of timing wobble. The real beam had about 14 ns, which is why the top setting runs faster there.
 
 <p align="center"><img src="tests/link/comparison.png" alt="Speed against light needed per bit for the edge code, 16-PPM and on-off keying" width="90%"></p>
 

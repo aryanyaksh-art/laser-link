@@ -1,6 +1,8 @@
 # Laser link test results (2026-12-26, updated 2026-12-30)
 
-All of this is simulated: an emulated Pico running real MicroPython, a SPICE model of the circuit, and a noise model of the light. The real parts are being tested now, and the first readings are in the [project log](../PROJECT_LOG.md). Speeds in kbit/s count laser time only, not the USB cable or the laptop's decoding.
+**On the real laser, 2026-12-31:** the edge code reached 334.3 kbit/s against 88.7 for on-off keying, 3.8 times as fast. All 800 blocks arrived and none were wrong. It was one run of 50 bursts per code over a few cm, with about 14 ns of wobble. Numbers: [`measurements/2026-12-31_183018.json`](../measurements/2026-12-31_183018.json).
+
+Everything below is simulated: an emulated Pico running real MicroPython, a SPICE model of the circuit, and a noise model of the light. The readings from the real parts are in the [project log](../PROJECT_LOG.md). Speeds in kbit/s count laser time only, not the USB cable or the laptop's decoding.
 
 **Correction, 2026-12-29.** Earlier versions said the gap code needs half the light per bit of on-off keying, and is 12 times faster than 64-PPM. Both are wrong. The first test judged on-off keying and PPM by one noisy look at each bit, and only let PPM place its flashes in 10 us steps. With a fair receiver, the gap code is faster than both but needs more light per bit than on-off keying.
 

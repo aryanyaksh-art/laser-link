@@ -381,4 +381,19 @@
 - "HELLO EARTH, THIS IS SPACE CALLING" arrived with 0 of 193 flashes lost. The link chose 0.2 us steps, an estimated 334 kbit/s. That is the beam test's estimate, not yet a measured result.
 - A 3-round trial of the code comparison lost the beam completely partway through round 2. Every burst before that had its full number of flashes and every one after had none. With the laser held on afterwards, the sensor read only 0.36 V, against 3.29 V when aimed. The cause: a wire was bumped and moved the board. The trial is not used as a result.
 
-**Next:** tape everything down and aim again, block the laser with card, then the 50-round comparison. If that works, move to two Picos, one sending and one receiving.
+**The main result: the codes compared on the real laser**
+- Taped everything down, aimed again (3.29 V on the sensor) and ran 50 bursts of each code, taking turns.
+
+| Code | Speed | Blocks that arrived | Laser on, per bit |
+|---|---|---|---|
+| On-off keying | 88.7 kbit/s | 150 of 150 | 5.61 us |
+| Gap code, 0.4 us steps | 135.6 kbit/s | 200 of 200 | 2.27 us |
+| Gap code, 1.0 us steps | 85.7 kbit/s | 200 of 200 | 2.27 us |
+| Edge code, 1.0 us steps | 200.3 kbit/s | 150 of 150 | 2.51 us |
+| **Edge code, 0.2 us steps** | **334.3 kbit/s** | 150 of 150 | 1.50 us |
+
+- The edge code is 3.8 times as fast as on-off keying. The simulation said 3.3 times (288 against 89). It assumed 60 ns of wobble and the real beam had about 14, so the link could use a setting with less repair on the finest bit.
+- No wrong data got through. With 150 of 150 blocks, the true share is above 97.5% (95% range).
+- This is one run, over a few cm, in a beam strong enough to push the amplifier to its limit. The aim was knocked after the run had finished.
+
+**Next:** aim again, block the laser with card, then repeat the comparison further apart. Then two Picos, one sending and one receiving.
