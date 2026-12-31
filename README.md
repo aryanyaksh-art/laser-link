@@ -132,6 +132,7 @@ Follow the **[picture build guide](docs/build-guide.md)**: one wire, then an LED
 | [`compare_codes.py`](software/compare_codes.py) | Runs every method on the same beam |
 | [`check_parts.py`](software/check_parts.py) | Tests each build step |
 | [`dashboard.py`](software/dashboard.py) | Live voltage and flash readings from the Pico in the browser. Try `python dashboard.py --demo` |
+| [`receiver_page.py`](software/receiver_page.py) | Shows a message in the browser as it arrives over the light. Try `python receiver_page.py --demo` |
 
 </details>
 
