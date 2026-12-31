@@ -28,7 +28,7 @@ These small parts come from the kit:
 - Resistors: one 100 ohm, one 220 ohm, four 1k, one 5k, two 10k, one 100k
 - Capacitors: one 22 pF, three 100 nF
 
-![Which leg is which](wiring-legs.svg)
+![Which leg is which](images/wiring-legs.svg)
 
 **Transistors:** read the print on the flat side. PN2222A and P2N2222A look the same, but their legs are in opposite order. The PN2222ABU on the list has the PN2222A order. The kit's transistors may only say 2N2222, which does not tell you the order, so use the PN2222ABU ones for the laser.
 
@@ -60,7 +60,7 @@ Each check prints `PASS`, or the name of the problem and what to try, most likel
 
 ## 1. One wire
 
-![One wire from GP15 to GP16](wiring-wire.svg)
+![One wire from GP15 to GP16](images/wiring-wire.svg)
 
 1. Join GP15 (pin 20) to GP16 (pin 21) with one wire.
 2. Plug in the Pico and run:
@@ -80,7 +80,7 @@ Then take the wire out.
 
 ## 2. Receiver
 
-![Receiver wiring](wiring-receiver.svg)
+![Receiver wiring](images/wiring-receiver.svg)
 
 1. Put the MCP6022 across the middle gap of the breadboard, notch at the top.
 2. Power it from **3V3 (pin 36), not VBUS**. Pico pins are not 5 V safe.
@@ -122,7 +122,7 @@ To read any voltage up to 3.3 V later, run `python check_parts.py volts`.
 
 ## 3. LED
 
-![LED held against the sensor](wiring-led.svg)
+![LED held against the sensor](images/wiring-led.svg)
 
 1. Connect GP15 (pin 20) to the LED's long leg.
 2. Connect its short leg to 220 ohm, then to GND.
@@ -142,7 +142,7 @@ python check_parts.py led
 
 ## 4. Laser
 
-![Laser driver wiring](wiring-laser.svg)
+![Laser driver wiring](images/wiring-laser.svg)
 
 1. Take out the LED and its 220 ohm resistor. Leave the receiver as it is. If you turned the knob down for the LED, set it back to 1.0 V.
 2. Build the driver:
@@ -174,7 +174,7 @@ python check_parts.py laser
 
 ## 5. Block the beam
 
-![A hand blocking the beam](wiring-block.svg)
+![A hand blocking the beam](images/wiring-block.svg)
 
 This shows the data really travels by light, and does not leak through the wires.
 
@@ -204,7 +204,7 @@ Type a message and press Enter. It goes out through the laser and comes back thr
 To watch a picture arrive, slowly enough to film:
 
 ```powershell
-python photo.py --file ../docs/planet.png --slow 0.1
+python photo.py --file ../docs/images/planet.png --slow 0.1
 ```
 
 ## Measure it
@@ -225,4 +225,4 @@ The wiring is the circuit that passed in [tests/RESULTS.md](../tests/RESULTS.md)
 - [Adafruit 1056 laser](https://www.adafruit.com/product/1056)
 - [PN2222A](https://www.onsemi.com/pdf/datasheet/pn2222a-d.pdf) and [P2N2222A](https://www.onsemi.com/download/data-sheet/pdf/p2n2222a-d.pdf) datasheets
 
-The pictures are drawn by [make_wiring.py](make_wiring.py).
+The pictures are drawn by [make_wiring.py](images/make_wiring.py).

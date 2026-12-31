@@ -1,7 +1,7 @@
 # Project log: Optical communications (TKS Create)
 
-**Project:** a $150 laser data link that carries data in the time between flashes.
-**Log runs:** 2026-11-21 (Day 1) to about 2026-12-21 (Day 30).
+**Project:** a $150 laser data link that carries data in the timing of its flashes.  
+**Log runs:** 2026-11-21 (Day 1) to 2027-01-09, the deadline.  
 **Format per day:** what we did, what we learned, decisions, next.
 
 ---

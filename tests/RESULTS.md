@@ -1,6 +1,6 @@
 # Laser link test results (2026-12-26, updated 2026-12-30)
 
-All of this is simulated: an emulated Pico running real MicroPython, a SPICE model of the circuit, and a noise model of the light. No parts have been powered up yet. Speeds in kbit/s count laser time only, not the USB cable or the laptop's decoding.
+All of this is simulated: an emulated Pico running real MicroPython, a SPICE model of the circuit, and a noise model of the light. The real parts are being tested now, and the first readings are in the [project log](../PROJECT_LOG.md). Speeds in kbit/s count laser time only, not the USB cable or the laptop's decoding.
 
 **Correction, 2026-12-29.** Earlier versions said the gap code needs half the light per bit of on-off keying, and is 12 times faster than 64-PPM. Both are wrong. The first test judged on-off keying and PPM by one noisy look at each bit, and only let PPM place its flashes in 10 us steps. With a fair receiver, the gap code is faster than both but needs more light per bit than on-off keying.
 
@@ -8,7 +8,7 @@ All of this is simulated: an emulated Pico running real MicroPython, a SPICE mod
 
 | Test | Result |
 |---|---|
-| Demo code (`scripts/wokwi/main.py`) | Pass. Decodes "HI SPACE" |
+| Demo code (`tests/wokwi/main.py`) | Pass. Decodes "HI SPACE" |
 | Full-speed code (`software/pico/laser_link.py`) on an emulated Pico | Pass. Messages from 0 to 251 bytes all correct |
 | 2% of flashes blocked | Damaged packets rejected (29 of 60). Wrong data never accepted |
 | Same loss with the new repair code (`software/codec.py`) | 98% of blocks arrive, up from 26%. Wrong data never accepted |

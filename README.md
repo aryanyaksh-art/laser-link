@@ -1,24 +1,49 @@
-<p align="center"><img src="docs/banner.svg" alt="Laser Link: data in the timing of laser flashes" width="100%"></p>
+<p align="center"><img src="docs/images/banner.svg" alt="Laser Link: data in the timing of laser flashes" width="100%"></p>
 
 <p align="center">
   <a href="https://github.com/aryanyaksh-art/laser-link/actions/workflows/tests.yml"><img alt="tests" src="https://github.com/aryanyaksh-art/laser-link/actions/workflows/tests.yml/badge.svg"></a>
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-1f2722?style=flat-square">
   <img alt="hardware" src="https://img.shields.io/badge/hardware-Raspberry%20Pi%20Pico-1f2722?style=flat-square">
-  <img alt="status" src="https://img.shields.io/badge/status-simulation%20only-e0a21a?style=flat-square">
+  <img alt="status" src="https://img.shields.io/badge/status-building%20the%20hardware-e0a21a?style=flat-square">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-1f2722?style=flat-square">
 </p>
 
-# Laser Link
+<h3 align="center">Send more data with every flash of a cheap laser.</h3>
 
-A cheap laser can only flash so many times a second. This project gets more data out of every flash by putting the message in **the timing of the flashes**: how long each one lasts, and how long the dark gap after it is. In simulation it sends data **3.3 times as fast as on-off keying**, the ordinary way, with the same laser, sensor and repair. That top speed takes 7.3 times the light per bit. Gentler settings are 3 times as fast for 4.3 times the light, or 2.3 times as fast for 1.7 times the light. A very steady beam reaches 3.8 times.
+<p align="center">
+  <a href="#the-idea">The idea</a> ·
+  <a href="#results">Results</a> ·
+  <a href="#try-it">Try it</a> ·
+  <a href="#build-it">Build it</a> ·
+  <a href="PROJECT_LOG.md">Project log</a>
+</p>
 
-The code, circuit and tests are done. The parts are ordered, and the real link is next.
+A cheap laser can only flash so many times a second. Laser Link gets more out of every flash by putting the message in **the timing**: how long each flash lasts, and how long the dark gap after it is.
 
-<p align="center"><img src="docs/demo.gif" alt="A picture arriving block by block over a simulated beam" width="85%"><br><sub>A picture arriving over a simulated beam that loses 2% of its flashes. Gaps fill in when missing blocks are sent again.</sub></p>
+| **3.3× as fast** | **288 kbit/s** | **40 flashes in a row** | **About $144 CAD** |
+|:---:|:---:|:---:|:---:|
+| as on-off keying, the ordinary way | top speed, repair data included | can be blocked, and about 99% of blocks still arrive first try | for all the parts, with spares |
+
+<p align="center"><sub>Speeds and repair are simulated. The real link is being built now.</sub></p>
+
+<p align="center"><img src="docs/images/demo.gif" alt="A picture arriving block by block over a simulated beam" width="85%"><br><sub>A picture arriving over a simulated beam that loses 2% of its flashes. Gaps fill in when missing blocks are sent again.</sub></p>
+
+## Where the build is
+
+| Step | Status |
+|---|---|
+| Design, code and simulation | ✅ Done |
+| Fair comparison with on-off keying and PPM (simulated) | ✅ Done |
+| Real Pico running the code, checked over a wire | ✅ Done |
+| Light sensor and first amplifier stage | ✅ Seeing light: 0.32 V in room light, 2.99 V under a flashlight |
+| Rest of the receiver | 🔧 In progress |
+| Laser, then the first message by light | ⬜ Next |
+| The same comparison on the real beam | ⬜ |
+| Two Picos: one sends, one receives | ⬜ |
 
 ## The idea
 
-<p align="center"><img src="docs/same-message.svg" alt="The same six letters sent with on-off keying, the gap code and the edge code" width="100%"></p>
+<p align="center"><img src="docs/images/same-message.svg" alt="The same six letters sent with on-off keying, the gap code and the edge code" width="100%"></p>
 
 The laser is rated for 50,000 flashes a second, so a flash can't be shorter than 10 µs. But the Pico can time *when* the light turns on and off far more finely than that. There are two versions:
 
@@ -40,15 +65,15 @@ The picture shows the word "photon" sent all three ways with 0.6 µs steps, befo
 | Edge code, 0.4 µs steps | 270 kbit/s | 214 fJ |
 | **Edge code, 0.2 µs steps** | **288 kbit/s** | 365 fJ |
 
-- **It beats PPM on speed too.** The edge code is 1.8 to 2 times as fast as the best PPM that works on the same light or less.
-- **It repairs itself.** With 2% of flashes lost, every block in the test still arrived. If the beam loses more, the link adds repair data by itself.
-- **It survives a blocked beam.** Every block is spread over the whole burst, so 40 flashes in a row can be blocked (about 1 ms) and about 99% of blocks still arrive on the first try. The rest are sent again.
-- **It rejects false flashes.**
-- **It rejects wrong data.** None got through in any test of the final code.
-- **It learns the laser.** Cheap lasers can switch slowly, which blurs the timing. The link measures this from a few known bursts and corrects it, so it now works with a laser more than twice as slow as before.
-- **It picks its own speed** by testing the beam before it sends.
+**Speed costs light.** The top speed takes 7.3 times the light per bit of on-off keying. Gentler settings are 3 times as fast for 4.3 times the light, or 2.3 times as fast for 1.7 times the light.
 
-These numbers are simulated: the real Pico program on an emulated Pico, a circuit model, and a noise model of the light. Speeds count laser time only. Every test, and a claim we got wrong and corrected, is in [the results](tests/RESULTS.md).
+- **Faster than PPM too:** 1.8 to 2 times the best PPM that works on the same light or less.
+- **Repairs itself:** with 2% of flashes lost, every block in the test still arrived. If the beam loses more, it adds repair data.
+- **Rejects wrong data:** none got through in any test of the final code.
+- **Learns the laser:** cheap lasers can switch slowly, which blurs the timing. The link measures this and corrects it.
+- **Picks its own speed** by testing the beam before it sends.
+
+These numbers come from the real Pico program on an emulated Pico, a circuit model, and a noise model of the light. Speeds count laser time only. Every test, and a claim we got wrong and corrected, is in [the results](tests/RESULTS.md).
 
 ## Try it
 
@@ -60,7 +85,7 @@ cd laser-link
 pip install -r requirements.txt
 cd software
 
-python photo.py --demo --file ../docs/planet.png   # watch a picture arrive
+python photo.py --demo --file ../docs/images/planet.png   # watch a picture arrive
 python talk.py --demo --drop 2                     # type messages, with 2% of flashes lost
 python compare_codes.py --demo                     # all three methods on the same beam
 ```
@@ -71,7 +96,7 @@ python compare_codes.py --demo                     # all three methods on the sa
 
 ## How it works
 
-<p align="center"><img src="docs/how-it-works.svg" alt="Laptop to Pico to laser, then light sensor to Pico to laptop" width="100%"></p>
+<p align="center"><img src="docs/images/how-it-works.svg" alt="Laptop to Pico to laser, then light sensor to Pico to laptop" width="100%"></p>
 
 One Pico does both ends. It records the sensor up to 25 million times a second, and the laptop works out when each flash started and ended.
 
@@ -85,21 +110,29 @@ Follow the **[picture build guide](docs/build-guide.md)**: one wire, then an LED
 
 | Folder | What it holds |
 |---|---|
-| [`software/`](software) | The code: [`codec.py`](software/codec.py) (gap code), [`blocks.py`](software/blocks.py) (blocks and repair), [`finebit.py`](software/finebit.py) (repair for the finest bit), [`edgecode.py`](software/edgecode.py) (edge code), [`receive.py`](software/receive.py) (finds flashes), [`onoff.py`](software/onoff.py) (on-off keying), the apps, and [`check_parts.py`](software/check_parts.py) (tests each build step) |
+| [`software/`](software) | The link, the apps and the build checks |
 | [`software/pico/`](software/pico) | The MicroPython program for the Pico |
-| [`tests/`](tests) | [Results](tests/RESULTS.md), reviewer notebook, and the light, circuit and Pico simulations |
+| [`tests/`](tests) | [Results](tests/RESULTS.md), the reviewer notebook, and the light, circuit and Pico simulations |
+| [`docs/`](docs) | [Build guide](docs/build-guide.md), [paper summaries](docs/paper-summaries.md), article outline, video scripts and images |
 | [`ml/`](ml) | A neural network for timing errors. A straight line did as well, so the link uses the line |
-| [`docs/`](docs) | [Build guide](docs/build-guide.md), [paper summaries](docs/paper-summaries.md), article outline and images |
-| [`scripts/`](scripts) | Video scripts and a small browser demo for Wokwi |
 | [`PROJECT_LOG.md`](PROJECT_LOG.md) | What was done, learned and decided, day by day |
 
-## Next
+<details>
+<summary><b>The main code files</b></summary>
 
-- [x] Design, code and simulate the link
-- [x] Fair comparison with on-off keying and PPM
-- [ ] Build it: one wire, then an LED, then the laser
-- [ ] Run the same comparison on the real beam
-- [ ] Write it up
+| File | What it does |
+|---|---|
+| [`edgecode.py`](software/edgecode.py) | The edge code |
+| [`codec.py`](software/codec.py) | The gap code |
+| [`onoff.py`](software/onoff.py) | On-off keying, for comparison |
+| [`blocks.py`](software/blocks.py), [`finebit.py`](software/finebit.py) | Blocks and repair |
+| [`receive.py`](software/receive.py) | Finds the flashes in a recording |
+| [`link.py`](software/link.py) | Talks to the Pico and runs the link |
+| [`talk.py`](software/talk.py), [`photo.py`](software/photo.py) | Send messages, files and pictures |
+| [`compare_codes.py`](software/compare_codes.py) | Runs every method on the same beam |
+| [`check_parts.py`](software/check_parts.py) | Tests each build step |
+
+</details>
 
 ## Background
 
@@ -109,5 +142,7 @@ Neither idea is new. Sending data in the time between pulses is called digital p
 - Ghassemlooy et al., *Digital pulse interval and width modulation*, Microwave and Optical Technology Letters 11(4), 1996
 - Mahdiraji et al., *Comparison of Selected Digital Modulation Schemes (OOK, PPM and DPIM) for Wireless Optical Communications*, IEEE SCOReD, 2006
 - Banaszek et al., [*Approaching the ultimate capacity limit in deep-space optical communication*](https://arxiv.org/abs/1902.03654), 2019
+
+---
 
 A [TKS](https://www.tks.world) Create project. MIT license. `tests/emulator/bootrom.ts` is Raspberry Pi's [Pico boot ROM](https://github.com/raspberrypi/pico-bootrom), under its own license.

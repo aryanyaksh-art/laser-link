@@ -1,7 +1,7 @@
 """Draws banner.svg, same-message.svg and how-it-works.svg. Every flash is where the real code puts it."""
 import os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "software"))
+sys.path.insert(0, os.path.join(HERE, "..", "..", "software"))
 import codec
 import edgecode
 BG, INK, DIM, RED, GREY = "#101216", "#e8eaed", "#8b919a", "#ff4d3d", "#6b727c"
@@ -22,7 +22,7 @@ def flashes(times, x0, scale, y, h, colour):
 def banner():
     c = edgecode.get(3)
     t, times = 0, []
-    for on, dark in c.burst(c.split(b"HI SPACE")):
+    for on, dark in c.burst(c.split(b"HELLO EARTH, THIS IS SPACE CALLING")):
         times.append((t, on * c.step_us))
         t += (on + dark) * c.step_us
     times = [(t, w) for t, w in times if t + w < 1120 / 1.25]
