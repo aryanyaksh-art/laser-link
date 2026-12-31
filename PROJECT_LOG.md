@@ -358,3 +358,6 @@
 - The output reads 0.32 V in room light and reached 2.99 V with a phone flashlight aimed at it. This is the first light measured on real hardware.
 - The sensor only sees what is straight in front of it: aimed a little off, the reading stayed near 0.4 V.
 - Still to build: the second amplifier stage, the threshold knob, the wire back to the Pico, the laser driver.
+- Tidied the GitHub page: a shorter README with a build checklist, and images, video scripts and the Wokwi demo in their own folders.
+
+**Next:** finish the receiver, then the LED, the laser and the first message by light. If that works, move to two Picos, one sending and one receiving.
