@@ -371,6 +371,8 @@
 - The link chose 4.0 us steps, an estimated 83 kbit/s. Messages this short ran at 13 and 23 kbit/s in the air. This is an LED at touching distance, not the laser result.
 - The LED is dim: it raised the sensor's output only from 0.32 V to 0.41 V, so nothing crossed the 1.0 V threshold. With the knob at 0.36 V, four runs of the LED check each saw 100% of flashes and no false ones.
 - The LED check still does not pass: the flash times wobble by 362 to 368 ns and the limit is 200 ns. The likely cause is the weak light, which leaves only about 0.05 V above the threshold. The laser should show whether that is right.
-- Still to do: block the light with card and confirm the signal stops, to rule out the signal leaking through the wires.
+- Paper check: with paper between the LED and the sensor, the signal stopped completely (GP16 high 0% of the time, even with the LED held on). With the paper out, "HELLO EARTH" arrived again, twice, with 0 of 193 flashes lost. The message travels by light, not through the wires.
+- The first check after the paper came out still saw nothing. A few seconds later the signal was back, and three more checks each saw 100% of flashes. The cause was not found; the LED may still have been settling into place.
+- After the paper came out the wobble was lower, 274 to 280 ns, still over the 200 ns limit. The link then chose 2.0 us steps, an estimated 140 kbit/s.
 
-**Next:** the card check, the knob back to 1.0 V, then the laser. If that works, move to two Picos, one sending and one receiving.
+**Next:** the knob back to 1.0 V, then the laser. If that works, move to two Picos, one sending and one receiving.
