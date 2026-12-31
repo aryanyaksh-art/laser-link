@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Laser Link live</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='3' fill='%23101216'/><rect x='3' y='4' width='3' height='8' fill='%23ff4d3d'/><rect x='9' y='4' width='4' height='8' fill='%23ff4d3d'/></svg>">
+<style>
+:root { --bg: #101216; --panel: #181b21; --line: #2b3038; --ink: #e8eaed; --dim: #a3a9b3; --red: #ff4d3d; --good: #4cc38a; --warn: #f0b33c; }
+* { box-sizing: border-box; margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 18px/1.4 "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  min-height: 100vh; padding: 16px 28px; display: flex; flex-direction: column; gap: 14px; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+h1 { font-size: 28px; font-weight: 600; }
+h2 { font-size: 22px; font-weight: 600; }
+#state { display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 600; }
+#state::before { content: ""; width: 14px; height: 14px; border-radius: 50%; background: var(--warn); }
+#state.live::before { background: var(--good); }
+#demo { background: var(--warn); color: #101216; font-weight: 600; font-size: 20px; padding: 8px 16px; border-radius: 6px; }
+[hidden] { display: none !important; }
+button { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 18px; cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--dim); }
+button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+button:disabled { opacity: .5; cursor: default; }
+#points { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+#points button { text-align: left; font-weight: 600; }
+#points small { display: block; font-size: 16px; font-weight: 400; color: var(--dim); }
+#points button[aria-pressed=true] { border-color: var(--red); box-shadow: inset 0 0 0 1px var(--red); }
+.dim { color: var(--dim); font-size: 16px; }
+main { display: grid; grid-template-columns: minmax(380px, 2fr) 3fr; gap: 28px; flex: 1; min-height: 325px; }
+#now { display: flex; flex-direction: column; justify-content: center; min-width: 0; }
+#volts { font-size: clamp(88px, 13vw, 210px); font-weight: 600; line-height: 1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#volts span { font-size: .45em; color: var(--dim); letter-spacing: 0; }
+#means { font-size: 26px; line-height: 1.3; margin-top: 12px; min-height: 2.6em; white-space: pre-line; }
+#means.good { color: var(--good); } #means.bad { color: var(--warn); } #means.text { font-size: 20px; }
+#range { display: flex; align-items: end; gap: 28px; margin-top: 14px; flex-wrap: wrap; }
+#range b, .tiles b { display: block; font-size: 34px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
+#graph { position: relative; min-height: 325px; }
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#flash { border-top: 1px solid var(--line); padding-top: 18px; display: grid; grid-template-columns: minmax(380px, 2fr) 3fr; gap: 28px; align-items: center; }
+#flash p { margin: 4px 0 12px; }
+#verdict.good { color: var(--good); } #verdict.bad { color: var(--warn); }
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+@media (max-width: 900px) { main, #flash { grid-template-columns: 1fr; } #points { grid-template-columns: 1fr 1fr; } .tiles { grid-template-columns: 1fr 1fr; } }
+</style>
+</head>
+<body>
+<header><h1>Laser Link live</h1><div id="state" role="status">Connecting</div></header>
+<div id="demo" hidden>SIMULATED. These readings are made up, not from a Pico.</div>
+<div>
+  <div id="points" role="group" aria-label="Where the test wire is"></div>
+  <p class="dim" style="margin-top:8px">Pick where the test wire from GP26 (pin 31) is. A loose wire shows a random voltage. Never touch it to VBUS.</p>
+</div>
+<main>
+  <section id="now" aria-label="Voltage now">
+    <div id="volts"></div>
+    <div id="means"></div>
+    <div id="range">
+      <div><span class="dim">Lowest</span><b id="min"></b></div>
+      <div><span class="dim">Highest</span><b id="max"></b></div>
+      <button id="reset">Reset</button>
+    </div>
+  </section>
+  <div id="graph"><canvas role="img" aria-label="Voltage over the last 30 seconds"></canvas></div>
+</main>
+<section id="flash" aria-label="Flashes">
+  <div>
+    <h2 id="verdict">Flashes: not measured yet</h2>
+    <p class="dim" id="hint"></p>
+    <button id="measure">Measure flashes</button>
+    <span class="dim" style="margin-left:10px">This turns on the laser or LED.</span>
+  </div>
+  <div class="tiles">
+    <div><span class="dim">Flashes seen</span><b id="seen"></b><span class="dim">want 95% or more</span></div>
+    <div><span class="dim">False ones</span><b id="false"></b><span class="dim">want 2% or less</span></div>
+    <div><span class="dim">On time</span><b id="width"></b><span class="dim">want 8 to 13 µs</span></div>
+    <div><span class="dim">Timing wobble</span><b id="wobble"></b><span class="dim">want 200 ns or less</span></div>
+  </div>
+</section>
+<script>
+const POINTS = /*POINTS*/{}, SECONDS = 30, TOP = 3.3, NONE = "\u2013";
+const $ = id => document.getElementById(id);
+let samples = [], low = null, high = null, point = null, lastN = null, now = null;
+
+for (const [key, p] of Object.entries(POINTS)) {
+  const b = document.createElement("button");
+  b.dataset.key = key;
+  b.textContent = p.name;
+  b.append(Object.assign(document.createElement("small"), {textContent: p.about}));
+  b.onclick = () => post("/point/" + key);
+  $("points").append(b);
+}
+const post = path => fetch(path, {method: "POST", headers: {"X-Dashboard": "1"}}).catch(() => {});
+const reset = () => { low = high = null; range(); };
+const volts = v => v == null ? NONE : v.toFixed(2) + " V";
+const range = () => { $("min").textContent = volts(low); $("max").textContent = volts(high); };
+$("reset").onclick = reset;
+$("measure").onclick = () => { $("measure").disabled = true; post("/measure"); };
+
+const STATE = {live: "Connected", connecting: "Connecting", unplugged: "Unplugged", problem: "Pico not ready", stopped: "Dashboard stopped"};
+const TEXT = {connecting: "Looking for the Pico", unplugged: "Plug the Pico in. It reconnects by itself.",
+              stopped: "The program is not running. Start it again:\npython dashboard.py"};
+
+function show(s) {
+  now = s;
+  $("demo").hidden = !s.demo;
+  document.title = (s.demo ? "SIMULATED " : "") + "Laser Link live";
+  $("state").textContent = s.demo && s.state === "live" ? "Simulated Pico" : STATE[s.state];
+  $("state").className = s.state;
+  if (s.point !== point) {
+    point = s.point;
+    samples = []; reset();
+    for (const b of $("points").children) b.setAttribute("aria-pressed", b.dataset.key === point);
+  }
+  if (s.volts != null && s.n !== lastN) {
+    lastN = s.n;
+    samples.push([performance.now(), s.volts]);
+    low = low == null ? s.volts : Math.min(low, s.volts);
+    high = high == null ? s.volts : Math.max(high, s.volts);
+    range();
+  }
+  $("volts").innerHTML = (s.volts == null ? NONE : s.volts.toFixed(2)) + "<span> V</span>";
+  $("means").textContent = s.state === "live" ? s.means : s.text || TEXT[s.state];
+  $("means").className = s.state !== "live" ? "text" : s.good === true ? "good" : s.good === false ? "bad" : "";
+  flash(s);
+}
+
+function flash(s) {
+  const f = s.flash || {}, has = (v, text) => v == null ? NONE : text(v);
+  $("measure").disabled = s.measuring || s.state !== "live";
+  $("measure").textContent = s.measuring ? "Measuring" : "Measure flashes";
+  $("verdict").textContent = f.title || "Flashes: not measured yet";
+  $("verdict").className = f.title ? (f.ok ? "good" : "bad") : "";
+  $("hint").textContent = f.title ? [f.hint, "Measured at " + f.at + "."].filter(Boolean).join(" ") : "Sends test flashes from GP15 and looks for them on GP16.";
+  $("seen").textContent = has(f.seen, v => Math.floor(v * 1000) / 10 + "%");
+  $("false").textContent = has(f.false, v => (v * 100).toFixed(1) + "%");
+  $("width").textContent = has(f.width, v => v.toFixed(1) + " \u00b5s");
+  $("wobble").textContent = has(f.wobble, v => v.toFixed(0) + " ns");
+}
+
+const canvas = document.querySelector("canvas"), g = canvas.getContext("2d");
+function draw() {
+  requestAnimationFrame(draw);
+  const w = canvas.clientWidth, h = canvas.clientHeight, dpr = devicePixelRatio || 1, t = performance.now();
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+  }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h);
+  const L = 48, R = w - 8, T = 10, B = h - 30;
+  const x = at => R - (t - at) / 1000 / SECONDS * (R - L), y = v => B - v / TOP * (B - T);
+  g.font = '16px "Segoe UI", Arial, sans-serif';
+  g.textBaseline = "middle";
+  for (let v = 0; v <= 3; v++) {
+    g.fillStyle = "#2b3038"; g.fillRect(L, Math.round(y(v)), R - L, 1);
+    g.fillStyle = "#a3a9b3"; g.textAlign = "right"; g.fillText(v + " V", L - 10, y(v));
+  }
+  for (const [a, b, name] of (POINTS[point] || {marks: []}).marks) {
+    g.fillStyle = "rgba(76,195,138,.16)"; g.fillRect(L, y(b), R - L, y(a) - y(b));
+    g.fillStyle = "#4cc38a"; g.textAlign = "left";
+    g.fillText(name, L + 10, y(b) + (y(a) - y(b) > 60 ? 16 : -13));
+  }
+  g.fillStyle = "#a3a9b3"; g.textBaseline = "alphabetic";
+  g.textAlign = "left"; g.fillText(SECONDS + " seconds ago", L, h - 6);
+  g.textAlign = "right"; g.fillText("now", R, h - 6);
+  while (samples.length && t - samples[0][0] > SECONDS * 1000) samples.shift();
+  g.strokeStyle = "#ff4d3d"; g.lineWidth = 3; g.lineJoin = "round"; g.beginPath();
+  samples.forEach(([at, v], i) => i && at - samples[i - 1][0] < 600 ? g.lineTo(x(at), y(v)) : g.moveTo(x(at), y(v)));   // a gap means no readings
+  g.stroke();
+}
+
+range(); draw();
+const live = new EventSource("/live");
+live.onmessage = e => show(JSON.parse(e.data));
+live.onerror = () => show({...(now || {demo: false, point: null}), state: "stopped", text: "", volts: null, flash: null, measuring: false});
+</script>
+</body>
+</html>

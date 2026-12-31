@@ -359,5 +359,6 @@
 - The sensor only sees what is straight in front of it: aimed a little off, the reading stayed near 0.4 V.
 - Still to build: the second amplifier stage, the threshold knob, the wire back to the Pico, the laser driver.
 - Tidied the GitHub page: a shorter README with a build checklist, and images, video scripts and the Wokwi demo in their own folders.
+- Made a live dashboard (`python dashboard.py`): test-wire voltage, a 30-second graph and flash measurements in the browser. Tested with simulated readings and a stand-in Pico, not yet on the real one.
 
 **Next:** finish the receiver, then the LED, the laser and the first message by light. If that works, move to two Picos, one sending and one receiving.

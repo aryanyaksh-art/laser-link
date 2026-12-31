@@ -96,8 +96,8 @@ class Pico:
         line, newline, self.got = self.got.partition(b"\n")
         return line.strip() if newline else b""
 
-    def _reply(self, start):
-        end = time.time() + 60
+    def _reply(self, start, wait=60):
+        end = time.time() + wait
         while time.time() < end:
             line = self._line()
             if line == b"READY" and start != b"READY":      # left over from plugging in
@@ -127,7 +127,7 @@ class Pico:
     def volts(self):
         """Voltage on GP26 (pin 31). Never touch that wire to 5 V."""
         self.s.write(b"V\n")
-        return int(self._reply(b"V")) / 1000
+        return int(self._reply(b"V", 3)) / 1000
 
 
 def find_pico():

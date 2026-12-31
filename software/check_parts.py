@@ -30,6 +30,8 @@ WOBBLE = {"wire": 60}               # ns; a wire has no light or amplifier to ad
 WOBBLE_LIGHT = 200                  # beyond this the fast speeds stop working
 WAIT = 25                           # seconds to block or clear the beam
 PAUSE = 0.25                        # seconds between voltage readings
+KNOB_V, PIN3_V, SHADE_V = (0.95, 1.05), (0.25, 0.35), (0.25, 0.60)     # volts, lowest and highest we accept
+BRIGHT_V = 1.2                      # pin 1 goes above this in bright light
 
 TITLE = {
     "pass": "PASS",
@@ -330,7 +332,7 @@ def receiver(beam, say=print, ask=lambda text: input("\n" + text + ": ")):
             say(explain("knob", "receiver"))
             return "knob"
         v = beam.volts()
-        row = row + 1 if 0.95 <= v <= 1.05 else 0
+        row = row + 1 if KNOB_V[0] <= v <= KNOB_V[1] else 0
         print(f"\r   {v:.2f} V  ", end="", flush=True)
         time.sleep(PAUSE)
     print()
@@ -338,19 +340,19 @@ def receiver(beam, say=print, ask=lambda text: input("\n" + text + ": ")):
     ask("Good. Move the test wire to MCP6022 pin 3 and press Enter")
     v = beam.volts()
     say(f"Pin 3: {v:.2f} V (should be 0.30)")
-    if not 0.25 <= v <= 0.35:
+    if not PIN3_V[0] <= v <= PIN3_V[1]:
         problem = "pin3"
     if problem == "pass":
         ask("Move the test wire to pin 1. Shade the sensor with your hand and press Enter")
         dark, low = beam.volts(), quick(beam)
         say(f"Pin 1, shaded: {dark:.2f} V (should be 0.25 to 0.60)")
-        if not 0.25 <= dark <= 0.60:
+        if not SHADE_V[0] <= dark <= SHADE_V[1]:
             problem = "rest"
     if problem == "pass":
         ask("Hold your phone's light right at the sensor, keep it there and press Enter")
         lit, high = beam.volts(), quick(beam)
         say(f"Pin 1, bright: {lit:.2f} V (should be above 1.2)")
-        if lit < 1.2:
+        if lit < BRIGHT_V:
             problem = "blind"
         elif low > 0.05 or high < 0.5:              # some phone lights flicker
             problem = "stuck"

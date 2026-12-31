@@ -131,6 +131,7 @@ Follow the **[picture build guide](docs/build-guide.md)**: one wire, then an LED
 | [`talk.py`](software/talk.py), [`photo.py`](software/photo.py) | Send messages, files and pictures |
 | [`compare_codes.py`](software/compare_codes.py) | Runs every method on the same beam |
 | [`check_parts.py`](software/check_parts.py) | Tests each build step |
+| [`dashboard.py`](software/dashboard.py) | Live voltage and flash readings from the Pico in the browser. Try `python dashboard.py --demo` |
 
 </details>
 

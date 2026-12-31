@@ -118,7 +118,7 @@ It tells you where to put the other end of the test wire, and when to turn the k
 - `THE SENSOR DOES NOT SEE THE LIGHT`: hold the light closer, then turn the sensor around.
 - `PIN 7 DOES NOT FOLLOW THE LIGHT`: check the wires on pins 5, 6 and 7.
 
-To read any voltage up to 3.3 V later, run `python check_parts.py volts`.
+To read any voltage up to 3.3 V later, run `python check_parts.py volts`. To watch it live in the browser with a graph, run `python dashboard.py`. Close the page before you run a check, because only one program can use the Pico.
 
 ## 3. LED
 
