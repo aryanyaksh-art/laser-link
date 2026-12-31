@@ -35,8 +35,8 @@ A cheap laser can only flash so many times a second. Laser Link gets more out of
 | Design, code and simulation | ✅ Done |
 | Fair comparison with on-off keying and PPM (simulated) | ✅ Done |
 | Real Pico running the code, checked over a wire | ✅ Done |
-| Light sensor and first amplifier stage | ✅ Seeing light: 0.32 V in room light, 2.99 V under a flashlight |
-| Rest of the receiver | 🔧 In progress |
+| Light receiver | ✅ Done: 0.01 V in room light, 3.30 V under a flashlight |
+| LED test: flashes sent and seen | 🔧 In progress |
 | Laser, then the first message by light | ⬜ Next |
 | The same comparison on the real beam | ⬜ |
 | Two Picos: one sends, one receives | ⬜ |

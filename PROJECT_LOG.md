@@ -359,6 +359,11 @@
 - The sensor only sees what is straight in front of it: aimed a little off, the reading stayed near 0.4 V.
 - Still to build: the second amplifier stage, the threshold knob, the wire back to the Pico, the laser driver.
 - Tidied the GitHub page: a shorter README with a build checklist, and images, video scripts and the Wokwi demo in their own folders.
-- Made a live dashboard (`python dashboard.py`): test-wire voltage, a 30-second graph and flash measurements in the browser. Tested with simulated readings and a stand-in Pico, not yet on the real one.
+- Made a live dashboard (`python dashboard.py`): test-wire voltage, a 30-second graph and flash measurements in the browser. First tested with simulated readings, then used on the real Pico the same day.
 
-**Next:** finish the receiver, then the LED, the laser and the first message by light. If that works, move to two Picos, one sending and one receiving.
+**Later still: the receiver works**
+- Added the second amplifier stage, the threshold knob (set to 1.00 V) and the 100 ohm link to GP16.
+- The receiver's output reads 0.01 V in room light and 3.30 V under a phone flashlight, so it switches fully between dark and light. How fast it switches is not measured yet: that is the LED check.
+- One leg went into row 31 instead of 30 and was caught in a photo before power went on.
+
+**Next:** the LED, the laser and the first message by light. If that works, move to two Picos, one sending and one receiving.
