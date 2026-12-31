@@ -375,4 +375,10 @@
 - The first check after the paper came out still saw nothing. A few seconds later the signal was back, and three more checks each saw 100% of flashes. The cause was not found; the LED may still have been settling into place.
 - After the paper came out the wobble was lower, 274 to 280 ns, still over the 200 ns limit. The link then chose 2.0 us steps, an estimated 140 kbit/s.
 
-**Next:** the knob back to 1.0 V, then the laser. If that works, move to two Picos, one sending and one receiving.
+**Then: the first message by laser**
+- Built the laser driver (two PN2222ABU transistors) and turned the light sensor to face out of the left side of the board, away from the wires.
+- With the threshold back at 1.0 V, the laser beam test passed three times out of three: 100% of flashes seen, no false ones, 10.9 us long (10 sent), 2 to 8 ns of wobble. The wobble on the LED was 274 to 368 ns, so the dim light was the likely cause.
+- "HELLO EARTH, THIS IS SPACE CALLING" arrived with 0 of 193 flashes lost. The link chose 0.2 us steps, an estimated 334 kbit/s. That is the beam test's estimate, not yet a measured result.
+- A 3-round trial of the code comparison lost the beam completely partway through round 2. Every burst before that had its full number of flashes and every one after had none. With the laser held on afterwards, the sensor read only 0.36 V, against 3.29 V when aimed. The trial is not used as a result.
+
+**Next:** find out why the beam was lost and fix it, block the laser with card, then the 50-round comparison. If that works, move to two Picos, one sending and one receiving.
