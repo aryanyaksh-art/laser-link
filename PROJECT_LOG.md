@@ -366,4 +366,11 @@
 - The receiver's output reads 0.01 V in room light and 3.30 V under a phone flashlight, so it switches fully between dark and light. How fast it switches is not measured yet: that is the LED check.
 - One leg went into row 31 instead of 30 and was caught in a photo before power went on.
 
-**Next:** the LED, the laser and the first message by light. If that works, move to two Picos, one sending and one receiving.
+**That evening: the first message by light**
+- A red LED on GP15, held against the sensor, sent "HELLO EARTH" and "First message by light". Both arrived with 0 of 193 flashes lost and nothing resent.
+- The link chose 4.0 us steps, an estimated 83 kbit/s. Messages this short ran at 13 and 23 kbit/s in the air. This is an LED at touching distance, not the laser result.
+- The LED is dim: it raised the sensor's output only from 0.32 V to 0.41 V, so nothing crossed the 1.0 V threshold. With the knob at 0.36 V, four runs of the LED check each saw 100% of flashes and no false ones.
+- The LED check still does not pass: the flash times wobble by 362 to 368 ns and the limit is 200 ns. The likely cause is the weak light, which leaves only about 0.05 V above the threshold. The laser should show whether that is right.
+- Still to do: block the light with card and confirm the signal stops, to rule out the signal leaking through the wires.
+
+**Next:** the card check, the knob back to 1.0 V, then the laser. If that works, move to two Picos, one sending and one receiving.
