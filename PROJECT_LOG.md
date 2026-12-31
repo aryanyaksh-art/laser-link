@@ -339,3 +339,15 @@
 7. The first version reached 299 kbit/s and passed the main tests, but those moved the two ends of each flash separately. In the demo, where both ends move together, it lost about 4% of blocks. More repair fixed that for 11 kbit/s, and it needs less light too. There is now a test for it.
 
 **Idea for later:** use short flashes and gaps more often than long ones, since they take less time. Worked out on paper, this would add at most 5 to 6% at the top speed (289 to about 306 kbit/s) and about 7% at 1.0 µs steps. But all three blocks of a burst would then have to arrive before any could be read. Not worth it before the real laser is tested.
+
+## Day 41: Thu 2026-12-31
+
+**Did**
+- Put MicroPython and our program on a real Pico for the first time.
+- Seated the Pico on the breadboard and joined GP15 to GP16 with one wire.
+- The wire check passed on real hardware: 100% of flashes seen, no false ones, messages arrive.
+
+**Learned**
+1. The check first failed with only 24% of flashes seen, though the wire was good. The laptop was reading the Pico's answer one byte at a time, and pieces of it were lost on USB. Reading in big pieces fixed it: nothing missing in 20 bursts, and each took a third of the time. A short answer is now asked for again and never used.
+2. The emulated Pico could not show this.
+3. Over a wire the best speed is about 335 kbit/s. That only checks the Pico and the software. It is not a laser result.

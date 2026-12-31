@@ -84,13 +84,22 @@ class Pico:
     def __init__(self, port):
         import serial
         self.s = serial.serial_for_url(port, 115200, timeout=20)
+        self.got = b""                          # read from the Pico but not used yet
         self.s.write(b"?\n")
         self._reply(b"READY")
+
+    def _line(self):
+        """One line, read in big pieces: byte-by-byte reading is so slow that Windows drops some of a long reply"""
+        end = time.time() + self.s.timeout
+        while b"\n" not in self.got and time.time() < end:
+            self.got += self.s.read(self.s.in_waiting or 1)
+        line, newline, self.got = self.got.partition(b"\n")
+        return line.strip() if newline else b""
 
     def _reply(self, start):
         end = time.time() + 60
         while time.time() < end:
-            line = self.s.readline().strip()
+            line = self._line()
             if line == b"READY" and start != b"READY":      # left over from plugging in
                 continue
             if line.startswith(start):
@@ -103,8 +112,17 @@ class Pico:
         us, rate = recording(pulses)
         # 3 ticks to raise the pin and leave the loop, 7 in all per flash
         words = "".join("%08x" % ((p - on - 4) << 16 | on - 3) for on, p in pulses)
-        self.s.write(("S%04x%06x" % (round(rate * 10), us) + words + "\n").encode())
-        return np.unpackbits(np.frombuffer(base64.b64decode(self._reply(b"R")), np.uint8), bitorder="little"), rate
+        command = ("S%04x%06x" % (round(rate * 10), us) + words + "\n").encode()
+        size = (us * (round(rate * 10) * 100) // 32000 + 1) * 4       # bytes the Pico will send back
+        for _ in range(3):
+            self.s.write(command)
+            try:
+                seen = base64.b64decode(self._reply(b"R"))
+            except ValueError:                  # a piece went missing
+                continue
+            if len(seen) == size:
+                return np.unpackbits(np.frombuffer(seen, np.uint8), bitorder="little"), rate
+        raise OSError("Part of the Pico's answer keeps getting lost on USB")
 
     def volts(self):
         """Voltage on GP26 (pin 31). Never touch that wire to 5 V."""

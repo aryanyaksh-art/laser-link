@@ -98,16 +98,52 @@ def test_messages_arrive():
         pass
 
 
+class Port:
+    """A stand-in for the serial port that hands over `data` in small pieces."""
+    timeout = 20
+
+    def __init__(self, *replies):
+        self.replies, self.data, self.asked = list(replies), b"READY\n", 0
+
+    def write(self, command):
+        self.data += self.replies.pop(0)
+        self.asked += 1
+
+    @property
+    def in_waiting(self):
+        return min(len(self.data), 64)
+
+    def read(self, n):
+        piece, self.data = self.data[:n], self.data[n:]
+        return piece
+
+
+def reply(length):
+    return b"R" + base64.b64encode(bytes([1, 2, 3]) + bytes(length - 3)) + b"\n"
+
+
+def record(*replies):
+    beam = Pico.__new__(Pico)
+    beam.s, beam.got = Port(*replies), b""
+    x, _ = beam.record([(50, 300)])         # 141 words, so 564 bytes come back
+    return x, beam.s.asked
+
+
 def test_leftover_ready():
     """A second READY from plugging in must not be read as a recording."""
-    class Port:
-        lines = [b"READY\n", b"R" + base64.b64encode(bytes([1, 2, 3])) + b"\n"]
-        write = lambda self, data: None
-        readline = lambda self: self.lines.pop(0)
-    beam = Pico.__new__(Pico)
-    beam.s = Port()
-    x, _ = beam.record([(50, 300)])
-    assert len(x) == 24 and x.sum() == 4
+    x, asked = record(reply(564))
+    assert len(x) == 564 * 8 and x.sum() == 4 and asked == 1
+
+
+def test_lost_usb_data():
+    """A recording with a piece missing is asked for again, never used."""
+    x, asked = record(reply(516), reply(564))
+    assert len(x) == 564 * 8 and asked == 2
+    try:
+        record(reply(516), reply(516), reply(516))
+    except OSError:
+        return
+    raise AssertionError("a short recording was accepted")
 
 
 if __name__ == "__main__":
