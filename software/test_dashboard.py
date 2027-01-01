@@ -8,8 +8,9 @@ import types
 import numpy as np
 
 import check_parts as cp
+import codec
 import dashboard as d
-from link import Demo
+from link import DARK, Demo, Pico
 
 d.EVERY = d.RETRY = 0.01
 d.LINGER = 0.1
@@ -18,6 +19,7 @@ d.LINGER = 0.1
 class Fake:
     """A Pico on a cable that can be pulled out"""
     plugged, opened, closed, value, beam = True, 0, 0, 0.32, None
+    holds, held, early = 0, 0, 0                            # early: flashes sent while the laser could still be held on
 
     def connect(self):
         if not self.plugged:
@@ -30,7 +32,16 @@ class Fake:
             raise OSError("ClearCommError failed")          # what pyserial says when the cable comes out
         return self.value
 
+    def hold(self):
+        self.volts()
+        self.holds, self.held = self.holds + 1, time.time()
+
+    def on(self):
+        """The real laser goes off by itself this long after the last hold"""
+        return time.time() - self.held < 0.9 * d.DARK
+
     def record(self, pulses):
+        self.early += self.on()
         if self.beam:
             return self.beam.record(pulses)
         return np.zeros(5000, np.uint8), 25                 # nothing wired to GP16
@@ -127,6 +138,75 @@ def test_page_live_unplug_and_let_go():
     finally:
         d.stop(server, meter)
     assert fake.closed == fake.opened
+
+
+def test_laser_button():
+    fake = Fake()
+    server, meter = d.start(fake.connect)
+    try:
+        assert Page.ask(types.SimpleNamespace(at=server.server_address), "/laser/on")[0] == 409, "no page is open"
+        page = Page(server)
+        assert page.wait(lambda s: s["volts"])["laser"] is False
+        for headers in ({"Origin": "http://elsewhere.example"}, {"X-Dashboard": "1", "Host": "elsewhere.example"}):
+            assert page.ask("/laser/on", **headers)[0] == 403
+        assert page.ask("/laser/on", "GET")[0] == 404 and page.ask("/laser/maybe")[0] == 404
+        time.sleep(0.1)
+        assert not fake.holds, "the laser came on without the button"
+
+        assert page.ask("/laser/on")[0] == 204
+        now = page.wait(lambda s: s["laser"])
+        assert now["volts"] == 0.32 and now["good"] is None and now["means"].startswith("Not aimed yet")
+        fake.value = 3.29                               # the voltage is still live while the laser is on
+        assert page.wait(lambda s: s["volts"] == 3.29)["means"].startswith("Aimed")
+        before = fake.holds
+        until(lambda: fake.holds > before + 20)
+        assert fake.on()
+
+        page.ask("/laser/off")
+        now = page.wait(lambda s: not s["laser"])
+        assert not fake.on(), "the page said off too early"
+        assert page.wait(lambda s: s["n"] > now["n"])["means"] == "Bright light seen"
+
+        page.ask("/laser/on")                           # a flash test turns it off, and it stays off
+        page.wait(lambda s: s["laser"])
+        page.ask("/measure")
+        page.wait(lambda s: s["flash"])
+        before = fake.holds
+        time.sleep(0.1)
+        assert not fake.early and fake.holds == before and not meter.now["laser"]
+
+        page.ask("/laser/on")                           # unplugged: off, and still off when it is back
+        page.wait(lambda s: s["laser"])
+        fake.plugged = False
+        assert not page.wait(lambda s: s["state"] == "unplugged")["laser"]
+        assert page.ask("/laser/on")[0] == 409
+        fake.plugged, before = True, fake.holds
+        page.wait(lambda s: s["state"] == "live")
+        time.sleep(0.1)
+        assert fake.holds == before and not meter.now["laser"]
+
+        page.ask("/laser/on")                           # closing the page turns it off before the port is let go
+        page.wait(lambda s: s["laser"])
+        page.close()
+        until(lambda: fake.closed == fake.opened)
+        assert not fake.on() and not meter.now["laser"] and not meter.lit
+
+        page = Page(server)                             # and so does stopping the program
+        page.wait(lambda s: s["state"] == "live")
+        page.ask("/laser/on")
+        page.wait(lambda s: s["laser"])
+    finally:
+        d.stop(server, meter)
+    assert not fake.on() and fake.closed == fake.opened
+    page.close()
+
+
+def test_hold_command():
+    """What goes to the Pico: nothing main.py does not already know, and it goes dark by itself in time"""
+    line = Pico.HOLD.decode().strip()
+    words = [int(line[i:i + 8], 16) for i in range(11, len(line), 8)]
+    assert line[0] == "S" and len(line) == 11 + 8 * len(words) and set(words) == {0xFFFF}
+    assert (len(words) + 5) * (0xFFFF + 10) * codec.TICK_US / 1e6 < DARK       # 4 more wait in the chip and 1 is under way
 
 
 def test_real_connection():

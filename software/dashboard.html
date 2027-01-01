@@ -35,6 +35,11 @@ main { display: grid; grid-template-columns: minmax(380px, 2fr) 3fr; gap: 28px; 
 #means.good { color: var(--good); } #means.bad { color: var(--warn); } #means.text { font-size: 20px; }
 #range { display: flex; align-items: end; gap: 28px; margin-top: 14px; flex-wrap: wrap; }
 #range b, .tiles b { display: block; font-size: 34px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
+#aim { display: flex; align-items: center; gap: 14px; margin-top: 16px; }
+#laser { min-width: 176px; }
+#laser.on { border-color: var(--red); box-shadow: inset 0 0 0 1px var(--red); }
+#lit::before { content: ""; display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--dim); margin-right: 8px; vertical-align: -1px; }
+#lit.on { color: var(--ink); } #lit.on::before { background: var(--red); border-color: var(--red); }
 #graph { position: relative; min-height: 325px; }
 canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 #flash { border-top: 1px solid var(--line); padding-top: 18px; display: grid; grid-template-columns: minmax(380px, 2fr) 3fr; gap: 28px; align-items: center; }
@@ -60,6 +65,7 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
       <div><span class="dim">Highest</span><b id="max"></b></div>
       <button id="reset">Reset</button>
     </div>
+    <div id="aim" hidden><button id="laser">Turn laser on</button><span id="lit" class="dim" role="status"></span></div>
   </section>
   <div id="graph"><canvas role="img" aria-label="Voltage over the last 30 seconds"></canvas></div>
 </main>
@@ -95,6 +101,7 @@ const reset = () => { low = high = null; range(); };
 const volts = v => v == null ? NONE : v.toFixed(2) + " V";
 const range = () => { $("min").textContent = volts(low); $("max").textContent = volts(high); };
 $("reset").onclick = reset;
+$("laser").onclick = () => post(now && now.laser ? "/laser/off" : "/laser/on");
 $("measure").onclick = () => { $("measure").disabled = true; post("/measure"); };
 
 const STATE = {live: "Connected", connecting: "Connecting", unplugged: "Unplugged", problem: "Pico not ready", stopped: "Dashboard stopped"};
@@ -122,6 +129,15 @@ function show(s) {
   $("volts").innerHTML = (s.volts == null ? NONE : s.volts.toFixed(2)) + "<span> V</span>";
   $("means").textContent = s.state === "live" ? s.means : s.text || TEXT[s.state];
   $("means").className = s.state !== "live" ? "text" : s.good === true ? "good" : s.good === false ? "bad" : "";
+  const on = !!s.laser, known = s.state === "live";
+  $("aim").hidden = s.laser === undefined;            // a dashboard.py from before the button is still running
+  $("laser").disabled = !on && (!known || s.measuring);
+  $("laser").textContent = on ? "Turn laser off" : "Turn laser on";
+  $("laser").className = on ? "on" : "";
+  $("lit").className = on ? "on" : "dim";
+  const words = on ? "The laser is on" : !known ? "" : s.measuring ? "Sending test flashes" : "The laser is off";
+  if ($("lit").textContent !== words) $("lit").textContent = words;
+  $("lit").hidden = !words;
   flash(s);
 }
 
@@ -172,7 +188,7 @@ function draw() {
 range(); draw();
 const live = new EventSource("/live");
 live.onmessage = e => show(JSON.parse(e.data));
-live.onerror = () => show({...(now || {demo: false, point: null}), state: "stopped", text: "", volts: null, flash: null, measuring: false});
+live.onerror = () => show({...(now || {demo: false, point: null}), state: "stopped", text: "", volts: null, flash: null, measuring: false, laser: now && now.laser !== undefined ? false : undefined});
 </script>
 </body>
 </html>

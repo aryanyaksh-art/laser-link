@@ -58,12 +58,12 @@ class Receiver(dashboard.Meter):
         super().__init__(connect, demo)
         self.link = self.typed = None
         self.again, self.beat, self.pieces = False, 0, {}
-        self.now = {"id": 0, "n": 0, "demo": demo, "state": "connecting", "text": "", "busy": False, "beam": None, **self.blank()}
+        self.now = {"id": 0, "n": 0, "demo": demo, "state": "connecting", "text": "", "busy": False, "beam": None, "laser": False, **self.blank()}
 
     # ---- display: what the receiver decoded
     @staticmethod
     def blank():
-        return {"parts": [], "share": 0, "stats": None}
+        return {"parts": [], "share": 0, "stats": None, "volts": None, "aimed": False}
 
     def clear(self):
         self.pieces = {}
@@ -99,13 +99,15 @@ class Receiver(dashboard.Meter):
             return True
 
     def deliver(self, message):
+        self.dark()
         self.clear()
         self.finish(*self.link.send(message, self.blocks))
 
     # ---- the Pico
     def drop(self, state, text=""):
-        with self.new:                              # so that ask() cannot leave a message behind for later
-            beam, self.beam, self.link, self.typed, self.again = self.beam, None, None, None, False
+        self.dark()
+        with self.new:                              # so that ask() and press() cannot leave anything behind for later
+            beam, self.beam, self.link, self.typed, self.again, self.lit = self.beam, None, None, None, False, False
         if beam:
             try:
                 beam.close()
@@ -116,7 +118,9 @@ class Receiver(dashboard.Meter):
 
     def test(self):
         """Test the beam and pick the speed"""
+        self.tell(busy=True)
         self.link, self.again = None, False
+        self.dark()
         self.tell(state="testing", text="", busy=True, beam=None, **self.blank())
         link = EdgeLink(self.beam)
         try:
@@ -127,21 +131,39 @@ class Receiver(dashboard.Meter):
         self.link = link
         self.tell(state="waiting", busy=False, beam={"kbits": link.speed, "wobble": link.wobble_ns})
 
+    def free(self):
+        return not self.now["busy"] and not self.again
+
+    def aim(self):
+        """Keep the laser on, and show what the sensor makes of it"""
+        self.beam.hold()
+        v = self.beam.volts()
+        if self.due() or not self.now["laser"]:
+            self.tell(state="aiming", text="", laser=True, **{**self.blank(), "volts": v, "aimed": v > dashboard.AIMED})
+
     def step(self):
         """One thing to do. -> seconds to wait"""
         if not self.watched():
             self.drop("connecting")
             return 0.1
         try:
+            if not self.viewers:                    # the page just closed
+                self.lit = False
             if not self.beam:
                 self.beam = self.connect()
                 self.test()
-            elif self.again:
+            elif self.again and self.viewers:
                 self.test()
             elif self.typed is not None:
                 message, self.typed = self.typed, None
                 self.deliver(message)
                 self.tell(busy=False)
+            elif self.lit:
+                self.aim()
+                return 0.005
+            elif self.now["laser"]:                 # let go of: the aim may have changed, so test the beam again
+                self.again = True
+                self.dark()
             elif time.time() - self.beat > BEAT:
                 self.beam.volts()                   # no light: only asks whether the Pico is still there
             else:
@@ -178,6 +200,8 @@ def handler(receiver):
             # another website cannot add this header, so it cannot fire the laser
             if not self.ours() or self.headers.get("X-Dashboard") != "1":
                 self.reply(403)
+            elif self.laser():
+                pass
             elif self.path == "/test":
                 receiver.again = True
                 self.reply(204)

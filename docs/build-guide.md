@@ -157,7 +157,14 @@ python check_parts.py led
 | Laser black wire | GND |
 
 3. Point the laser at a wall or paper, away from faces, then plug in the Pico. It should stay **off**.
-4. Fix the laser and sensor down, a few cm apart. Aim using the spot on a piece of paper, then run:
+4. Fix the laser and sensor down, a few cm apart. Put the test wire from GP26 on op-amp pin 1, then run:
+
+```powershell
+python dashboard.py
+```
+
+5. Pick **Op-amp pin 1** and press **Turn laser on**. The laser stays on while you aim. Find the spot with a piece of paper, then move the laser until the voltage is above 3 V (about 3.29 V is the most it reaches) and the page says `Aimed`. Press **Turn laser off**. It also goes off by itself when you close the page.
+6. Close the page, then run:
 
 ```powershell
 python check_parts.py laser
@@ -168,7 +175,7 @@ python check_parts.py laser
 **If not:**
 - Laser always on or never on: check the transistor legs first.
 - `UPSIDE DOWN`: one transistor is missing or bypassed.
-- `NO SIGNAL`: aim again, using the spot on paper.
+- `NO SIGNAL`: aim again, as in step 5.
 - `FLASHES TOO LONG`: too much light. Put tinted film in the way.
 - `TOO MANY LOST FLASHES`: fix both ends down so nothing moves.
 

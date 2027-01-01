@@ -149,8 +149,8 @@ Follow the **[picture build guide](docs/build-guide.md)**: one wire, then an LED
 | [`talk.py`](software/talk.py), [`photo.py`](software/photo.py) | Send messages, files and pictures |
 | [`compare_codes.py`](software/compare_codes.py) | Runs every method on the same beam |
 | [`check_parts.py`](software/check_parts.py) | Tests each build step |
-| [`dashboard.py`](software/dashboard.py) | Live voltage and flash readings from the Pico in the browser. Try `python dashboard.py --demo` |
-| [`receiver_page.py`](software/receiver_page.py) | Shows a message in the browser as it arrives over the light. Try `python receiver_page.py --demo` |
+| [`dashboard.py`](software/dashboard.py) | Live voltage and flash readings from the Pico in the browser, with a button that holds the laser on for aiming. Try `python dashboard.py --demo` |
+| [`receiver_page.py`](software/receiver_page.py) | Shows a message in the browser as it arrives over the light. It has the same laser button. Try `python receiver_page.py --demo` |
 
 </details>
 

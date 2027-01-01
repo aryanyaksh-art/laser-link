@@ -1,6 +1,7 @@
 """Checks the receiver page with a stand-in Pico. Never opens a real port. Run: python test_receiver_page.py"""
 import http.client
 import re
+import time
 
 import numpy as np
 
@@ -17,6 +18,7 @@ d.LINGER = 0.1
 class Fake:
     """A Pico on a cable that can be pulled out, with a beam that can be blocked"""
     plugged, blocked, opened, closed, bursts = True, False, 0, 0, 0
+    value, holds, held, early = 0.3, 0, 0, 0        # early: bursts sent while the laser could still be held on
     light = None                                    # a rule for which bursts get through
 
     def __init__(self):
@@ -31,10 +33,19 @@ class Fake:
     def volts(self):
         if not self.plugged:
             raise OSError("ClearCommError failed")  # what pyserial says when the cable comes out
-        return 0.3
+        return self.value
+
+    def hold(self):
+        self.volts()
+        self.holds, self.held = self.holds + 1, time.time()
+
+    def on(self):
+        """The real laser goes off by itself this long after the last hold"""
+        return time.time() - self.held < 0.9 * d.DARK
 
     def record(self, pulses):
         self.volts()
+        self.early += self.on()
         self.bursts += 1
         x, rate = self.beam.record(pulses)
         return np.zeros_like(x) if self.blocked or (self.light and not self.light(self.bursts)) else x, rate
@@ -139,6 +150,69 @@ def test_blocked_beam():
         page.close()
     finally:
         d.stop(server, screen)
+
+
+def test_laser_button():
+    fake = Fake()
+    server, screen = rp.start(fake.connect)
+    try:
+        page = Page(server)
+        fake.blocked = True                         # not aimed yet: the beam test finds no light
+        assert not page.wait(lambda s: s["state"] == "nolight" and not s["busy"], 60)["laser"]
+        for headers in ({"Origin": "http://elsewhere.example"}, {"X-Dashboard": "1", "Host": "elsewhere.example"}):
+            assert page.ask("/laser/on", **headers)[0] == 403
+        assert page.ask("/laser/on", "GET")[0] == 404 and not fake.holds
+
+        assert page.ask("/laser/on")[0] == 204
+        now = page.wait(lambda s: s["laser"])
+        assert now["state"] == "aiming" and now["volts"] == 0.3 and not now["aimed"] and now["parts"] == []
+        assert send(page, "too early") == 409
+        fake.value, fake.blocked = 3.28, False      # the user moves the laser
+        assert page.wait(lambda s: s["volts"] == 3.28)["aimed"]
+        bursts = fake.bursts
+        page.ask("/laser/off")                      # off runs the beam test, and then it is ready to send
+        assert not page.wait(lambda s: s["state"] == "testing")["laser"]
+        now = page.wait(ready, 60)
+        assert fake.bursts > bursts and not fake.early and now["volts"] is None and not now["laser"]
+
+        page.ask("/laser/on")                       # a message turns it off, and it stays off
+        page.wait(lambda s: s["laser"])
+        assert send(page, "hello") == 204 and page.ask("/laser/on")[0] == 409
+        now = page.wait(over)
+        assert now["state"] == "arrived" and now["parts"] == ["hello"] and not now["laser"]
+        holds = fake.holds
+        time.sleep(0.2)
+        assert fake.holds == holds and not fake.early and screen.now["state"] == "arrived"
+
+        page.ask("/laser/on")                       # so does a beam test
+        page.wait(lambda s: s["laser"])
+        page.ask("/test")
+        page.wait(ready, 60)
+        assert not fake.early and not screen.lit
+
+        page.ask("/laser/on")                       # unplugged: off, and still off when it is back
+        page.wait(lambda s: s["laser"])
+        fake.plugged = False
+        assert not page.wait(lambda s: s["state"] == "unplugged")["laser"] and page.ask("/laser/on")[0] == 409
+        fake.plugged, holds = True, fake.holds
+        page.wait(ready, 60)
+        assert fake.holds == holds
+
+        page.ask("/laser/on")                       # closing the page turns it off, with no beam test in an empty room
+        page.wait(lambda s: s["laser"])
+        bursts = fake.bursts
+        page.close()
+        until(lambda: fake.closed == fake.opened)
+        assert not fake.on() and fake.bursts == bursts and not screen.now["laser"] and not screen.lit
+
+        page = Page(server)                         # and so does stopping the program
+        page.wait(ready, 60)
+        page.ask("/laser/on")
+        page.wait(lambda s: s["laser"])
+    finally:
+        d.stop(server, screen)
+    assert not fake.on() and fake.closed == fake.opened
+    page.close()
 
 
 def test_unplug_and_let_go():

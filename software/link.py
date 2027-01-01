@@ -17,6 +17,7 @@ MOST_SAMPLES = 400_000      # what fits in the Pico's memory
 START_US = 58               # the first flash comes this long after recording starts, on an emulated Pico
 LEAD_US = 60                # recorded before and after the burst
 LAST = 100                  # ticks after the last flash
+DARK = 0.25                 # seconds after the last hold() until the laser is surely off
 
 
 class NoSignal(Exception):
@@ -123,6 +124,17 @@ class Pico:
             if len(seen) == size:
                 return np.unpackbits(np.frombuffer(seen, np.uint8), bitorder="little"), rate
         raise OSError("Part of the Pico's answer keeps getting lost on USB")
+
+    # 12 flashes of 13 ms with under 1 us of dark between them, and the shortest recording there is
+    HOLD = ("S%04x%06x" % (10, 1) + "0000ffff" * 12 + "\n").encode()
+
+    def hold(self):
+        """Laser on, or kept on. Call it again every few hundredths of a second: without that it goes off by itself.
+
+        The Pico answers at once and goes on feeding the laser while it does other things. It ignores a new feed
+        while one is running, so at most 12 flashes, 4 waiting and 1 under way are left: 0.22 s. See DARK."""
+        self.s.write(self.HOLD)
+        self._reply(b"R", 3)
 
     def volts(self):
         """Voltage on GP26 (pin 31). Never touch that wire to 5 V."""

@@ -17,13 +17,14 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import check_parts as cp
-from link import Demo, find_pico
+from link import DARK, Demo, find_pico
 
 PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dashboard.html")
 EVERY = 0.08                # seconds between readings
 RETRY = 1.0                 # seconds between tries to find the Pico
 LINGER = 1.0                # seconds the port stays open after the page closes, so a reload keeps it
 TOP = 3.3                   # volts, the most GP26 can read
+AIMED = 3.0                 # volts on op-amp pin 1 when the laser is on the sensor. About 3.29 is the most it reaches
 
 # For each place the test wire can be: marks to draw on the graph, and what a reading means, as (up to, good, words)
 low, high = cp.SHADE_V
@@ -48,8 +49,10 @@ POINTS = {
 }
 
 
-def meaning(point, v):
+def meaning(point, v, laser=False):
     """-> (True if good, False if wrong, None if neither; words)"""
+    if laser and point == "pin1":
+        return (True, "Aimed: the laser is on the sensor") if v > AIMED else (None, f"Not aimed yet. Move the laser until this is above {AIMED:.0f} V")
     return next((good, words) for top, good, words in POINTS[point]["means"] if v <= top)
 
 
@@ -73,10 +76,18 @@ def flashes(beam):
 
 
 class DemoPico:
-    """Simulated voltages and flashes. The sensor gets a flashlight every 12 seconds."""
+    """Simulated voltages and flashes. The sensor gets a flashlight every 12 seconds.
+    With the laser held on, the aim gets better for 5 seconds."""
 
     def __init__(self):
         self.point, self.beam, self.t0 = "pin1", Demo(0.01, 0.05), time.time()
+        self.lit = self.held = 0                # when the laser came on, and when it was last kept on
+
+    def hold(self):
+        t = time.time()
+        if t - self.held > DARK:
+            self.lit = t
+        self.held = t
 
     def volts(self):
         t = time.time() - self.t0
@@ -84,6 +95,8 @@ class DemoPico:
             return random.gauss(0.301, 0.001)
         if self.point == "knob":
             return random.gauss(1.0 + 0.6 * 0.5 ** t, 0.003)
+        if time.time() - self.held < DARK:
+            return min(3.29, random.gauss(0.6 + 0.6 * (time.time() - self.lit), 0.01))
         light = max(0, min(1, 3 - abs(t % 12 - 8)))
         return min(TOP, random.gauss(0.32 + 2.63 * light, 0.006 + 0.03 * light))
 
@@ -115,9 +128,10 @@ class Meter(threading.Thread):
         super().__init__(daemon=True)
         self.connect, self.beam = connect, None
         self.viewers, self.left, self.want, self.stopped = 0, 0, False, False
+        self.lit, self.told = False, 0          # lit: the page wants the laser held on. now["laser"] is whether it is
         self.new = threading.Condition()
         self.now = {"n": 0, "id": 0, "demo": demo, "state": "connecting", "text": "", "volts": None, "good": None, "means": "",
-                    "point": "pin1", "measuring": False, "flash": None}
+                    "point": "pin1", "measuring": False, "flash": None, "laser": False}
 
     def tell(self, **kw):
         with self.new:
@@ -126,7 +140,9 @@ class Meter(threading.Thread):
 
     def drop(self, state, text=""):
         """Let go of the port. Old readings go too, so nothing stale is shown as live."""
-        beam, self.beam, self.want = self.beam, None, False
+        self.dark()
+        with self.new:                          # so that press() cannot leave the laser wanted for later
+            beam, self.beam, self.want, self.lit = self.beam, None, False, False
         if beam:
             try:
                 beam.close()
@@ -134,6 +150,33 @@ class Meter(threading.Thread):
                 pass
         if (state, text) != (self.now["state"], self.now["text"]):
             self.tell(state=state, text=text, volts=None, good=None, means="", measuring=False, flash=None)
+
+    # ---- holding the laser on, for aiming
+    def free(self):
+        """Nothing else needs the laser now"""
+        return self.now["state"] == "live" and not self.want and not self.now["measuring"]
+
+    def press(self, on):
+        """The laser button on the page. -> False if the laser cannot be turned on now"""
+        with self.new:
+            if on and not (self.beam and self.viewers and self.free()):
+                return False
+            self.lit = on
+            return True
+
+    def dark(self):
+        """Stop holding the laser on, and wait until it is off. It stays off until the button is pressed again."""
+        self.lit = False
+        if self.now["laser"]:
+            time.sleep(DARK)
+            self.tell(laser=False)
+
+    def due(self):
+        """True if it is time for the page to get a new reading. The laser needs holding more often than that."""
+        if time.time() - self.told < EVERY:
+            return False
+        self.told = time.time()
+        return True
 
     def watched(self):
         return self.viewers > 0 or time.time() - self.left < LINGER
@@ -144,18 +187,27 @@ class Meter(threading.Thread):
             self.drop("connecting")
             return 0.1
         try:
+            if not self.viewers:                # the page just closed
+                self.dark()
             if not self.beam:
                 self.beam = self.connect()
             if self.want:
-                self.want = False
                 self.tell(measuring=True)
+                self.want = False
+                self.dark()
                 self.tell(measuring=False, flash=flashes(self.beam))
+            held = self.lit
+            if held:
+                self.beam.hold()
+            else:
+                self.dark()
             point = self.now["point"]
             self.beam.point = point             # only the simulated Pico uses this
             v = self.beam.volts()
-            good, means = meaning(point, v)
-            self.tell(state="live", text="", volts=v, good=good, means=means, n=self.now["n"] + 1)
-            return EVERY
+            if not held or not self.now["laser"] or self.due():
+                good, means = meaning(point, v, held)
+                self.tell(state="live", text="", volts=v, good=good, means=means, n=self.now["n"] + 1, laser=held)
+            return 0.005 if held else EVERY
         except Unplugged:
             self.drop("unplugged")
         except cp.SetupProblem as e:
@@ -200,10 +252,19 @@ def handler(meter):
             else:
                 self.reply(404)
 
+        def laser(self):
+            """Answers /laser/on and /laser/off. -> False if this is another address"""
+            if self.path not in ("/laser/on", "/laser/off"):
+                return False
+            self.reply(204 if meter.press(self.path == "/laser/on") else 409)
+            return True
+
         def do_POST(self):
             # another website cannot add this header, so it cannot fire the laser
             if not self.ours() or self.headers.get("X-Dashboard") != "1":
                 self.reply(403)
+            elif self.laser():
+                pass
             elif self.path == "/measure":
                 meter.want = True
                 self.reply(204)
