@@ -400,4 +400,20 @@
 - Aimed again (3.29 V) and sent "HELLO EARTH" over and over for 75 seconds: 243 of 243 arrived, each on one try, at the 334 kbit/s setting.
 - This was meant to be the card check, but no message was blocked, so that check is still to do.
 
-**Next:** block the laser with card, then repeat the comparison further apart. Then two Picos, one sending and one receiving.
+**Next:** block the laser with card.
+
+## Day 42: 2027-01-01
+
+**The card check: passed**
+- Aimed again: 3.30 V on the sensor with the beam clear, 0.50 V with card in it. The threshold is 1.0 V.
+- Sent "HELLO EARTH" over and over with the card in for about 25 seconds, then pulled it out.
+
+| Card | Messages sent | Arrived |
+|---|---|---|
+| In | 42 | 0. The sensor saw no flashes at all |
+| Out | 20 | 20, each on one try, at the 334 kbit/s setting |
+
+- One more message failed just as the card was coming out.
+- This shows the message travels by light and not through the wires or the shared Pico.
+
+**Next:** send typed messages to the message page by laser, then repeat the comparison further apart. Then two Picos, one sending and one receiving.

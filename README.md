@@ -39,8 +39,8 @@ A cheap laser can only flash so many times a second. Laser Link gets more out of
 | First message by light, from a red LED | ✅ "HELLO EARTH" arrived: 193 flashes, 0 lost |
 | First message by laser | ✅ Beam test passed 3 out of 3, and a 34-letter message arrived with 0 lost |
 | The same comparison on the real laser | ✅ 334 kbit/s against 89 for on-off keying. Every block arrived |
-| Block the laser and check the message stops | 🔧 Next |
-| Two Picos: one sends, one receives | ⬜ |
+| Block the laser and check the message stops | ✅ Card in: 0 of 42 arrived. Card out: 20 of 20 |
+| Two Picos: one sends, one receives | 🔧 Next |
 
 ## The idea
 
