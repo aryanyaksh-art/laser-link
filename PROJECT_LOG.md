@@ -402,7 +402,7 @@
 
 **Next:** block the laser with card.
 
-## Day 42: 2027-01-01
+## Day 42: Fri 2027-01-01
 
 **The card check: passed**
 - Aimed again: 3.30 V on the sensor with the beam clear, 0.50 V with card in it. The threshold is 1.0 V.
