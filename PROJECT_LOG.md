@@ -396,4 +396,8 @@
 - No wrong data got through. With 150 of 150 blocks, the true share is above 97.5% (95% range).
 - This is one run, over a few cm, in a beam strong enough to push the amplifier to its limit. The aim was knocked after the run had finished.
 
-**Next:** aim again, block the laser with card, then repeat the comparison further apart. Then two Picos, one sending and one receiving.
+**After the comparison**
+- Aimed again (3.29 V) and sent "HELLO EARTH" over and over for 75 seconds: 243 of 243 arrived, each on one try, at the 334 kbit/s setting.
+- This was meant to be the card check, but no message was blocked, so that check is still to do.
+
+**Next:** block the laser with card, then repeat the comparison further apart. Then two Picos, one sending and one receiving.
