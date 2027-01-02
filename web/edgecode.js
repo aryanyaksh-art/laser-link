@@ -15,8 +15,8 @@ function edgecodeModule() {
 
   // ---- checks
   const table = Array.from({length: 256}, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? n >>> 1 ^ 0xEDB88320 : n >>> 1; return n >>> 0; });
-  function crc32(data) {
-    let c = 0xFFFFFFFF;
+  function crc32(data, before = 0) {                               // before: that of the bytes in front of these
+    let c = ~before;
     for (const b of data) c = table[(c ^ b) & 255] ^ c >>> 8;
     return (c ^ 0xFFFFFFFF) >>> 0;
   }
@@ -825,6 +825,6 @@ function edgecodeModule() {
     if (!made.has(key)) made.set(key, step < 0 ? new Finer(-step, parity) : new EdgeCodec(step, parity));
     return made.get(key);
   }
-  return {TICK_US, get, findEdges, match, EdgeFix, FineCode, sweep, crc32, argmax, round};
+  return {TICK_US, get, findEdges, match, EdgeFix, FineCode, sweep, crc32, argmax, round, EXP, LOG, mul};
 }
 if (typeof module !== "undefined") module.exports = edgecodeModule;

@@ -402,7 +402,7 @@ async function send(item) {             // item: {kind, message, parts, picture,
     if (mine !== turn) return;
     may_sleep();
     if (sent < all) show({...look, state: "stopped", retry: "Send again"});
-    else show({...look, state: "sent", text: "Sent " + ow.ROUNDS + " times. The other computer shows it when it arrives.",
+    else show({...look, state: "sent", text: "Sent. The other computer shows it when it arrives.",
       bits: [...item.size ? [big(item.size)] : [], num(flashes) + " flashes", us < 1e6 ? (us / 1000).toFixed(0) + " ms in the air" : (us / 1e6).toFixed(1) + " s in the air"], retry: "Send again"});
   } catch (e) {
     if (mine === turn) trouble(e);
@@ -417,12 +417,12 @@ async function pack(file) {
   let im = null;
   try { im = file.size < 1e8 ? await createImageBitmap(file) : null; } catch {}
   if (im) {
-    const room = ow.room(SETTING), message = pic.pack(im.width, im.height, (w, h) => {
-      const c = Object.assign(document.createElement("canvas"), {width: w, height: h}), g = c.getContext("2d", {willReadFrequently: true}), size = Math.max(w / im.width, h / im.height);
-      g.fillStyle = "#16171a";                                          // behind what can be seen through
+    const room = ow.room(SETTING), message = pic.pack(im.width, im.height, (w, h, wide, high) => {
+      const c = Object.assign(document.createElement("canvas"), {width: w, height: h}), g = c.getContext("2d", {willReadFrequently: true});
+      g.fillStyle = "#16171a";                                          // around it, and behind what can be seen through
       g.fillRect(0, 0, w, h);
       g.imageSmoothingQuality = "high";
-      g.drawImage(im, (w - im.width * size) / 2, (h - im.height * size) / 2, im.width * size, im.height * size);
+      g.drawImage(im, Math.floor((w - wide) / 2), Math.floor((h - high) / 2), wide, high);
       return g.getImageData(0, 0, w, h).data;
     }, room), total = message.length / room;
     im.close();
@@ -468,7 +468,7 @@ function background() {
   const edge = edgecodeModule(), ow = onewayModule(edge), pic = pictureModule(), OFTEN = 60;       // ms between views of a picture or file
   let drawn = 0, later = 0;
   function look(number, total, parts, kind) {                          // as much of it as there is
-    const m = {number, total, kind, have: parts.size, parts: [], over: []};
+    const m = {number, total, kind, share: ear.share, parts: [], over: []};
     drawn = performance.now(); later = 0;
     if (kind === "text") { m.parts = ow.textSoFar(parts, total); m.over = ow.textSoFar(parts, total, true); }
     else if (kind === "picture") m.picture = (pic.draw(parts, total) || [])[0];
@@ -517,7 +517,7 @@ async function listen(mine) {
       if (last === null || last.number !== m.number || last.kind !== m.kind) n++;
       last = m;
       kept = {state: "partly", n, kind: m.kind, parts: m.over, picture: m.picture, map: m.map};
-      if (m.have < m.total) show({...kept, state: "arriving", parts: m.parts, text: Math.floor(100 * m.have / m.total) + "% arrived"});
+      if (m.share < 1) show({...kept, state: "arriving", parts: m.parts, text: Math.floor(100 * m.share) + "% arrived"});
       return;
     }
     if (last === null || last.number !== m.number || last.kind !== m.kind) n++;       // all of it came at once

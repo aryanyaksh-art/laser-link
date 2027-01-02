@@ -1,6 +1,7 @@
 """Checks that the web page's code gives the same answers as the Python. Needs Node and Pillow. Run: python test_web.py (--long for more)
 
 Python makes the questions, answers them itself, and asks the page's own files the same. Only then does it compare."""
+import binascii
 import json
 import os
 import subprocess
@@ -11,7 +12,7 @@ from functools import lru_cache
 from unittest import mock
 
 import numpy as np
-from PIL import Image, ImageOps
+from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "software"))
@@ -20,6 +21,7 @@ import listen_page
 import oneway as ow
 import picture
 import send_page
+import spare
 from test_oneway import KINDS
 
 LONG = "--long" in sys.argv
@@ -46,8 +48,8 @@ def page():
 
 def test_sends_the_same_pulses(setting):
     r, n = np.random.default_rng(1), 0
-    for size in (0, 1, 2, 50, ow.room(setting), ow.room(setting) + 1, 3 * ow.room(setting), 1000, 4000):
-            m, number, rounds, kind = r.bytes(size), int(r.integers(65536)), int(r.integers(1, 4)), ow.KINDS[n % 3]
+    for size in (0, 1, 2, 50, ow.room(setting), ow.room(setting) + 1, 3 * ow.room(setting), 1000, 4000, 45000):      # the last one is trained for again on the way
+            m, number, rounds, kind = r.bytes(size), int(r.integers(65536)), int(r.integers(1, 4)) if size < 9000 else 3, ow.KINDS[n % 3]
             random, real = [], os.urandom
             os.urandom = lambda k: random.append(real(k)) or random[-1]
             try:
@@ -139,6 +141,37 @@ def same_numbers():
         assert its.spread(runs) < 1.02 * mine.spread(runs), (its.spread(runs), mine.spread(runs))
 
 
+def note_all():
+    """-> (a Python listener, the list of everything it says)"""
+    said = []
+    ear = ow.Listener(lambda data, s: said.append(["message", data.hex(), s["number"], s["blocks"], s["kind"]]),
+                      lambda n, total, parts, kind: said.append(["block", n, total, list(parts), kind, ear.share, binascii.crc32(b"".join(parts.values()))]))
+    return ear, said
+
+
+def test_fills_holes_the_same(setting):
+    """Parts and spares of a message, in any order, also twice, and some of them nonsense"""
+    r, whole, n = np.random.default_rng(ow.NAMES.index(setting)), 0, 0
+    size = ow.room(setting)
+    for total in (1, 2, 3, 20, 84, 85, 86, 171, 260):
+        for ends in ("random", "zeros", "all zeros", "wrong"):
+            m = r.bytes(size * total - int(r.integers(0, size)))
+            m = m[:-50] + bytes(50) if ends == "zeros" else bytes(len(m)) if ends == "all zeros" else m
+            parts = [m[i:i + size] for i in range(0, len(m), size)]
+            one, head = spare.make(parts), bytes([0, 7]) + (1 << 14 | total).to_bytes(2, "big") + binascii.crc32(m).to_bytes(4, "big")
+            blocks = [(int(i), bool(i == total - 1), head + (parts[i] if i < total else one(int(i) - total))) for i in r.integers(0, total + min(spare.most(total), 2 * total), 2 * total)]
+            if ends == "wrong":
+                blocks.insert(int(r.integers(total)), (total, False, head + r.bytes(size)))
+            blocks.append((total + spare.most(total), False, head + bytes(size)))                # a number that cannot be
+            ear, said = note_all()
+            for b in blocks:
+                ear._block(*b)
+            its = page().ask("hear", blocks=[(i, last, data.hex()) for i, last, data in blocks])["said"]
+            assert its == said, (total, ends)
+            whole, n = whole + any(s[0] == "message" for s in said), n + 1
+    return f"{n} messages, {whole} of them whole"
+
+
 def listen_both(words, seed):
     """The same light and dark times, in the same uneven pieces, to both listeners. -> (Python's answers, the page's)"""
     r, pieces, at = np.random.default_rng(seed), [], 0
@@ -149,9 +182,7 @@ def listen_both(words, seed):
         if r.random() < 0.01:
             pieces.append("lost")
     pieces.append("quiet")
-    said = []
-    ear = ow.Listener(lambda data, s: said.append(["message", data.hex(), s["number"], s["blocks"], s["kind"]]),
-                      lambda n, total, parts, kind: said.append(["block", n, total, list(parts), kind]))
+    ear, said = note_all()
     for p in pieces:
         ear.take(p) if isinstance(p, str) else ear.take("runs", np.array(p, np.uint16))
     return {"said": said, "stats": ear.stats, "taught": ear.taught, "clock": ear.clock}, page().ask("hear", pieces=pieces)
@@ -176,6 +207,19 @@ def test_hears_the_same(n, loss):
     return f"{mine['stats']['bursts']} bursts, {mine['stats']['unread']} not read, {whole} of 3 messages whole on both"
 
 
+def test_a_bumped_laser_to_both(setting):
+    """For a moment nothing can be read, far longer than PATIENCE. Then some of the bursts are tried, and both pick the same ones"""
+    r, air = np.random.default_rng(14), ow.Air(14, ppm=40, wobble=0.004)
+    plan = ow.bursts(r.bytes(15000), 1, setting)
+    for i in range(ow.TRAINING + 2, ow.TRAINING + 2 + 23):
+        plan[i] = "bump", [(int(on), int(on + off)) for on, off in zip(r.integers(50, 120, 200), r.integers(50, 120, 200))], 0
+    air.send(plan, 1000)
+    mine, its = listen_both(air.runs(), 2)
+    assert its["said"] == mine["said"] and its["stats"] == mine["stats"], (mine["stats"], its["stats"])
+    assert mine["said"][-1][0] == "message" and mine["stats"]["unread"] >= 20
+    return f"{mine['stats']['unread']} bursts not read, and the message whole on both"
+
+
 def test_other_light_is_nothing_to_both():
     r, light = np.random.default_rng(7), lambda n: np.where(np.arange(n) % 2, 0x8000, 0)
     for words in (r.integers(600, 1900, 20000) | light(20000), r.integers(0, 60, 20000) | light(20000), r.integers(0, 0x8000, 9000) | light(9000)):
@@ -188,20 +232,22 @@ def noisy(w, h, seed=0):
 
 
 PLANET = os.path.join(HERE, "..", "..", "docs", "images", "planet.png")
-PICTURES = {"photo": PLANET, "noise": noisy(640, 480), "tall": noisy(10, 3000), "one dot": noisy(1, 1), "plain": Image.new("RGB", (300, 200), (255, 0, 0)),
+PICTURES = {"photo": PLANET, "noise": noisy(640, 480), "tall": noisy(10, 3000), "odd": noisy(333, 501), "just over": noisy(800, 593), "one dot": noisy(1, 1), "plain": Image.new("RGB", (300, 200), (255, 0, 0)),
             "stripes": Image.fromarray(np.tile(np.array([[[255] * 3, [0] * 3, [255, 0, 0], [0, 0, 255]]], np.uint8), (160, 40, 1)))}
 
 
 def packed_by_python(name, room):
     """-> (the message, the size of the picture, what it looked like at each size that was tried)"""
-    sizes, fit = {}, ImageOps.fit
-    def watch(im, size, *a):
-        out = fit(im, size, *a)
-        sizes["%dx%d" % size] = np.dstack((np.asarray(out), np.zeros(size[::-1], np.uint8))).tobytes().hex()
-        return out
+    sizes, wanted, resize, jpeg = {}, [], Image.Image.resize, picture._jpeg
+    def see_resize(im, size, *a, **kw):
+        wanted[:] = size
+        return resize(im, size, *a, **kw)
+    def see_jpeg(im, quality):
+        sizes["x".join(map(str, [*im.size, *wanted]))] = np.dstack((np.asarray(im), np.zeros(im.size[::-1], np.uint8))).tobytes().hex()
+        return jpeg(im, quality)
     im = PICTURES[name]
     im = (Image.open(im) if isinstance(im, str) else im).convert("RGB")
-    with mock.patch.object(ImageOps, "fit", watch):
+    with mock.patch.object(Image.Image, "resize", see_resize), mock.patch.object(picture, "_jpeg", see_jpeg):
         return picture.pack(im, room), im.size, sizes
 
 
@@ -263,7 +309,9 @@ CASES = {
     test_sends_the_same_pulses: [(s,) for s in ow.SETTINGS],
     test_reads_damaged_bursts_the_same: [(s, d) for s in ow.SETTINGS for d in DAMAGE],
     test_same_numbers_along_the_way: [()],
+    test_fills_holes_the_same: [(s,) for s in ow.SETTINGS],
     test_hears_the_same: [(n, loss) for n in range(len(KINDS) * (6 if LONG else 1)) for loss in (0, 0.02, 0.05)],
+    test_a_bumped_laser_to_both: [(s,) for s in ow.NAMES[1:]],
     test_other_light_is_nothing_to_both: [()],
     test_packs_pictures_the_same: [(name,) for name in PICTURES],
     test_draws_pictures_the_same: [()],

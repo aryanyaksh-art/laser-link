@@ -291,13 +291,15 @@ The straight-line fix is now in the laptop app (`software/link.py`). It learns f
 
 | Test | Result |
 |---|---|
-| Same bursts as the Python, flash for flash (`web/test_web.py`) | Pass. 458 of 458, at all five settings |
+| Same bursts as the Python, flash for flash (`web/test_web.py`) | Pass. 1,695 of 1,695, at all five settings, spare parts included |
 | Same answer as the Python on damaged bursts: flashes lost, blocked, false, or cut off at the ends | Pass. 250 of 250, also when part or all of a burst could not be read |
-| Same messages heard as the Python, with 0, 2 and 5% of flashes lost and two clocks that disagree | Pass. 21 of 21 runs |
-| Same picture message as the Python from the same pixels, and the same JPEG back, byte for byte, whole, with pieces missing and with nonsense in them | Pass. 30 pictures packed, 351 drawn |
+| Same holes filled from spare parts as the Python, in any order, with parts twice, and with wrong ones | Pass. 180 messages, of 1 to 260 parts |
+| Same messages heard as the Python, with 0, 2 and 5% of flashes lost and two clocks that disagree | Pass. 21 of 21 runs, and 4 of 4 with a bumped laser in the middle |
+| Same picture message as the Python from the same pixels, and the same JPEG back, byte for byte, whole, with pieces missing and with nonsense in them | Pass. 40 pictures packed, 371 drawn |
 | Same file message and same safe file names as the Python | Pass. 12 files, and 217 messages made to cause trouble |
-| From one Chrome window to another, with stand-in Picos (`web/test_page.mjs`) | Pass. Text, pictures and files, also with 5% of flashes lost, a card in the beam, light too shaky to read, a Pico pulled out in the middle or not answering, old Pico files, two Picos and two pages on one computer, 5,000 letters, Arabic, Hindi and emoji, keyboard only, and no internet |
-| A picture with a card in the beam part of the time | Pass. Every 16 x 16 square was either the one that was sent or dark. Sending again filled in the rest |
+| From one Chrome window to another, with stand-in Picos (`web/test_page.mjs`) | Pass. Text, pictures and files, also with 5% of flashes lost, a card in the beam, light too shaky to read, a Pico pulled out in the middle or not answering, old Pico files, Picos with the files from before the two finest settings, two Picos and two pages on one computer, 5,000 letters, Arabic, Hindi and emoji, keyboard only, and no internet |
+| A picture with a third of its bursts lost | Pass. Spare parts filled every hole |
+| A picture with a card in the beam part of the time, and all its spare parts blocked | Pass. Every 16 x 16 square was either the one that was sent or dark. Sending again filled in the rest |
 | Every state of the page at six window sizes, from a phone to a big screen, and zoomed to 400% | Pass. Nothing is cut off or overlaps |
 | The same with two emulated Picos running the real Pico program, 2% of flashes lost, 30 ns of wobble | Pass. 7 short messages, one of 1,000 characters, a picture, and a file of 1,500 bytes |
 | All five settings with the emulated Picos, 2% of flashes lost, 4 ns of wobble | Pass |

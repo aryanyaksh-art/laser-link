@@ -110,10 +110,13 @@ function pictureModule() {
   }
   function round(x) { const r = Math.round(x); return Math.abs(x % 1) === 0.5 && r % 2 ? r - 1 : r; }       // as in Python
 
-  // width, height: of the picture. get(w, h): its pixels at that size. room: bytes in each piece -> the message
+  // width, height: of the picture. get(w, h, wide, high): w x h pixels with the picture in the middle, wide x high, and DARK around it.
+  // room: bytes in each piece -> the message
   function pack(width, height, get, room) {
     for (let size = Math.min(1, WIDE / width, HIGH / height); ; size *= 0.8) {
-      const [w, h] = [width, height].map(n => Math.max(1, Math.min(255, round(n * size / TILE)))), all = analyse(get(w * TILE, h * TILE), w, h);
+      const want = [width, height].map(n => Math.max(1, round(n * size)));
+      const [w, h] = want.map(n => Math.min(255, n % TILE < 0.03 * n ? round(n / TILE) : Math.ceil(n / TILE)));       // whole tiles. A few pixels may go at the edges, or dark ones be added
+      const all = analyse(get(w * TILE, h * TILE, ...want), w, h);
       for (const quality of QUALITIES) {
         const tables = coarse(quality), tiles = [];
         let total = 0;

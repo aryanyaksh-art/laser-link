@@ -16,13 +16,16 @@ const jobs = {
     const fix = new edge.EdgeFix().learn(runs);
     return [fix.slow, fix.longer, fix.line !== null, ...fix.apply(on, off)];
   },
-  hear({pieces}) {
-    const said = [], ear = new ow.Listener((data, s) => said.push(["message", hex(data), s.number, s.blocks, s.kind]), (n, total, parts, kind) => said.push(["block", n, total, [...parts.keys()], kind]));
+  // pieces: what the Pico says. blocks: or blocks that have been read already
+  hear({pieces = [], blocks = []}) {
+    const said = [], ear = new ow.Listener((data, s) => said.push(["message", hex(data), s.number, s.blocks, s.kind]),
+      (n, total, parts, kind) => said.push(["block", n, total, [...parts.keys()], kind, ear.share, edge.crc32(Buffer.concat([...parts.values()]))]));
+    for (const [index, last, data] of blocks) ear.block(index, last, bytes(data));
     for (const p of pieces) typeof p === "string" ? ear.take(p) : ear.take("runs", p);
     return {said, stats: ear.stats, taught: ear.taught, clock: ear.clock};
   },
   // sizes: what Python made of the picture at each size it tried
-  pack({width, height, sizes, room}) { return hex(pic.pack(width, height, (w, h) => bytes(sizes[w + "x" + h]), room)); },
+  pack({width, height, sizes, room}) { return hex(pic.pack(width, height, (...size) => bytes(sizes[size.join("x")]), room)); },
   draw({parts, total}) {
     const got = pic.draw(new Map(parts.map(([i, b]) => [i, bytes(b)])), total);
     return got && [hex(got[0]), got[1]];

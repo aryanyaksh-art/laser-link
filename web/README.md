@@ -56,13 +56,13 @@ These are the published versions. We ran it in Chrome and Edge on Windows.
 |---|---|
 | `index.html` | The page |
 | `pico.js` | Talks to the Pico. The only file that knows [its commands](../docs/pico-protocol.md) |
-| `oneway.js` | Turns a message into bursts, and bursts back into a message. Same as `software/oneway.py` |
+| `oneway.js` | Turns a message into bursts, and bursts back into a message. Same as `software/oneway.py` and `spare.py` |
 | `picture.js` | Cuts pictures and files into pieces that each work alone, and puts them together. Same as `software/picture.py` |
 | `offline.js` | Keeps the page working without internet, if it was opened from a web address |
 | `edgecode.js` | The edge code and its repair. Same as `software/edgecode.py`, `blocks.py`, `finebit.py` and `finer.py` |
 
 - It works with the [Python pages](../docs/two-laptops.md) too: either side can be this page or theirs.
-- Everything is sent 3 times: text up to 5,000 letters, files up to 1 MB. The listener needs each piece once.
+- It sends text up to 5,000 letters and files up to 1 MB. After each message come twice as many [spare parts](../docs/light-format.md#spare-parts), and any of them can fill any hole.
 - A picture becomes a JPEG of at most 800 x 608 pixels and 60 KB. Every 16 x 16 square is packed by itself, so one that is missing stays dark and spoils nothing around it.
 - A file that arrives is only offered to be saved, once all of it is there and checked. The page never opens it, and takes signs out of its name that could fool somebody.
 - It sends at the safe setting, 1.0 µs steps. Add `?setting=quick`, `fast`, `faster` or `fastest` to the address for 0.4, 0.2, 0.1 or 0.05 µs. The listener reads all five without being told.

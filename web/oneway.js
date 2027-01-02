@@ -1,20 +1,70 @@
-// Two Picos: one sends, one listens. A port of the code in software/oneway.py, which explains how it works.
+// Two Picos: one sends, one listens. A port of the code in software/oneway.py and spare.py, which explain how it works.
 // edge: what edgecodeModule() returns
 function onewayModule(edge) {
   "use strict";
   const SETTINGS = {safe: 5, quick: 2, fast: 0, faster: -1, fastest: -2}, NAMES = Object.keys(SETTINGS), KINDS = ["text", "file", "picture"];
-  const ROUNDS = 3, PER_BURST = 3, REPAIR = 24, HEAD = 8, TRAINING = 8, PAUSE = 5000;
+  const ROUNDS = 3, PER_BURST = 3, REPAIR = 24, HEAD = 8, TRAINING = 8, AFRESH = 250, PAUSE = 5000, GROUP = 85, SPARES = 2 * GROUP;
   const WIDEST = 2e-4, CYCLE_US = 1 / 125, LONG = 0x7FFF, MOST_RUNS = 6000, FORGET = 64, MOST_BLOCKS = (1 << 14) - 1;
   const MOST_FLASHES = 850, VARIED = 5, PATIENCE = 6, MOST_US = 250000;              // no burst is that long
   const code = setting => edge.get(SETTINGS[setting], REPAIR), room = setting => code(setting).payload - HEAD;
   const join = list => { const out = new Uint8Array(list.reduce((n, a) => n + a.length, 0)); let at = 0; for (const a of list) { out.set(a, at); at += a.length; } return out; };
   const count = (a, test) => a.reduce((n, x) => n + (test(x) ? 1 : 0), 0);
 
+  // ---- spare parts: any of them can stand in for any part of its group that went missing
+  const groups = total => Math.ceil(total / GROUP), mostSpares = total => groups(total) * SPARES;
+  const weight = (r, c) => edge.EXP[255 - edge.LOG[GROUP + r ^ c]];     // how much of part c of a group goes into its spare r
+  function mix(into, much, data) {                                  // into += much * data, in GF(256)
+    if (!much) return;
+    const l = edge.LOG[much];
+    for (let i = 0; i < data.length; i++) if (data[i]) into[i] ^= edge.EXP[edge.LOG[data[i]] + l];
+  }
+  function spare(parts, number) {                                   // parts: all of them, the last one may be shorter
+    const n = groups(parts.length), r = Math.floor(number / n), out = new Uint8Array(parts[0].length);
+    for (let i = number % n, c = 0; i < parts.length; i += n, c++) mix(out, weight(r, c), parts[i]);
+    return out;
+  }
+  class Holes {                                                     // collects the spares of one message, and fills holes as soon as it can
+    constructor(total) {
+      this.total = total; this.n = groups(total);
+      this.spares = Array.from({length: this.n}, () => new Map());
+      this.left = this.spares.map((_, g) => Math.ceil((total - g) / this.n));                 // parts still missing in each group
+    }
+    have(part) { this.left[part % this.n]--; }
+    add(number, data) {
+      const g = number % this.n, r = Math.floor(number / this.n);
+      if (this.left[g] && !this.spares[g].has(r)) this.spares[g].set(r, data);
+    }
+    share() { return 1 - this.left.reduce((t, left, g) => t + Math.max(0, left - this.spares[g].size), 0) / this.total; }
+    fill(g, parts) {                                                // -> [number, data] of every part that was missing in this group, padded with zeros
+      const rows = [...this.spares[g].keys()].sort((a, b) => a - b).slice(0, this.left[g]), gone = [];
+      if (!rows.length || rows.length < this.left[g]) return [];
+      const right = rows.map(r => this.spares[g].get(r).slice());
+      for (let i = g, c = 0; i < this.total; i += this.n, c++) {
+        if (parts.has(i)) rows.forEach((r, k) => mix(right[k], weight(r, c), parts.get(i))); else gone.push(c);
+      }
+      const table = rows.map(r => Uint8Array.from(gone, c => weight(r, c)));
+      for (let k = 0; k < rows.length; k++) {                       // no step can be 0 in a table like this
+        const by = edge.EXP[255 - edge.LOG[table[k][k]]];
+        for (const side of [table, right]) side[k] = side[k].map(x => edge.mul(x, by));
+        for (let j = 0; j < rows.length; j++) if (j !== k) { const much = table[j][k]; mix(table[j], much, table[k]); mix(right[j], much, right[k]); }
+      }
+      this.spares[g] = new Map();
+      this.left[g] = 0;
+      return gone.map((c, k) => [g + c * this.n, right[k]]);
+    }
+  }
+
   // ---- sending
   const randomBytes = n => crypto.getRandomValues(new Uint8Array(n));
   const perBurst = setting => Math.max(PER_BURST, code(setting).group), trained = k => k.fine || k.step < 4;
+  function turns(total, rounds) {                                   // blocks in each round: first the message itself, then as many spares
+    const spares = Math.min((rounds - 1) * total, mostSpares(total), (1 << 15) - total), out = [total];
+    for (let n = 0; n < spares; n += total) out.push(Math.min(total, spares - n));
+    return out;
+  }
   function howMany(size, setting = "safe", rounds = ROUNDS) {       // bursts that a message of this many bytes takes
-    return (trained(code(setting)) ? TRAINING : 0) + rounds * Math.ceil(Math.max(1, Math.ceil(size / room(setting))) / perBurst(setting));
+    const n = turns(Math.max(1, Math.ceil(size / room(setting))), rounds).reduce((t, n) => t + Math.ceil(n / perBurst(setting)), 0);
+    return n + (trained(code(setting)) ? TRAINING * Math.ceil(n / AFRESH) : 0);
   }
   // gives {what, pulses, us} for every burst. what: "training" or "message"
   function* plan(message, number, setting = "safe", rounds = ROUNDS, kind = "text", random = randomBytes) {
@@ -24,7 +74,7 @@ function onewayModule(edge) {
       last[1] = last[0] + PAUSE;
       return {what, pulses, us: codec.airUs(steps) + PAUSE * edge.TICK_US};
     };
-    if (trained(k)) {
+    function* training() {
       const slow = code("safe");
       for (let i = 0; i < TRAINING; i++) {
         const data = new Uint8Array(slow.payload);
@@ -33,12 +83,19 @@ function onewayModule(edge) {
         yield burst("training", slow, [slow.blocks.make(i, true, data)]);
       }
     }
-    const total = Math.max(1, Math.ceil(message.length / size)), head = new DataView(new ArrayBuffer(HEAD)), made = [];
+    const total = Math.max(1, Math.ceil(message.length / size)), head = new DataView(new ArrayBuffer(HEAD));
     if (total > MOST_BLOCKS) throw new RangeError("too long for one message");
     head.setUint16(0, number); head.setUint16(2, KINDS.indexOf(kind) << 14 | total); head.setUint32(4, edge.crc32(message));
-    for (let r = 0; r < rounds; r++) for (let i = 0; i < total; i += per) {
-      for (let j = i; j < Math.min(i + per, total); j++) made[j] ||= k.blocks.make(j, j === total - 1, [...new Uint8Array(head.buffer), ...message.subarray(j * size, (j + 1) * size)]);
-      yield burst("message", k, made.slice(i, i + per));
+    const parts = Array.from({length: total}, (_, i) => message.subarray(i * size, (i + 1) * size));
+    let first = 0, sent = 0;
+    for (const n of turns(total, rounds)) {
+      if (total === 1) first = 0;                                   // its spares would all be the same, so it is sent again
+      for (let i = first; i < first + n; i += per) {
+        if (sent++ % AFRESH === 0 && trained(k)) yield* training(); // somebody may have bumped the laser
+        const some = Array.from({length: Math.min(per, first + n - i)}, (_, j) => i + j);
+        yield burst("message", k, some.map(j => k.blocks.make(j, j === total - 1, [...new Uint8Array(head.buffer), ...j < total ? parts[j] : spare(parts, j - total)])));
+      }
+      first += n;
     }
   }
 
@@ -78,7 +135,7 @@ function onewayModule(edge) {
   class Listener {
     // onBlock(number, total, blocks so far as a Map, kind). onMessage(bytes, stats), once for every message that arrived whole
     constructor(onMessage, onBlock = () => {}) {
-      Object.assign(this, {onMessage, onBlock, runs: [], open: new Map(), done: [], known: [], new: 0, taught: false, failed: 0, told: null, like: "safe", clock: null});
+      Object.assign(this, {onMessage, onBlock, runs: [], open: new Map(), done: [], known: [], new: 0, taught: false, failed: 0, told: null, like: "safe", clock: null, share: 0});      // share: how much of what the whole message takes is there, 0 to 1
       this.fix = new edge.EdgeFix();
       this.stats = {bursts: 0, unread: 0, blocks: 0, flashes: 0};
     }
@@ -109,9 +166,12 @@ function onewayModule(edge) {
     }
     read(on, off, lit) {
       if (count(lit, x => x > 26.5 && x < 32) >= 3) return this.attempt("safe", on, off);       // only the safe setting has flashes this long
-      if (this.failed >= PATIENCE) return false;
       let others = NAMES.slice(1);
       others = [...others.filter(s => s === this.like), ...others.filter(s => s !== this.like)];
+      if (this.failed >= PATIENCE) {                                // a lamp, or a laser that was bumped for a moment: only every 5th burst is tried
+        const turn = Math.floor((this.failed - PATIENCE) / 5), odd = turn % 2;       // every other time another setting, as the sender may have changed it
+        return (this.failed - PATIENCE) % 5 === 4 && this.attempt(odd ? others[(turn - 1) / 2 % others.length] : this.told || others[0], on, off);
+      }
       if (this.told && this.failed < 2) others = [this.told];       // the training said what was coming. Trying everything takes long
       if (!this.taught && this.new >= 4) this.learn();
       if (others.some(s => this.attempt(s, on, off))) return true;
@@ -147,15 +207,20 @@ function onewayModule(edge) {
     block(index, last, data) {
       const head = new DataView(data.buffer, data.byteOffset), number = head.getUint16(0), total = head.getUint16(2) & MOST_BLOCKS, kind = KINDS[head.getUint16(2) >> 14], check = head.getUint32(4);
       if (!total && data[4] > 0 && data[4] < NAMES.length) this.told = this.like = NAMES[data[4]];
-      if (!total || !kind || index >= total || last !== (index === total - 1)) return;        // training, or not one of ours
+      if (!total || !kind || index >= total + mostSpares(total) || last !== (index === total - 1)) return;        // training, or not one of ours
       this.stats.blocks++;
       const key = [number, total, check, kind].join();
       if (this.done.includes(key)) return;
-      if (!this.open.has(key)) this.open.set(key, {parts: new Map(), since: performance.now()});
-      const m = this.open.get(key);
-      if (m.parts.has(index)) return;
-      m.parts.set(index, data.slice(HEAD));
-      if (m.parts.size === total) {
+      if (!this.open.has(key)) this.open.set(key, {parts: new Map(), holes: new Holes(total), end: null, since: performance.now()});
+      const m = this.open.get(key), {parts, holes} = m;
+      if (parts.has(index) || index === total - 1 && m.end) return;
+      data = data.slice(HEAD);
+      if (index < total) { parts.set(index, data); holes.have(index); } else holes.add(index - total, data);
+      const filled = holes.fill((index < total ? index : index - total) % holes.n, parts);
+      this.share = holes.share();
+      for (const [i, part] of filled) if (i === total - 1) m.end = part; else parts.set(i, part);       // the length of the last one is only known once everything is there
+      if (parts.size + (m.end ? 1 : 0) === total) {
+        if (m.end) parts.set(total - 1, this.cut(parts, m.end, check));
         const whole = join(Array.from({length: total}, (_, i) => m.parts.get(i)));
         this.open.delete(key);
         if (edge.crc32(whole) !== check) return;
@@ -166,6 +231,11 @@ function onewayModule(edge) {
         this.onBlock(number, total, m.parts, kind);
         while (this.open.size > 4) this.open.delete(this.open.keys().next().value);
       }
+    }
+    cut(parts, end, check) {                                        // a last part that came out of spares has zeros after it. The check of the whole message shows how many
+      const before = edge.crc32(join(Array.from({length: parts.size}, (_, i) => parts.get(i))));
+      for (let size = end.findLastIndex(x => x) + 1; size <= end.length; size++) if (edge.crc32(end.subarray(0, size), before) === check) return end.slice(0, size);
+      return end;
     }
   }
 

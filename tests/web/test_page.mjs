@@ -182,7 +182,7 @@ const tests = {
     },
     async "a card in the beam part of the time: the gaps show, and sending again fills them"() {
       const from = air.sent, all = (await sender.get(`ow.howMany(new TextEncoder().encode(${JSON.stringify(TEXT)}).length)`)) / 3;
-      air.card = n => n >= from && (n - from) % all === 1;              // the same piece every time it is sent
+      air.card = n => n - from === 1 || n - from >= all;                // and no spare parts get through
       await sender.send(TEXT);
       await listener.state("arriving"); await listener.state("partly");
       assert.match(await listener.text(), /^word0 .* \u00b7\u00b7\u00b7 .*word\d+/);
@@ -197,8 +197,8 @@ const tests = {
       air.card = n => (n - from) % 4 === 1 && n < from + 1e6;
       await sender.get("photo(1200, 900).then(async f => { window.item = await pack(f); window.all = ow.howMany(item.message.length) / 3; })");
       const all = await sender.get("all");
-      air.card = n => (n - from) % all % 4 === 1;                       // the same pieces every time
-      await sender.get("send(item)"); await listener.state("arriving"); await listener.until("now.state + now.kind", x => x === "partlypicture", 20); await sender.state("sent");
+      air.card = n => (n - from) % 4 === 1 || n - from >= all;          // and no spare parts get through
+      await sender.get("send(item)"); await listener.until("now.state + now.kind", x => x === "partlypicture", 20); await sender.state("sent");
       assert.match(await listener.get("$('line').textContent"), /Part of the picture did not arrive/);
       assert.equal(await listener.get("$('save').hidden"), true);
       // every tile is either the one that was sent or the dark one for what is missing
@@ -217,7 +217,7 @@ const tests = {
       const from = air.sent;
       await sender.get("window.item = pack(new File([crypto.getRandomValues(new Uint8Array(30000))], 'data.bin')).then(i => { item = i; window.all = ow.howMany(i.message.length) / 3; })");
       const all = await sender.get("all");
-      air.card = n => (n - from) % all >= 3 && (n - from) % all < 12;
+      air.card = n => n - from >= 3 && n - from < 12 || n - from >= all;
       await sender.get("send(item)"); await listener.until("now.state + now.kind", x => x === "partlyfile", 20); await sender.state("sent");
       assert.match(await listener.get("now.map"), /^9+0+9+$/);
       assert.deepEqual(await listener.get("[$('save').hidden, $('message').textContent]"), [true, "data.bin"]);
@@ -229,6 +229,13 @@ const tests = {
       const before = await listener.get("now.n");
       air.card = () => true; await sender.press("again"); await sender.state("sent"); await sleep(600);
       assert.equal(await listener.get("now.n"), before);
+      air.card = () => false;
+    },
+    async "a picture with a third of the bursts lost: spare parts fill every hole, with no need to send again"() {
+      const from = air.sent;
+      air.card = n => (n - from) % 3 === 1;
+      await sender.get("photo(900, 700).then(f => attach([f]))"); await listener.until("now.state + now.kind", x => x === "arrivedpicture", 30); await sender.state("sent");
+      assert.ok(await listener.get("now.picture.join()") === await sender.get("now.picture.join()"), "the same picture");
       air.card = () => false;
     },
     async "a picture and a file with 5% of flashes lost"() {
@@ -475,7 +482,7 @@ const tests = {
     async "every state fits a phone, upright and sideways, and a small window"() {
       const t = await Tab.open("sender"), long = "A rather long message, as people like to send. ".repeat(3);
       const states = {home: ["", "{state: 'home'}"], choosing: ["send", "{state: 'choosing'}"], ready: ["send", "{state: 'ready'}"], lit: ["send", "{state: 'lit'}"],
-        sent: ["send", `{state: 'sent', parts: ['${long}'], text: 'Sent 3 times. The other computer shows it when it arrives.', bits: ['579 flashes', '17 ms in the air'], retry: 'Send again'}`],
+        sent: ["send", `{state: 'sent', parts: ['${long}'], text: 'Sent. The other computer shows it when it arrives.', bits: ['579 flashes', '17 ms in the air'], retry: 'Send again'}`],
         problem: ["listen", `{state: 'problem', parts: ['${long}'], text: 'Another program or tab is using this Pico. Close it, then try again. On Linux, your user may also need to join the dialout group.', retry: 'Choose the Pico'}`],
         aiming: ["listen", "{state: 'aiming', volts: 1.23, text: 'Not aimed yet. Move the laser until this is above 3 V.'}"],
         picture: ["listen", "{state: 'arrived', kind: 'picture', n: 7, parts: [], picture: pic.draw(new Map([[0, new Uint8Array([50, 40, 30, 0, 0, 255, 0])]]), 2)[0], save: {name: 'picture.jpg', data: new Uint8Array(1)}, text: 'Arrived by light', bits: ['6 blocks, all checked', '12:34:56 PM']}"],
