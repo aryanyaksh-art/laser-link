@@ -103,6 +103,44 @@ def test_other_light_is_never_a_message():
     nothing([])
 
 
+def test_dimmed_lamps_take_no_time():
+    """LED lamps are dimmed by switching them fast, which looks a little like a burst. Working on that would leave no time for messages"""
+    r = np.random.default_rng(1)
+
+    def words(us, lit):
+        return np.clip(np.round((us * 125 - (3 if lit else 4)) / 2), 0, ow.LONG).astype(int) | (0x8000 if lit else 0)
+
+    for jitter, gap, sway in ((0.05, 0, 0), (0.5, 0, 0), (0.05, 160, 0), (0.5, 160, 0), (3, 160, 0), (0.05, 160, 0.2), (0.2, 100, 0.3)):
+        half = 25 * (1 + sway * np.sin(np.arange(4000) / 50))
+        dark = np.where(gap and np.arange(4000) % max(gap, 1) == 0, 2000, half)
+        lamp = np.column_stack((words(half + r.normal(0, jitter, 4000), 1), words(dark + r.normal(0, jitter, 4000), 0))).ravel()
+        got = []
+        ear = ow.Listener(lambda data, st: got.append(data))
+        t = time.process_time()
+        for i in range(0, len(lamp), 510):
+            ear.take("runs", lamp[i:i + 510])
+        took = time.process_time() - t
+        assert took < 8 and not got, (jitter, gap, sway, took)
+        air = ow.Air(3)                                 # and a message right after it still arrives
+        air.send(ow.bursts(b"after the lamp", 7, "quick"))
+        ear.take("quiet")
+        ear.take("runs", air.runs())
+        ear.take("quiet")
+        assert got == [b"after the lamp"]
+
+
+def test_every_byte_the_same():
+    """Flashes that are nearly all alike must not be taken for a lamp"""
+    for setting in ow.SETTINGS:
+        for message in (b"\0" * 900, b"\xff" * 500, b" "):
+            got, air = [], ow.Air(4, ppm=40, wobble=0.02)
+            air.send(ow.bursts(message, 1, setting, 1))
+            ear = ow.Listener(lambda data, st: got.append(data))
+            ear.take("runs", air.runs())
+            ear.take("quiet")
+            assert got == [message], (setting, message[:1])
+
+
 def test_wrong_pieces_never_make_a_message():
     """Blocks that pass their own check but do not fit together are not shown"""
     ear = ow.Listener(lambda *a: (_ for _ in ()).throw(AssertionError("shown")))

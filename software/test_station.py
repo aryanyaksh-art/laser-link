@@ -1,5 +1,7 @@
 """Checks the sending and listening pages with stand-in Picos. Never opens a real port. Run: python test_station.py"""
+import io
 import queue
+import sys
 import time
 import urllib.request
 
@@ -157,7 +159,7 @@ def test_aiming():
         b.screen.wait(lambda s: s["state"] == "aiming")
         b.typing.close()                                # nobody watches the page, so nobody watches the laser
         until(lambda: b.mouth.closed and time.time() - b.ear.lit > 0.2)
-        b.screen.wait(lambda s: s["state"] == "waiting")
+        b.shown("turns the laser off first")
 
 
 def test_unplugging_either_side():
@@ -211,7 +213,7 @@ def test_which_pico():
         assert page.wait(lambda s: s["state"] == "ready")["port"] == "COM7"
         plugged[:] = [("COM4", "AAAA")]                 # the other one is never used instead
         picos["COM7"].plugged = False
-        page.wait(lambda s: s["state"] == "unplugged")
+        page.wait(lambda s: s["state"] == "choose")     # it asks, in case they were swapped
         time.sleep(0.1)
         assert not picos["COM4"].opened
         picos["COM9"] = Cable(Cable())                  # the same Pico in another socket
@@ -229,11 +231,68 @@ def test_which_pico():
     assert find() is picos["COM9"]
     busy.add("COM9")
     try:
-        find()
+        station.Finder(None, opened, lambda: list(plugged), lambda port: port not in busy)()
         raise AssertionError("took a Pico that is in use")
     except station.Choose as e:
         assert [p[2] for p in e.args[0]] == [False, False]
     assert station.Finder("COM7", lambda port: picos[port], None)().__class__ is Cable      # --port asks nothing
+
+
+def test_never_the_wrong_pico():
+    """Both pages look for their Pico at the same time. Each opens a port for a moment to see if it is free"""
+    plugged, looks = [("COM4", "AAAA"), ("COM7", "BBBB")], []
+
+    def finder(free):
+        f = station.Finder(None, lambda port: Cable(Cable()), lambda: list(plugged), free)
+        f.wait = lambda s: None
+        return f
+
+    def asks(f):
+        try:
+            f()
+        except station.Choose:
+            return True
+        return False
+    for busy_at in range(0, 8, 2):                      # the other page has COM4 open for one of the looks only
+        looks.clear()
+        assert asks(finder(lambda port: looks.append(port) or len(looks) - 1 != busy_at)), busy_at
+    taken = finder(lambda port: port != "COM4")         # this one really is in use, every time
+    assert not asks(taken) and (taken.at, taken.chosen) == ("COM7", "BBBB")
+    taken.free = lambda port: True
+    plugged[:] = [("COM4", "AAAA")]                     # both cables come out, and the other page's Pico is back first
+    assert asks(taken)
+    taken.free = lambda port: False
+    try:
+        taken()
+        raise AssertionError("took the other page's Pico")
+    except d.Unplugged:
+        pass
+    plugged.append(("COM8", "BBBB"))
+    assert not asks(taken) and taken.at == "COM8"
+
+
+def test_message_comes_back_after_aiming():
+    with Both() as b:
+        b.send("still here")
+        b.shown("still here")
+        b.typing.ask("/laser/on")
+        assert b.screen.wait(lambda s: s["state"] == "aiming")["parts"] == []
+        b.typing.ask("/laser/off")
+        b.shown("still here")
+
+
+def test_a_fault_in_the_program_is_shown():
+    with Both() as b:
+        sensor, b.inn.sensor = b.inn.sensor, lambda v: 1 / 0
+        err, sys.stderr = sys.stderr, io.StringIO()
+        try:
+            assert "went wrong" in b.screen.wait(lambda s: s["state"] == "problem")["text"]
+            b.inn.sensor = sensor
+            b.screen.wait(lambda s: s["state"] == "waiting")
+        finally:
+            sys.stderr = err
+        b.send("and on")
+        b.shown("and on")
 
 
 def test_only_our_page_is_answered():

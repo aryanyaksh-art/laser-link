@@ -19,7 +19,7 @@ d.LINGER = 0.1
 class Fake:
     """A Pico on a cable that can be pulled out"""
     plugged, opened, closed, value, beam = True, 0, 0, 0.32, None
-    holds, held, early = 0, 0, 0                            # early: flashes sent while the laser could still be held on
+    holds, held, early, nap = 0, 0, 0, 0                    # early: flashes sent while the laser could still be held on. nap: the laptop sleeps
 
     def connect(self):
         if not self.plugged:
@@ -34,6 +34,8 @@ class Fake:
 
     def hold(self):
         self.volts()
+        nap, self.nap = self.nap, 0
+        time.sleep(nap)
         self.holds, self.held = self.holds + 1, time.time()
 
     def on(self):
@@ -52,10 +54,10 @@ class Fake:
 
 class Page:
     """A stand-in for the browser"""
-    def __init__(self, server):
+    def __init__(self, server, tab="", **headers):
         self.at = server.server_address
         self.c = http.client.HTTPConnection(*self.at, timeout=5)
-        self.c.request("GET", "/live")
+        self.c.request("GET", "/live" + (tab and "?" + tab), headers=headers)
         self.live = self.c.getresponse()
 
     def wait(self, ok, seconds=20):
@@ -199,6 +201,56 @@ def test_laser_button():
         d.stop(server, meter)
     assert not fake.on() and fake.closed == fake.opened
     page.close()
+
+
+def test_laser_goes_off_by_itself():
+    """When the page that turned it on is closed, when the laptop was asleep, and after a few minutes"""
+    fake = Fake()
+    server, meter = d.start(fake.connect)
+    longest = d.LONGEST
+    try:
+        first, second = Page(server, "first"), Page(server, "second")
+        first.wait(lambda s: s["volts"]), second.wait(lambda s: s["volts"])
+        assert first.ask("/laser/on", **{"X-Dashboard": "1", "X-Tab": "stranger"})[0] == 409
+        on = lambda page, tab: page.ask("/laser/on", **{"X-Dashboard": "1", "X-Tab": tab})[0] == 204
+        assert on(first, "first")
+        second.wait(lambda s: s["laser"])
+        first.close()                                   # the other page is still open
+        second.wait(lambda s: not s["laser"])
+        assert not fake.on() and not meter.lit
+
+        assert on(second, "second")                     # the laptop goes to sleep while the laser is held on
+        second.wait(lambda s: s["laser"])
+        fake.nap = 1.3
+        second.wait(lambda s: not s["laser"])
+        holds = fake.holds
+        time.sleep(0.2)
+        assert fake.holds == holds and meter.now["state"] == "live"
+
+        d.LONGEST = 0.3
+        assert on(second, "second")
+        second.wait(lambda s: s["laser"])
+        second.wait(lambda s: not s["laser"])
+        assert meter.now["state"] == "live"
+        second.close()
+    finally:
+        d.LONGEST = longest
+        d.stop(server, meter)
+
+
+def test_other_websites_cannot_keep_it_open():
+    fake = Fake()
+    server, meter = d.start(fake.connect)
+    try:
+        here = types.SimpleNamespace(at=server.server_address)
+        for headers in ({"Origin": "https://elsewhere.example"}, {"Sec-Fetch-Site": "cross-site"}, {"Sec-Fetch-Site": "same-site"}):
+            assert Page.ask(here, "/live", "GET", **headers)[0] == 403
+        assert not meter.viewers and not fake.opened
+        page = Page(server, "", **{"Sec-Fetch-Site": "same-origin"})
+        page.wait(lambda s: s["volts"])
+        page.close()
+    finally:
+        d.stop(server, meter)
 
 
 def test_hold_command():

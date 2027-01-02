@@ -18,6 +18,7 @@ How the receiver manages without help from the sender:
 """
 import argparse
 import binascii
+import collections
 import os
 import queue
 import sys
@@ -43,6 +44,10 @@ WIDEST = 2e-4               # the clocks may differ by this much. Two Picos are 
 CYCLE_US = 1 / 125          # the listening Pico's own clock
 LONG = 0x7FFF               # the longest time it reports
 MOST_RUNS = 6000            # more light and dark times than this in one burst is noise
+MOST_FLASHES = 850          # a burst has at most 800
+VARIED = 5                  # us. The flashes of a burst differ by 7 or more, even if every byte is the same. A dimmed lamp's do not
+PATIENCE = 6                # unreadable bursts in a row, after which only training or a safe burst is tried. It may be a lamp
+BEHIND = 20000              # lines from the Pico that may wait to be worked out, about 20 MB
 FORGET = 64                 # messages to remember, so that their repeats are ignored
 
 
@@ -131,13 +136,20 @@ def edges(runs):
     return edgecode.find_edges(np.repeat(lit, np.diff(at)), rate)
 
 
-def hear(pico):
+def hear(pico, in_order=False):
     """What Pico.listen() yields, read in the background. Working out a message can take longer than its light lasted,
     and if nobody reads the USB cable meanwhile, the Pico runs out of room."""
-    found, stop = queue.Queue(), threading.Event()
+    found, volts, stop = queue.Queue(), collections.deque(maxlen=1), threading.Event()
     def read():
         try:
             for item in pico.listen():
+                if item[0] == "volts" and not in_order: # these do not wait in line: an old voltage is of no use for aiming
+                    volts.append(item)
+                    item = None
+                elif found.qsize() > BEHIND:
+                    with found.mutex:
+                        found.queue.clear()
+                    found.put(("lost", None))
                 found.put(item)
                 if stop.is_set():
                     break
@@ -147,9 +159,13 @@ def hear(pico):
     reader.start()
     try:
         while True:
+            if volts:
+                yield volts.pop()
             try:
                 item = found.get(timeout=0.2)           # with a limit, so that Ctrl+C gets through on Windows
             except queue.Empty:
+                continue
+            if item is None:
                 continue
             if isinstance(item, Exception):
                 raise item
@@ -168,6 +184,7 @@ class Listener:
         self.on_message, self.on_block = on_message, on_block or (lambda *a: None)
         self.runs, self.open, self.done = [], {}, []
         self.fix, self.known, self.taught = edgecode.EdgeFix(), [], False
+        self.failed = 0
         self.like, self.clock = "safe", None                # the setting that worked last, and the clock ratio seen last
         self.stats = {"bursts": 0, "unread": 0, "blocks": 0, "flashes": 0}
 
@@ -201,18 +218,21 @@ class Listener:
             return
         on, off = edges(runs)
         lit, dark = off - on, on[1:] - off[:-1]
-        if len(on) < 10 or np.mean((lit > 8) & (lit < 33)) < 0.6 or np.mean(dark > 8) < 0.6:    # flicker, not a burst
+        if not 10 <= len(on) <= MOST_FLASHES or np.mean((lit > 8) & (lit < 33)) < 0.6 or np.mean(dark > 8) < 0.6 \
+                or np.subtract(*np.percentile(lit, [98.5, 1.5])) < VARIED:                      # flicker, not a burst
             return
         self.stats["bursts"] += 1
         self.stats["flashes"] += len(on)
-        if not self._read(on, off):
-            self.stats["unread"] += 1
+        self.failed = 0 if self._read(on, off) else self.failed + 1
+        self.stats["unread"] += self.failed > 0
 
     def _read(self, on, off):
         """One burst. -> True if any block could be read"""
         wide = np.count_nonzero((off - on > 26.5) & (off - on < 32))        # only the safe setting has flashes this long
         if wide >= 3:
             return self._try("safe", on, off)
+        if self.failed >= PATIENCE:
+            return False
         others = [s for s in SETTINGS if s != "safe"]
         others.sort(key=lambda s: s != self.like)
         if not self.taught and len(self.known) >= 4:
@@ -354,7 +374,7 @@ def main():
             show(pico)
     except KeyboardInterrupt:
         print("\nStopped")
-    except OSError as e:
+    except (OSError, ValueError) as e:
         sys.exit(f"{e}\nClose Thonny and the other Laser Link programs, and check the cable")
 
 

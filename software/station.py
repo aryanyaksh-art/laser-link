@@ -6,6 +6,7 @@ import socket
 import sys
 import threading
 import time
+import traceback
 import webbrowser
 
 import numpy as np
@@ -29,12 +30,14 @@ def is_free(port):
     try:
         serial.serial_for_url(port, exclusive=True).close()
         return True
-    except (OSError, ValueError):
-        return False
+    except (OSError, ValueError) as e:
+        return cp.not_allowed(e)                        # nobody has it, and connecting to it explains what to do
 
 
 class Finder:
     """Connects to the right Pico. With two plugged in, somebody has to say which is which, once"""
+
+    wait = staticmethod(time.sleep)
 
     def __init__(self, port=None, opened=dashboard.real, listed=find_picos, free=is_free):
         self.port, self.opened, self.listed, self.free = port, opened, listed, free
@@ -42,31 +45,44 @@ class Finder:
         self.asked = False                              # asked to choose again, so do not choose by itself
 
     def __call__(self):
-        self.at = self.port or self._find()
+        number = None
+        if self.port:
+            self.at = self.port
+        else:
+            self.at, number = self._find()
         beam = self.opened(self.at)
         try:
             beam.check()
         except OSError as e:
             beam.close()
             raise cp.SetupProblem(str(e))
+        self.chosen = self.chosen or number             # after a cable comes out, only the same one will do
         return beam
 
     def _find(self):
+        """-> (port, the Pico's own number)"""
         picos = self.listed()
         if not picos:
             raise dashboard.Unplugged
         if self.chosen:
-            at = next((port for port, number in picos if number == self.chosen), None)
-            if not at:
+            same = [p for p in picos if p[1] == self.chosen]
+            if not same:
+                picos = [(*p, self.free(p[0])) for p in picos]
+                if any(p[2] for p in picos):            # perhaps it was swapped for another one: ask
+                    raise Choose(picos)
                 raise dashboard.Unplugged
-            return at
+            return same[0]
         if len(picos) > 1:
-            picos = [(*p, self.free(p[0])) for p in picos]
-            free = [p for p in picos if p[2]]                   # the other page has the other one
-            if len(free) != 1 or self.asked:
-                raise Choose(picos)
-            picos = free
-        return picos[0][0]
+            last = None
+            for _ in range(4):                          # the other page may only be looking, which takes it a moment too
+                picos = [(*p, self.free(p[0])) for p in picos]
+                free = [p[:2] for p in picos if p[2]]
+                if len(free) != 1 or self.asked or last not in (None, free):
+                    raise Choose(picos)
+                last, picos = free, [p[:2] for p in picos]
+                self.wait(random.uniform(0.03, 0.2))
+            return free[0]                              # the other page has the other one
+        return picos[0]
 
     def blink(self, number):
         port = next((p for p, n in self.listed() if n == number), None)
@@ -127,7 +143,7 @@ class DemoEar:
                     if time.time() - held > DARK:
                         lit = time.time()
                     held = time.time()
-            except TimeoutError:
+            except socket.timeout:                      # TimeoutError from Python 3.10 on
                 pass
             except ConnectionResetError:                # Windows says this when nobody was at the other end
                 pass
@@ -195,8 +211,6 @@ class Station(dashboard.Meter):
                         self.connect.blink(number)
                     except (cp.SetupProblem, OSError):
                         pass                            # the page shows which ones are in use
-            if not self.viewers:                        # the page just closed
-                self.lit = False
             if not self.beam:
                 self.beam = self.connect()
                 self.beat = time.time()
@@ -215,6 +229,9 @@ class Station(dashboard.Meter):
         except (OSError, ValueError) as e:
             # link.py explains what the Pico did wrong. Anything else means the cable came out
             self.drop("problem" if "Pico" in str(e) else "unplugged", str(e) if "Pico" in str(e) else "")
+        except Exception:                               # without this the page would stand still and say nothing
+            traceback.print_exc()
+            self.drop("problem", "Something went wrong in the program. It is starting over")
         return dashboard.RETRY
 
 

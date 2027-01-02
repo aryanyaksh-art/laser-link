@@ -55,7 +55,7 @@ class SendPage(station.Station):
         if self.typed is not None:
             (message, again), self.typed = self.typed, None
             self.deliver(message, again)
-        elif self.lit:
+        elif self.holding():
             self.beam.hold()
             if not self.now["laser"]:
                 self.tell(state="aiming", text="", laser=True, **self.blank())

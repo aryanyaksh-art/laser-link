@@ -96,7 +96,8 @@ for (const [key, p] of Object.entries(POINTS)) {
   b.onclick = () => post("/point/" + key);
   $("points").append(b);
 }
-const post = path => fetch(path, {method: "POST", headers: {"X-Dashboard": "1"}}).catch(() => {});
+const TAB = Math.random().toString(36).slice(2);    // the laser goes off when the page that turned it on is closed
+const post = path => fetch(path, {method: "POST", headers: {"X-Dashboard": "1", "X-Tab": TAB}}).catch(() => {});
 const reset = () => { low = high = null; range(); };
 const volts = v => v == null ? NONE : v.toFixed(2) + " V";
 const range = () => { $("min").textContent = volts(low); $("max").textContent = volts(high); };
@@ -186,7 +187,7 @@ function draw() {
 }
 
 range(); draw();
-const live = new EventSource("/live");
+const live = new EventSource("/live?" + TAB);
 live.onmessage = e => show(JSON.parse(e.data));
 live.onerror = () => show({...(now || {demo: false, point: null}), state: "stopped", text: "", volts: null, flash: null, measuring: false, laser: now && now.laser !== undefined ? false : undefined});
 </script>

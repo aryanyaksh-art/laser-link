@@ -61,6 +61,11 @@ def listen():
     while not typed.poll(0):
         now = time.ticks_us()
         n = link.heard()
+        if n > 1 << 29 and (quiet or n > 3 << 28):      # the counter would stop at 1 << 30: start it again while it is dark
+            link.deaf()
+            link.listen()
+            print("O")
+            n = sent = seen = 0
         if n != seen:
             seen, changed, quiet = n, now, False
         still = time.ticks_diff(now, changed) > 2000

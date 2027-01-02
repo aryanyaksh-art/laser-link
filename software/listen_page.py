@@ -29,6 +29,7 @@ class ListenPage(station.Station):
     def __init__(self, connect, demo=False):
         super().__init__(connect, demo)
         self.source = self.ear = self.number = None
+        self.last = None                                # the last message, to show again after aiming
         self.fresh = self.bright = self.heard = 0       # when the last block came, since when it is bright, blocks heard so far
 
     def let_go(self):
@@ -46,17 +47,18 @@ class ListenPage(station.Station):
 
     def message(self, data, st):
         self.number = None
-        self.tell(state="arrived", parts=[data.decode("utf-8", "replace")], share=1,
-                  stats={"bytes": len(data), "blocks": st["blocks"], "ppm": st["clock"] * 1e6, "count": len(self.ear.done)})
+        self.last = dict(state="arrived", parts=[data.decode("utf-8", "replace")], share=1,
+                         stats={"bytes": len(data), "blocks": st["blocks"], "ppm": st["clock"] * 1e6, "count": len(self.ear.done)})
+        self.tell(**self.last)
 
     def sensor(self, v):
-        t, state = time.time(), self.now["state"]
+        t, state = time.monotonic(), self.now["state"]
         if self.heard != self.ear.stats["blocks"]:              # repeated ones count too
             self.heard, self.fresh = self.ear.stats["blocks"], t
         if v < LIGHT:
             self.bright = 0
             if state == "aiming":
-                self.tell(state="waiting", text="", n=self.now["n"] + 1, **self.blank())
+                self.tell(**{"state": "waiting", "text": "", "n": self.now["n"] + 1, **self.blank(), **(self.last or {})})
         elif not self.bright or t - self.fresh < 1:             # a long message can be caught lit many times in a row
             self.bright = t
         elif t - self.bright > 0.25 and state != "aiming":
@@ -69,8 +71,8 @@ class ListenPage(station.Station):
     def work(self):
         if not self.source:
             self.source, self.ear, self.heard = oneway.hear(self.beam), oneway.Listener(self.message, self.block), 0
-        until = time.time() + 0.1
-        while time.time() < until:
+        until = time.monotonic() + 0.1
+        while time.monotonic() < until:
             kind, value = next(self.source)
             if kind == "volts":
                 self.sensor(value)

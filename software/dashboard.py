@@ -23,6 +23,8 @@ PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dashboard.html"
 EVERY = 0.08                # seconds between readings
 RETRY = 1.0                 # seconds between tries to find the Pico
 LINGER = 1.0                # seconds the port stays open after the page closes, so a reload keeps it
+LONGEST = 300               # seconds the laser may be held on before the button has to be pressed again
+STALL = 1.0                 # seconds without a hold after which it stays off: the laptop was asleep
 TOP = 3.3                   # volts, the most GP26 can read
 AIMED = 3.0                 # volts on op-amp pin 1 when the laser is on the sensor. About 3.29 is the most it reaches
 
@@ -127,8 +129,10 @@ class Meter(threading.Thread):
     def __init__(self, connect, demo=False):
         super().__init__(daemon=True)
         self.connect, self.beam = connect, None
-        self.viewers, self.left, self.want, self.stopped = 0, 0, False, False
+        self.tabs, self.left, self.want, self.stopped = [], -LINGER, False, False       # tabs: the name of every open page
         self.lit, self.told = False, 0          # lit: the page wants the laser held on. now["laser"] is whether it is
+        self.holder, self.since, self.kept = "", 0, 0       # the page that turned it on, when, and when it was last held
+        self.cut = False                        # the laser was turned off here, not with the button
         self.new = threading.Condition()
         self.now = {"n": 0, "id": 0, "demo": demo, "state": "connecting", "text": "", "volts": None, "good": None, "means": "",
                     "point": "pin1", "measuring": False, "flash": None, "laser": False}
@@ -156,13 +160,29 @@ class Meter(threading.Thread):
         """Nothing else needs the laser now"""
         return self.now["state"] == "live" and not self.want and not self.now["measuring"]
 
-    def press(self, on):
-        """The laser button on the page. -> False if the laser cannot be turned on now"""
+    @property
+    def viewers(self):
+        return len(self.tabs)
+
+    def press(self, on, tab=""):
+        """The laser button on a page. -> False if the laser cannot be turned on now"""
         with self.new:
-            if on and not (self.beam and self.viewers and self.free()):
+            if on and not (self.beam and tab in self.tabs and self.free()):
                 return False
-            self.lit = on
+            if on:
+                self.holder, self.since, self.kept = tab, time.monotonic(), time.time()
+            self.lit, self.cut = on, False
             return True
+
+    def holding(self):
+        """Should the laser be held on now? It goes off, and stays off, once the page that turned it on is closed,
+        after LONGEST, and when the laptop wakes up."""
+        with self.new:
+            t = time.time()                     # this clock also runs while the laptop is asleep
+            if self.lit and (self.holder not in self.tabs or abs(t - self.kept) > STALL or time.monotonic() - self.since > LONGEST):
+                self.lit, self.cut = False, True
+            self.kept = t
+            return self.lit
 
     def dark(self):
         """Stop holding the laser on, and wait until it is off. It stays off until the button is pressed again."""
@@ -179,7 +199,7 @@ class Meter(threading.Thread):
         return True
 
     def watched(self):
-        return self.viewers > 0 or time.time() - self.left < LINGER
+        return self.viewers > 0 or time.monotonic() - self.left < LINGER
 
     def step(self):
         """One reading, or one try to connect. -> seconds to wait"""
@@ -196,7 +216,7 @@ class Meter(threading.Thread):
                 self.want = False
                 self.dark()
                 self.tell(measuring=False, flash=flashes(self.beam))
-            held = self.lit
+            held = self.holding()
             if held:
                 self.beam.hold()
             else:
@@ -231,6 +251,11 @@ def handler(meter):
             """Only answer this computer's own page, not another website that points at this address"""
             return self.headers.get("Host", "").rsplit(":", 1)[0] in ("127.0.0.1", "localhost")
 
+        def elsewhere(self):
+            """Did another website open this? Its page would count as ours, and keep the Pico busy"""
+            return self.headers.get("Sec-Fetch-Site", "none") not in ("none", "same-origin") \
+                or self.headers.get("Origin", "http://" + self.headers["Host"]) != "http://" + self.headers["Host"]
+
         def reply(self, code, body=b"", kind="text/plain"):
             self.send_response(code)
             self.send_header("Content-Type", kind + "; charset=utf-8")
@@ -247,8 +272,8 @@ def handler(meter):
                     page = f.read()
                 points = {k: {"name": p["name"], "about": p["about"], "marks": p["marks"]} for k, p in POINTS.items()}
                 self.reply(200, page.replace("/*POINTS*/{}", json.dumps(points)).encode(), "text/html")
-            elif self.path == "/live":
-                self.live()
+            elif self.path.split("?")[0] == "/live":
+                self.reply(403) if self.elsewhere() else self.live(self.path.partition("?")[2])
             else:
                 self.reply(404)
 
@@ -256,7 +281,7 @@ def handler(meter):
             """Answers /laser/on and /laser/off. -> False if this is another address"""
             if self.path not in ("/laser/on", "/laser/off"):
                 return False
-            self.reply(204 if meter.press(self.path == "/laser/on") else 409)
+            self.reply(204 if meter.press(self.path == "/laser/on", self.headers.get("X-Tab", "")) else 409)
             return True
 
         def do_POST(self):
@@ -274,14 +299,14 @@ def handler(meter):
             else:
                 self.reply(404)
 
-        def live(self):
-            """Send every new reading until the page is closed"""
+        def live(self, tab):
+            """Send every new reading until the page is closed. tab: the name the page gave itself"""
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             with meter.new:
-                meter.viewers += 1
+                meter.tabs.append(tab)
             last = -1
             try:
                 while not meter.stopped:
@@ -295,7 +320,8 @@ def handler(meter):
                 pass
             finally:
                 with meter.new:
-                    meter.viewers, meter.left = meter.viewers - 1, time.time()
+                    meter.tabs.remove(tab)
+                    meter.left = time.monotonic()
     return Handler
 
 

@@ -108,7 +108,8 @@ const ROLE = {
 };
 const words = s => (ROLE[s.role] || {})[s.state] || STATE[s.state];
 let now = {state: "connecting", parts: [], demo: false}, shown = [], key = "", sent = null;
-const post = (path, body) => fetch(path, {method: "POST", headers: {"X-Dashboard": "1"}, body}).catch(() => ({ok: false}));
+const TAB = Math.random().toString(36).slice(2);    // the laser goes off when the page that turned it on is closed
+const post = (path, body) => fetch(path, {method: "POST", headers: {"X-Dashboard": "1", "X-Tab": TAB}, body}).catch(() => ({ok: false}));
 
 // Whole letters and emoji, or whole words when there are very many. null stands for a piece that is missing.
 const letters = new Intl.Segmenter(undefined, {granularity: "grapheme"});
@@ -212,12 +213,11 @@ function picos(s) {
   $("pico").hidden = !s.role || !s.port || s.demo || s.state === "choose" || s.state === "stopped";
   $("pico").textContent = "Pico on " + s.port;
   $("pico").title = "Use another Pico";
-  const list = JSON.stringify(s.picos || []);
-  if (s.state !== "choose" || $("picos").dataset.list === list) return;
+  const list = s.state === "choose" ? JSON.stringify(s.picos) : "";       // forgotten when it is over, so that it is drawn again next time
+  if ($("picos").dataset.list === list) return;
   $("picos").dataset.list = list;
+  if (!list) return;
   const use = p => { localStorage.setItem(REMEMBER(), p.number); post("/choose", p.number); };
-  const known = s.picos.find(p => p.free && p.number === localStorage.getItem(REMEMBER()));
-  if (known) return use(known);
   $("picos").replaceChildren(...s.picos.map(p => {
     const row = Object.assign(document.createElement("div"), {className: "pico"}), name = document.createElement("span");
     name.append(p.port, Object.assign(document.createElement("small"), {textContent: p.free ? "Number ends in " + p.number.slice(-4) : "In use by another page or program"}));
@@ -227,6 +227,8 @@ function picos(s) {
     row.append(name, button("Blink", "Blink the Pico on " + p.port, () => post("/blink", p.number)), choose);
     return row;
   }));
+  const known = s.picos.find(p => p.free && p.number === localStorage.getItem(REMEMBER()));
+  if (known) use(known);
 }
 
 let drawn = "";
@@ -276,7 +278,7 @@ document.querySelector("form").onsubmit = async e => {
 };
 new ResizeObserver(fit).observe($("stage"));
 show({state: "connecting", text: "", parts: [], n: 0, busy: false, beam: null, demo: false});
-const live = new EventSource("/live");
+const live = new EventSource("/live?" + TAB);
 live.onmessage = e => show(JSON.parse(e.data));
 live.onerror = () => show({...now, state: "stopped", text: "", parts: [], stats: null, busy: false, beam: null, laser: now.laser === undefined ? undefined : false});
 </script>

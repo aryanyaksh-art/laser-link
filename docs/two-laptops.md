@@ -93,6 +93,8 @@ The sender sends every message 3 times and can't know whether it arrived. If the
 | `Plug the Pico in` | Another USB cable. Some only charge |
 | `Another program is using` | Close Thonny, or any other page or check that uses this Pico |
 | `This Pico has old files` | Copy both files to it again, as in part 1 |
+| `This user may not open` (Linux) | Run `sudo usermod -aG dialout $USER`, then log out and in again |
+| The laser went off by itself | It does that after 5 minutes, when the laptop slept, and when the page that turned it on is closed. Turn it on again |
 | The message does not arrive | Check the voltage: below 0.6 V in the dark, above 3 V with the laser on |
 | `bursts of light could not be read` | The light arrives, but too weak or too strong. Aim again |
 | The page says `Stopped` | The program was closed. Run the command again |
