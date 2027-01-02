@@ -38,12 +38,15 @@ from link import Pico, find_picos
 # step sizes in edgecode.STEPS, or below 0 how often finer.py halves 0.2 us. In simulation, good up to about 200, 60, 35, 20 and 9 ns of wobble
 SETTINGS = {"safe": 5, "quick": 2, "fast": 0, "faster": -1, "fastest": -2}
 NAMES = list(SETTINGS)
+AUTO = "auto"               # for the sender: the message once at FIRST, for a steady beam, and its spare parts at the safe setting, for any other
+FIRST = "faster"            # its blocks have room for the parts of the safe setting, so each can fill the holes of the other
 ROUNDS = 3                  # light for each message, in times what it takes to send it once. After the first time come spare parts (spare.py)
 PER_BURST = 3               # blocks per burst. finer.py has its own number
 REPAIR = blocks.MORE        # repair bytes per block. Nobody can report a bad beam, so it is always the larger amount
 HEAD = 8                    # bytes at the start of every block: message number (2), its kind (2 bits), blocks in it (14 bits), check of the whole message (4)
 KINDS = "text", "file", "picture"
 MOST_BLOCKS = (1 << 14) - 1
+SHORT = 30                  # blocks. Shorter messages gain nothing from a fast first try
 TRAINING = 8                # training bursts of one block in front of each message, for the settings that need them
 AFRESH = 250                # bursts, about 4 s, after which a long message is trained for again. Somebody may have bumped the laser
 PAUSE = 5000                # ticks of dark after a burst: 1 ms
@@ -69,7 +72,7 @@ def per_burst(setting):
 
 def room(setting):
     """Bytes of the message in each block"""
-    return code(setting).payload - HEAD
+    return code("safe" if setting == AUTO else setting).payload - HEAD
 
 
 # --- sending ---
@@ -84,16 +87,30 @@ def _trained(k):
     return k.fine is not None or k.step < 4
 
 
+def _steps(total, setting, rounds):
+    """-> [(setting, number of the first block, blocks)] for a message of this many blocks"""
+    auto, out, first = setting == AUTO, [], 0
+    for i, n in enumerate(_rounds(total, rounds)):
+        if total == 1:                                      # its spares would all be the same. This way programs from before spare.py read it too
+            first = 0
+        out.append(((FIRST if i == 0 and total >= SHORT and rounds > 1 else "safe") if auto else setting, first, n))
+        first += n
+    if out[0][0] != out[-1][0]:                             # the fast try saved this much light. It goes into sending some parts once more
+        out.append(("safe", 0, max(0, int(0.4 * total) - 20)))
+    return out
+
+
 def count(size, setting="safe", rounds=ROUNDS):
     """How many bursts a message of this many bytes takes"""
-    k = code(setting)
-    n = sum(-(-n // per_burst(setting)) for n in _rounds(max(1, -(-size // room(setting))), rounds))
-    return n + TRAINING * -(-n // AFRESH) * _trained(k)
+    out = collections.Counter()
+    for s, _, n in _steps(max(1, -(-size // room(setting))), setting, rounds):
+        out[s] += -(-n // per_burst(s))
+    return sum(n + TRAINING * -(-n // AFRESH) * _trained(code(s)) for s, n in out.items())
 
 
 def plan(message, number, setting="safe", rounds=ROUNDS, kind="text"):
     """Gives (what it is, pulses, us in the air, with the pause) for every burst. What it is: "training" or "message" """
-    k, size = code(setting), room(setting)
+    size = room(setting)
 
     def made(what, k, some):
         burst = k.burst(some)
@@ -104,23 +121,21 @@ def plan(message, number, setting="safe", rounds=ROUNDS, kind="text"):
     def training():
         slow = code("safe")
         for i in range(TRAINING):
-            which = bytes([0, 0, 0, 0, NAMES.index(setting), 0, 0, 0])      # "a message of 0 blocks", and the setting to expect
+            which = bytes([0, 0, 0, 0, NAMES.index(s), 0, 0, 0])      # "a message of 0 blocks", and the setting to expect
             yield made("training", slow, [slow.blocks.make(i, True, which + os.urandom(slow.payload - HEAD))])
     parts = [message[i:i + size] for i in range(0, len(message), size)] or [b""]
     if len(parts) > MOST_BLOCKS:
         raise ValueError("too long for one message")
     head = number.to_bytes(2, "big") + (KINDS.index(kind) << 14 | len(parts)).to_bytes(2, "big") + binascii.crc32(message).to_bytes(4, "big")
-    first, more, n_sent = 0, spare.make(parts), 0
-    for n in _rounds(len(parts), rounds):
-        if len(parts) == 1:                             # its spares would all be the same. This way programs from before spare.py read it too
-            first = 0
-        for i in range(first, first + n, per_burst(setting)):
-            if n_sent % AFRESH == 0 and _trained(k):
+    more, n_sent = spare.make(parts), collections.Counter()
+    for s, first, n in _steps(len(parts), setting, rounds):
+        k = code(s)
+        for i in range(first, first + n, per_burst(s)):
+            if n_sent[s] % AFRESH == 0 and _trained(k):
                 yield from training()
-            n_sent += 1
+            n_sent[s] += 1
             yield made("message", k, [k.blocks.make(j, j == len(parts) - 1, head + (parts[j] if j < len(parts) else more(j - len(parts))))
-                                      for j in range(i, min(i + per_burst(setting), first + n))])
-        first += n
+                                      for j in range(i, min(i + per_burst(s), first + n))])
 
 
 def bursts(*a, **kw):
@@ -151,28 +166,25 @@ class Sender:
 
 
 # --- receiving ---
-def clock_ratio(on, off, step_us, last=None):
+def clock_ratio(on, off, step_us):
     """-> (by how much the sender's clock looks slow, as a share: 1e-4 is 100 parts per million; how well the edges line up, 0 to 1).
     Edges land on the sender's grid, so the right ratio is the one where they all sit the same way between two lines.
-    last: the ratio of the burst before. Clocks drift slowly, so it is tried first."""
+    Each edge is an arrow that turns once per step. The wrong clock makes the arrows turn slowly along the burst, and a Fourier
+    transform finds how often they turn."""
     t0, span = on[0], off[-1] - on[0]
-    most = WIDEST * span / step_us                          # steps gained over the whole burst
+    most = WIDEST * span / step_us                          # turns over the whole burst
     if most < 0.25:
         return 0.0, 1.0
-    turns = np.linspace(-most, most, 2 * int(np.ceil(4 * most)) + 1)
-    a, b = (on - t0) / span, (off - t0) / span
-    def size(turns):
-        return sum(np.abs(np.exp(2j * np.pi * (np.outer(np.ones(len(turns)), (t - t0) / step_us) - np.outer(turns, s))).sum(1))
-                   for t, s in ((on, a), (off, b)))
-    if last is not None:
-        turns = last * span / step_us + np.linspace(-1, 1, 9)
-    best = turns[size(turns).argmax()]
+    arrows = [(np.exp(2j * np.pi * (t - t0) / step_us), (t - t0) / span) for t in (on, off)]
+    n = 1 << int(np.ceil(np.log2(16 * most + 16)))
+    def rough(z, s):                                        # for every quarter turn, with the edges sorted into n places
+        at = np.round(s * n).astype(int)
+        return np.abs(np.fft.fft(np.bincount(at, z.real, n + 1) + 1j * np.bincount(at, z.imag, n + 1), 4 * n))
+    sizes, k = sum(rough(*a) for a in arrows), int(4 * most) + 1
+    best = (np.concatenate((sizes[-k:], sizes[:k + 1])).argmax() - k) / 4
     near = best + np.linspace(-0.25, 0.25, 21)
-    sizes = size(near)
-    together = float(sizes.max() / (len(on) + len(off)))
-    if last is not None and together < 0.75:                # above that, no other ratio can be as good
-        return clock_ratio(on, off, step_us)
-    return float(near[sizes.argmax()] * step_us / span), together
+    sizes = sum(np.abs(np.exp(-2j * np.pi * np.outer(near, s)) @ z) for z, s in arrows)
+    return float(near[sizes.argmax()] * step_us / span), float(sizes.max() / (len(on) + len(off)))
 
 
 def edges(runs):
@@ -307,7 +319,7 @@ class Listener:
     def _try(self, setting, on, off):
         k = code(setting)
         a, b = (on, off) if setting == "safe" else self.fix(on, off)
-        clock, together = clock_ratio(a, b, k.step_us, self.clock)
+        clock, together = clock_ratio(a, b, k.step_us)
         if k.step > 1 and together < 0.25:                  # these edges are on no grid. With 0.2 us steps it is hard to tell
             return False
         a, b = a[0] + (a - a[0]) * (1 - clock), a[0] + (b - a[0]) * (1 - clock)
@@ -441,7 +453,7 @@ def main():
     ap.add_argument("job", choices=("aim", "listen", "send"))
     ap.add_argument("message", nargs="*")
     ap.add_argument("--port", help="the Pico's serial port, found automatically if left out")
-    ap.add_argument("--setting", choices=SETTINGS, default="safe")
+    ap.add_argument("--setting", choices=[*SETTINGS, AUTO], default="safe")
     ap.add_argument("--rounds", type=int, default=ROUNDS, help=f"light for the message, in times what it takes to send it once. The rest is spare parts (default {ROUNDS})")
     a = ap.parse_args()
     port = a.port
