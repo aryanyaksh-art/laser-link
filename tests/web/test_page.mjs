@@ -2,6 +2,7 @@
 // node test_page.mjs               with two pretend Picos
 // node test_page.mjs --emulated    with the two emulated Picos of tests/emulator/two.ts, which must be running. They are slow.
 //                                  --emulated=fine, when two.ts runs with --jitter=4, tries every setting instead
+//                                  --emulated=auto sends a file at the auto setting. With --jitter=150 its fast try cannot be read
 //                                  --emulated=blocked when two.ts runs with --drop=1, as if a card were in the beam
 // --pictures=folder saves what the pages look like.  CHROME=path says where the browser is
 import assert from "assert/strict";
@@ -254,6 +255,12 @@ const tests = {
     async "a very long text does not stop the page"() {
       const took = await listener.get("(() => { const t = performance.now(); show({state: 'arrived', n: 999, kind: 'text', parts: ['many words '.repeat(50000)], text: 'x'}); return performance.now() - t; })()");
       assert.ok(took < 1500, took + " ms");
+      // more of it comes while somebody reads: the place they are at stays, and the next message starts at its top
+      for (const words of ["many words ", "a few words "]) {
+        const at = await listener.get(`(() => { const say = (n, k) => show({state: 'arriving', n, kind: 'text', parts: ['${words}'.repeat(k)], text: 'x'}); say('${words}', 800); box.scrollTop = 300; say('${words}', 820); const a = box.scrollTop; say('next', 800); return [a, box.scrollTop]; })()`);
+        assert.deepEqual(at, [300, 0]);
+      }
+      await listener.get("show({state: 'arrived', n: 999, kind: 'text', parts: ['many words '.repeat(50000)], text: 'x'})");
       assert.equal(await listener.get("$('message').textContent.length"), 550000);
       await listener.press("back"); await listener.press("listener"); await listener.state("waiting");
     },
@@ -271,13 +278,35 @@ const tests = {
       air.wobble = 0.03;
       await sender.get("ow.plan = usual, 0");
     },
+    async "another speed: the other page reads it without being told, and the page keeps the choice"() {
+      const {wobble} = air;
+      air.wobble = 0.004;                               // the finest needs steady light
+      const photo = async () => { await sender.get("photo(300, 200).then(f => attach([f]))"); await listener.until("now.state + now.kind + now.save?.data.length", x => /^arrivedpicture/.test(x), 20); await sender.state("sent"); };
+      const choose = async s => { await sender.get(`$("speed").value = "${s}", $("speed").dispatchEvent(new Event("change")), 0`); assert.equal(await sender.get("location.search"), s === "safe" ? "" : "?setting=" + s); };
+      await photo();                                    // cut up for the safe setting, and sent again after choosing one with bigger blocks
+      await choose("fastest"); assert.ok(await sender.get("[...ow.plan(new Uint8Array(3), 0, speed)].at(-1).pulses.flat().some(x => x * 2 % 1)"), "quarter ticks");
+      const before = await listener.get("now.n");
+      await sender.press("again"); await sender.state("sending"); await sender.state("sent");
+      assert.deepEqual(await listener.get("[now.n, now.state]"), [before, "arrived"]);
+      for (const s of ["fastest", "quick", "auto", "safe"]) { await choose(s); await sender.send("at " + s); await listener.shows("at " + s); await sender.state("sent"); }
+      await choose("faster"); await photo(); await choose("safe");
+      air.wobble = wobble;
+    },
+    async "a message can be copied, all of it"() {
+      const words = "To copy: \u{1F680} " + TEXT;
+      await sender.send(words); await listener.shows(words); await sender.state("sent");
+      await listener.get("Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {writeText: async t => { window.clip = t; }}}), 0");
+      await listener.press("copy"); await listener.until("$('copy').textContent + clip", eval(`x => x === ${JSON.stringify("Copied" + words)}`));
+      await listener.until("$('copy').textContent", x => x === "Copy");
+      await listener.get("delete navigator.clipboard, 0");
+    },
     async "auto, chosen in the address: the fast try is lost, and the spare parts at the safe setting bring all of it"() {
       const t = await Tab.open("sender", "", PAGE);
       await t.call("Page.navigate", {url: pathToFileURL(PAGE).href + "?setting=auto"});
-      await t.until("location.search + (typeof SETTING === 'undefined' ? '' : SETTING)", x => x === "?setting=autoauto");
+      await t.until("location.search + (typeof speed === 'undefined' ? '' : speed + $('speed').value)", x => x === "?setting=autoautoauto");
       await sender.press("back"); await sender.shows("Laser Link");
       await t.press("sender"); await t.state("ready");
-      const from = air.sent, [fast, all] = await t.get("(b => [b.findLastIndex(x => x.pulses.some(p => p.some(y => y % 1))) + 1, b.length])([...ow.plan(pic.fileMessage('auto.bin', new Uint8Array(12000)), 0, SETTING, ow.ROUNDS, 'file')])");
+      const from = air.sent, [fast, all] = await t.get("(b => [b.findLastIndex(x => x.pulses.some(p => p.some(y => y % 1))) + 1, b.length])([...ow.plan(pic.fileMessage('auto.bin', new Uint8Array(12000)), 0, speed, ow.ROUNDS, 'file')])");
       assert.ok(fast > 8 && all > 2 * fast, `${fast} of ${all} are fast`);
       air.card = n => n - from < fast;
       await t.get("window.bytes = crypto.getRandomValues(new Uint8Array(12000)), attach([new File([bytes], 'auto.bin')])");
@@ -581,7 +610,7 @@ const tests = {
       await t.until("!!navigator.serviceWorker.controller", x => x);
       await stop();
       await t.call("Page.navigate", {url: `http://127.0.0.1:${port}/?setting=quick`});
-      await t.until("location.search + (window.SETTING ?? SETTING) + now.state", x => x === "?setting=quickquickhome");
+      await t.until("location.search + speed + now.state", x => x === "?setting=quickquickhome");
       fs.appendFileSync(path.join(site, "index.html"), "<i id=newer></i>");
       server = await serve(port);
       await t.call("Page.navigate", {url: `http://127.0.0.1:${port}/`});
@@ -603,14 +632,14 @@ const tests = {
         picture: ["listen", "{state: 'arrived', kind: 'picture', n: 7, parts: [], picture: pic.draw(new Map([[0, new Uint8Array([50, 40, 30, 0, 0, 255, 0])]]), 2)[0], save: {name: 'picture.jpg', data: new Uint8Array(1)}, text: 'Arrived by light', bits: ['6 blocks, all checked', '12:34:56 PM']}"],
         file: ["listen", "{state: 'arrived', kind: 'file', n: 8, parts: ['a-long-file-name-without-any-spaces-in-it-at-all-2027.tar.gz'], map: '9'.repeat(300), save: {name: 'x', data: new Uint8Array(1)}, text: 'Arrived by light. Open it only if you trust who sent it.', bits: ['999 KB', '6,000 blocks, all checked', '12:34:56 PM']}"],
         going: ["send", "{state: 'sending', kind: 'file', n: 9, parts: ['a-long-file-name-without-any-spaces-in-it-at-all-2027.tar.gz'], text: 'Sending', bits: ['999 KB', '50% sent'], retry: 'Stop sending'}"],
-        arrived: ["listen", `{state: 'arrived', parts: ['${TEXT}'], text: 'Arrived by light', bits: ['6 blocks, all checked']}`]};
+        arrived: ["listen", `{state: 'arrived', kind: 'text', n: 10, parts: ['${TEXT}'], text: 'Arrived by light', bits: ['6 blocks, all checked']}`]};
       const wrong = [];
       for (const [width, height] of [[320, 568], [375, 667], [667, 375], [640, 360], [1920, 1080], [320, 256]]) {
         await t.call("Emulation.setDeviceMetricsOverride", {width, height, deviceScaleFactor: 2, mobile: width < 700});
         for (const [name, [job, state]] of Object.entries(states)) {
           await t.get(`job = ${JSON.stringify(job)}, show(${state}), $("typed").value = ${JSON.stringify(name === "ready" ? "one\ntwo\nthree\nfour" : "")}, ready(), new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
           const bad = await t.get(`(() => {
-            const seen = ["job", "blink", "back", "message", "picture", "map", "line", "sender", "listener", "save", "again", "attach", "typed", "send", "laser", "safety"].map(id => [id, $(id).getBoundingClientRect()]).filter(([, r]) => r.width && r.height), bad = [];
+            const seen = ["job", "blink", "back", "message", "picture", "map", "line", "sender", "listener", "save", "again", "attach", "typed", "send", "laser", "speed", "copy", "safety"].map(id => [id, $(id).getBoundingClientRect()]).filter(([, r]) => r.width && r.height), bad = [];
             if (document.documentElement.scrollWidth > innerWidth) bad.push("wider than the window");
             if (innerHeight > 300 && document.documentElement.scrollHeight > innerHeight) bad.push("taller than the window");
             for (const [id, r] of seen) if (r.left < 0 || r.top < 0 || r.right > innerWidth + 16 || r.bottom > Math.max(innerHeight, document.documentElement.scrollHeight)) bad.push(id + " is cut off");
@@ -668,6 +697,20 @@ if (emulated === "blocked") {
     await sender.until("now.state + now.kind", x => x === "sentpicture");
     await sleep(8000);
     assert.deepEqual([await listener.text(), await listener.get("now.n")], ["Waiting for a message", undefined]);
+  };
+}
+if (emulated === "auto") {
+  for (const name of Object.keys(tests).slice(2)) delete tests[name];
+  tests["auto, through the Pico's own program"] = async () => {
+    await sender.press("back"); await sender.shows("Laser Link");
+    await sender.call("Page.navigate", {url: pathToFileURL(PAGE).href + "?setting=auto"});
+    await sender.until("location.search + (typeof speed === 'undefined' ? '' : speed)", x => x === "?setting=autoauto");
+    await sender.press("sender"); await sender.state("ready");
+    await sender.get("window.bytes = crypto.getRandomValues(new Uint8Array(5000)), attach([new File([bytes], 'auto.bin')])");
+    await listener.until("now.state", x => x === "arrived", 400);
+    console.log("     whole when the sending page says: " + await sender.get("now.state + ' ' + $('line').textContent"));
+    assert.ok(await listener.get("[...now.save.data].join()") === await sender.get("bytes.join()"), "the same bytes");
+    await sender.until("now.state", x => x === "sent", 400);
   };
 }
 if (emulated === "fine") {

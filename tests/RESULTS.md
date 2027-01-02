@@ -314,35 +314,39 @@ The 8 that got lost were one bug. If the laser was moved after a message at `saf
 
 | Test | Result |
 |---|---|
-| Same bursts as the Python, flash for flash (`web/test_web.py`) | Pass. 3,581 of 3,581, at all five settings and `auto`, with spare parts and repeated training |
+| Same bursts as the Python, flash for flash (`web/test_web.py`) | Pass. 3,781 of 3,781, at all five settings and `auto`, with spare parts, repeated training, and messages sent up to six times over |
+| Same answer as the Python to odd messages: parts that change size, or a last part that could have more than one length | Pass. 191 messages the same. 182 came whole, and none came out wrong |
 | Python to the page and the page to Python, with 30% of the message's bursts lost, in simulated light | Pass. Text, a picture and a file arrived whole both ways at all five settings and `auto`. The longest file was 90,000 bytes |
-| Same answer as the Python on damaged bursts: flashes lost, blocked, false, or cut off at the ends | Pass. 250 of 250, and 4,800 more in a longer run, also when part or all of a burst could not be read |
+| Same answer as the Python on damaged bursts: flashes lost, blocked, false, or cut off at the ends | Pass. 250 of 250. In a longer run 4,799 of 4,800: one burst at the edge of what can be read was read by the page and not by the Python, and was right |
 | Same holes filled from spare parts as the Python, in any order, with parts twice, and with wrong ones | Pass. 180 messages, of 1 to 260 parts |
 | Same messages heard as the Python, with 0, 2 and 5% of flashes lost and two clocks that disagree | Pass. 21 of 21 runs, and 4 of 4 with a bumped laser in the middle |
 | Same picture message as the Python from the same pixels, and the same JPEG back, byte for byte, whole, with pieces missing and with nonsense in them | Pass. 40 pictures packed, 371 drawn |
 | Same file message and same safe file names as the Python | Pass. 12 files, and 217 messages made to cause trouble |
-| From one Chrome window to another, with stand-in Picos (`web/test_page.mjs`) | Pass. Text, pictures and files, also with 5% of flashes lost, a card in the beam, light too shaky to read, a Pico pulled out in the middle or not answering, old Pico files, Picos with the files from before the two finest settings, two Picos and two pages on one computer, 5,000 letters, Arabic, Hindi and emoji, keyboard only, and no internet |
+| From one Chrome window to another, with stand-in Picos (`web/test_page.mjs`) | Pass. Text, pictures and files, also with 5% of flashes lost, a card in the beam, light too shaky to read, a Pico pulled out in the middle or not answering, old Pico files, Picos with the files from before the two finest settings, two Picos and two pages on one computer, 5,000 letters, Arabic, Hindi and emoji, keyboard only, a speed changed between messages, copying a message, and no internet |
 | A picture with a third of its bursts lost | Pass. Spare parts filled every hole |
 | A picture with a card in the beam part of the time, and all its spare parts blocked | Pass. Every 16 x 16 square was either the one that was sent or dark. Sending again filled in the rest |
 | Every state of the page at six window sizes, from a phone to a big screen, and zoomed to 400% | Pass. Nothing is cut off or overlaps |
 | The same with two emulated Picos running the real Pico program, 2% of flashes lost, 30 ns of wobble | Pass. 7 short messages, one of 1,000 characters, a picture, and a file of 1,500 bytes |
 | All five settings with the emulated Picos, 2% of flashes lost, 4 ns of wobble | Pass |
+| A file of 5,000 bytes at `auto` with the emulated Picos, 2% of flashes lost | Pass. Arrived byte for byte, with 4 ns of wobble and with 150 ns, where the fast try cannot be read |
+| Emulated Picos with the wrong files: the very first Laser Link files, the ones from before the two finest settings, and no program at all | Pass. The page names what is wrong and the command that fixes it. The second kind still sends at `safe` |
 | Text, a picture and a file with every flash blocked | Pass. Nothing was shown |
-| The laser after a double click on its button, and after clicks while a message starts (stand-in Picos, and one double click on an emulated Pico) | Pass, after a fix. **Before it, a double click on "Turn laser off" left the laser on while the page said it was off** |
+| The laser after a double click on its button, and after clicks while a message starts (stand-in Picos) | Pass, after a fix. **Before it, a double click on "Turn laser off" left the laser on while the page said it was off** |
 | A review of the code by a separate AI agent that did not write it | 11 faults found and reproduced, all fixed. Each now has a test |
-| Page closed while the laser is on, with the real Pico program on an emulated Pico, one run each | Pass. The last light came 0.08 s after closing in the middle of a file, and 0.21 s after closing while aiming |
+| Turning the laser off, with the real Pico program on an emulated Pico | Pass. It went off every time and stayed off for the half second we watched. Longest wait: 0.23 s after closing the page while aiming (11 times), 0.08 s after closing it in the middle of a file (12 times), and 0.23 s after a double click on "Turn laser off" (11 times) |
+| Texts of 10,000 and 90,000 letters, in a laptop-sized and a phone-sized window (stand-in Picos) | Pass. 20-pixel letters in lines of at most 680 pixels, one scroll bar, and the whole text arrives. The page never stood still for more than 0.07 s. It was 0.5 s at 9,990 letters before a fix |
 
 - **Speed:** reading keeps up with the light at every setting, measured at the most wobble each one takes. Simulated light, 30,000 bytes, decoding alone in Node on our laptop:
 
   | Setting | Wobble | Burst lasts | Reading it takes | With 2% of flashes lost |
   |---|---|---|---|---|
-  | `safe` | 200 ns | 21 ms | 2.7 ms | 2.6 ms |
-  | `quick` | 60 ns | 16 ms | 2.7 ms | 2.9 ms |
-  | `fast` | 35 ns | 16 ms | 3.6 ms | 4.3 ms |
-  | `faster` | 20 ns | 16 ms | 5.6 ms | 12.9 ms |
-  | `fastest` | 9 ns | 16 ms | 7.9 ms | 9.7 ms |
+  | `safe` | 200 ns | 21 ms | 2.0 ms | 2.0 ms |
+  | `quick` | 60 ns | 16 ms | 2.0 ms | 2.2 ms |
+  | `fast` | 35 ns | 16 ms | 2.9 ms | 3.5 ms |
+  | `faster` | 20 ns | 16 ms | 4.8 ms | 13.9 ms |
+  | `fastest` | 9 ns | 16 ms | 6.6 ms | 9.3 ms |
 
-  The slowest single burst took 0.15 s. At `auto` with 150 ns of wobble, where the fast try cannot be read, the page fell 0.7 s behind for a moment and had caught up by the end. The USB cable and a slower computer add to this.
+  The slowest single burst took 0.13 s, and the page was never more than 0.2 s behind, also at `auto` with 150 ns of wobble, where the fast try cannot be read. The USB cable and a slower computer add to this.
 - Getting a picture ready takes up to about 0.2 s, and drawing it from what has arrived 1 to 2 ms, also in Node.
 - The stand-in and emulated Picos replace the browser's USB connection too. The browser's own list of Picos has not been tried.
 
@@ -403,7 +407,7 @@ Follow the [build guide](../docs/build-guide.md). It has pictures and a check fo
 - Edge code: in `software/`, run `python test_edgecode.py`. In `link/`, run `python edge_limits.py`, `python edge_blocked.py`, `python repair_amount.py` and `python edge_wrong.py` (one to two minutes each)
 - Easiest: open `tests/check_our_results.ipynb` in Google Colab and choose Run all. It holds all the code it needs, runs the tests, and compares its numbers with ours. Run from an empty folder on 2027-01-02, 21 of 21 matched. It has not been run on Colab itself yet. After changing the code, rebuild it with `python tests/make_notebook.py`
 - Emulator: in `emulator/`, run `npm install`, download the v1.22.0 Pico firmware (.uf2) from micropython.org, then `npx tsx run.ts <firmware.uf2> ../../software/pico/laser_link.py test_edge.py`
-- Browser page: `python web/test_web.py` and `node web/test_page.mjs`. For emulated Picos, start `two.ts` in `emulator/` with `--ppm=60 --jitter=30 --drop=0.02`, wait until both say ready, then add `--emulated`. For every setting use `--jitter=4` and `--emulated=fine`. For a blocked beam use `--drop=1` and `--emulated=blocked`
+- Browser page: `python web/test_web.py` and `node web/test_page.mjs`. For emulated Picos, start `two.ts` in `emulator/` with `--ppm=60 --jitter=30 --drop=0.02`, wait until both say ready, then add `--emulated`. For every setting use `--jitter=4` and `--emulated=fine`. For `auto` use `--jitter=4` or `150` and `--emulated=auto`. For a blocked beam use `--drop=1` and `--emulated=blocked`
 - Circuit: in `circuit/`, run `npm install`, then `node circuit.mjs driver` (or `power`, `light`, `laser`, `cap`, `wire`)
 - Repair code: in `software/`, run `python test_codec.py`
 - Both pages at random, as long as you like: in `software/`, run `python stress_pages.py --minutes 10`

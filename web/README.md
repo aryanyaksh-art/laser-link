@@ -4,7 +4,7 @@ One page that sends or receives messages, pictures and files with a Laser Link P
 
 <p align="center"><img src="../docs/images/web-page.png" alt="Two browser windows. One sent HELLO EARTH, the other shows HELLO EARTH, arrived by light" width="100%"></p>
 
-**Checked with emulated and stand-in Picos. Not yet run on the real ones.** The picture is from a stand-in run.
+**Checked with emulated and stand-in Picos. Not yet run on the real ones: [try it, step by step](try-it.md).** The picture is from a stand-in run.
 
 ## Use it on a new computer
 
@@ -14,7 +14,7 @@ One page that sends or receives messages, pictures and files with a Laser Link P
 4. Press **Send** or **Listen**, pick the Pico in the list, and press **Connect**.
 5. Two Picos on one computer? Open the page twice, in two windows. Press **Blink** to see which Pico a page is using.
 6. To aim, press **Turn laser on** on the sending computer. Move the laser until the listening computer says it is aimed.
-7. Type a message and press Enter. Shift+Enter starts a new line.
+7. Type a message and press Enter. Shift+Enter starts a new line. On the other computer, **Copy** copies it.
 8. To send a picture or a file, press **+**, drop it on the page, or paste it. It is sent straight away, and **Stop sending** ends it. If you close the page, the laser goes off by itself.
 9. On the other computer a picture fills in as it arrives. Press **Save picture** or **Save file** to keep it.
 
@@ -26,12 +26,12 @@ One page that sends or receives messages, pictures and files with a Laser Link P
 |---|---|
 | `Some of this page is missing` | The page was opened from inside the zip. Extract the whole folder first |
 | `This browser can't reach the Pico` | Use Chrome, Edge or Firefox on a computer, and open `index.html` from the folder or from an `https://` address |
-| No Pico in the list | Another USB cable. Some only charge |
+| No Pico in the list | Another USB cable. Some only charge. A new Pico only shows up once it has [MicroPython](../docs/build-guide.md#set-up-once) |
 | `Another program or tab is using this Pico` | Close Thonny, the Python pages, or the other tab |
 | `This computer has more than one Pico` | After a replug the browser can't tell them apart. Press **Choose the Pico** |
 | The laser does not turn on | This page may have the listening Pico. Press **Blink** to check, and **Change** to pick again |
-| `This Pico has old Laser Link files` or `no Laser Link program` | Copy `laser_link.py` and `main.py` to it, as in the [build guide](../docs/build-guide.md#set-up-once) |
-| `too old for this speed setting` | `faster`, `fastest` and `auto` need the newest two files on the Pico. Copy them, or take `?setting=` out of the address |
+| `This Pico has old Laser Link files` or `no Laser Link program` | On a computer with Python, run `python put_program.py` in the `software` folder, with the Pico plugged in. It puts the newest files on it. Then press **Choose the Pico**. A new Pico needs [MicroPython](../docs/build-guide.md#set-up-once) first |
+| `too old for this speed setting` | `faster`, `fastest` and `auto` need the newest two files on the Pico. Run `python put_program.py`, or choose Safe, Quick or Fast |
 | `Unplugged` | Plug it back in. The page carries on by itself. Your words are still there, and so is what had arrived |
 | Dots in the message, dark parts in a picture, dark squares for a file, or nothing arrives | Something was in the beam. Press **Send again**: only the missing parts are filled in |
 | `Too big` | A file can be up to 1 MB. Pictures of any size are made to fit |
@@ -66,7 +66,7 @@ These are the published versions. We ran it in Chrome and Edge on Windows.
 - It sends text up to 5,000 letters and files up to 1 MB. After each message come twice as many [spare parts](../docs/light-format.md#spare-parts), and any of them can fill any hole.
 - A picture becomes a JPEG of at most 800 x 608 pixels and 60 KB. Every 16 x 16 square is packed by itself, so one that is missing stays dark and spoils nothing around it.
 - A file that arrives is only offered to be saved, once all of it is there and checked. The page never opens it, and takes signs out of its name that could fool somebody.
-- It sends at the safe setting, 1.0 µs steps. Add `?setting=quick`, `fast`, `faster` or `fastest` to the address for 0.4, 0.2, 0.1 or 0.05 µs, or `auto` for a fast try first and spare parts at the safe setting. The listener reads all of them without being told.
+- **Speed** on the sending page sets the steps: Safe 1.0 µs, Quick 0.4, Fast 0.2, Faster 0.1 and Fastest 0.05. Auto is a fast try first, and spare parts at the safe setting. The listener reads all of them without being told. The page keeps the choice in its address, as `?setting=quick`.
 - The code is plain JavaScript. Python in the browser (Pyodide) would add about 14 MB before numpy.
 
 ## Check it

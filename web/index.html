@@ -32,12 +32,13 @@ header { flex: none; min-height: 44px; display: flex; align-items: center; justi
 #map { flex: 0 1 auto; min-height: 32px; margin-top: 32px; width: min(100%, 560px); aspect-ratio: 3; max-height: 30vh; }
 #pick { flex: none; display: flex; gap: 12px; margin-top: 32px; }
 #pick button { min-width: 136px; padding: 14px 28px; border-radius: 28px; background: var(--fill); font-size: 19px; font-weight: 600; }
-#again, #save { flex: none; margin-top: 16px; padding: 10px 16px; border-radius: 22px; background: var(--fill); color: var(--ink); text-decoration: none; }
+#again, #save, #copy { flex: none; margin-top: 16px; padding: 10px 16px; border-radius: 22px; background: var(--fill); color: var(--ink); text-decoration: none; }
+#copy { background: none; color: var(--dim); font-size: 15px; margin-top: 8px; }
 #attach { flex: none; width: 46px; height: 45px; padding: 0; font-size: 24px; line-height: 1; color: var(--dim); }
 body.drop::after { content: "Drop it to send it"; position: fixed; inset: 12px; display: grid; place-items: center; font-size: clamp(28px, 4.2vw, 48px); font-weight: 600;
   background: rgb(0 0 0 / .85); border: 2px dashed #636366; border-radius: 24px; pointer-events: none; }
 button { font: inherit; color: var(--ink); background: none; border: 0; padding: 10px 16px; border-radius: 22px; cursor: pointer; transition: opacity .2s, background-color .2s; touch-action: manipulation; }
-@media (hover: hover) { #attach:hover:not(:disabled) { color: var(--ink); } #again:hover:not(:disabled), #save:hover, #pick button:hover { background: #2c2c2e; } }
+@media (hover: hover) { #attach:hover:not(:disabled) { color: var(--ink); } #again:hover:not(:disabled), #save:hover, #copy:hover, #pick button:hover { background: #2c2c2e; } }
 button:active:not(:disabled) { opacity: .6; transition: none; }
 button:disabled { opacity: .35; cursor: default; }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
@@ -49,7 +50,12 @@ textarea::placeholder { color: var(--dim); opacity: 1; }
 #back, #blink { color: var(--dim); font-size: 15px; min-height: 44px; }
 #back { margin-right: -16px; }
 @media (hover: hover) { #back:hover, #blink:hover { color: var(--ink); } }
-#laser { flex: none; align-self: center; margin-top: 10px; min-height: 44px; color: var(--dim); font-size: 15px; }
+#tools { flex: none; align-self: center; margin-top: 10px; display: flex; gap: 8px; color: var(--dim); font-size: 15px; }
+#laser { min-height: 44px; color: inherit; font-size: inherit; }
+label { display: flex; align-items: center; padding-left: 16px; border-radius: 22px; }
+select { font: inherit; color: var(--ink); background: none; border: 0; min-height: 44px; padding: 0 10px 0 6px; border-radius: 22px; cursor: pointer; }
+select:disabled { opacity: .35; cursor: default; }
+option { background: var(--fill); color: var(--ink); }
 #laser::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 9px; vertical-align: 1px; box-shadow: inset 0 0 0 1.5px currentColor; }
 #laser.on { color: var(--ink); background: var(--fill); }
 #laser.on::before { background: #ff453a; box-shadow: none; }
@@ -64,7 +70,7 @@ textarea::placeholder { color: var(--dim); opacity: 1; }
 @keyframes breathe { 50% { opacity: .55; } }
 @media (max-height: 320px) { html, body { height: auto; } body { min-height: 100dvh; } #stage { flex: 1 0 auto; min-height: 180px; } }      /* zoomed in a lot: scroll */
 @media (forced-colors: active) { button, form { border: 1px solid; } }
-@media (max-height: 420px) { body { padding-top: 8px; padding-bottom: 8px; } #stage { padding: 4px 0; } #line, #pick { margin-top: 12px; } #laser, #safety { margin-top: 2px; } textarea { max-height: 64px; } }
+@media (max-height: 420px) { body { padding-top: 8px; padding-bottom: 8px; } #stage { padding: 4px 0; } #line, #pick { margin-top: 12px; } #tools, #safety { margin-top: 2px; } textarea { max-height: 64px; } }
 @media (prefers-reduced-motion: reduce) { .in, .busy { animation: none; } button { transition: none; } }
 </style>
 </head>
@@ -78,6 +84,7 @@ textarea::placeholder { color: var(--dim); opacity: 1; }
   <p id="line"></p>
   <div id="pick" hidden><button id="sender">Send</button><button id="listener">Listen</button></div>
   <a id="save" hidden></a>
+  <button id="copy" hidden>Copy</button>
   <button id="again" hidden></button>
 </main>
 <form autocomplete="off" hidden>
@@ -87,7 +94,10 @@ textarea::placeholder { color: var(--dim); opacity: 1; }
   <input id="file" type="file" hidden>
 </form>
 <p id="over" role="status"></p>
-<button id="laser" hidden>Turn laser on</button>
+<div id="tools" hidden>
+  <button id="laser">Turn laser on</button>
+  <label title="How fast the laser flashes. Faster needs a steadier beam. Auto tries a fast one first">Speed <select id="speed"><option value="safe">Safe</option><option value="quick">Quick</option><option value="fast">Fast</option><option value="faster">Faster</option><option value="fastest">Fastest</option><option value="auto">Auto</option></select></label>
+</div>
 <p id="safety">Never look into the laser or its reflection.</p>
 <div id="spoken" class="unseen" role="status"></div>
 <script src="edgecode.js"></script>
@@ -128,7 +138,7 @@ const MOST = 5000;                      // letters in one message
 const LONG = 10000;                     // letters, from which a text that comes in is shown plainly: the Python sender has no limit
 const GIVE_UP = 3000;                   // ms without a new piece before a message counts as over
 const setting = new URLSearchParams(location.search).get("setting"), edge = edgecodeModule(), ow = onewayModule(edge), pic = pictureModule();
-const SETTING = setting === ow.AUTO || Object.hasOwn(ow.SETTINGS, setting) ? setting : "safe";
+let speed = setting === ow.AUTO || Object.hasOwn(ow.SETTINGS, setting) ? setting : "safe";        // the setting to send with
 let now = {state: "home"}, shown = [], drawn = null, key = "";
 let kept = null;                        // the last message that came in, as show() wants it. It stays on screen until the next one
 let job = null, pico = null, lit = false, turn = 0;        // turn: goes up whenever the page starts something else
@@ -151,12 +161,18 @@ function decoded(parts) {
   let a = 0, z = 0;
   while (a < old.length && a < next.length && old[a] === next[a]) a++;
   while (z < old.length - a && z < next.length - a && old[old.length - 1 - z] === next[next.length - 1 - z]) z++;
-  const fresh = next.length - a - z, wait = Math.min(35, 900 / fresh);
-  box.replaceChildren(...next.map((t, i) => {
+  const fresh = next.length - a - z, wait = Math.min(35, 900 / fresh), many = Math.ceil(fresh / 200), pieces = [];      // many: how many fade in together
+  let last = null;
+  next.forEach((t, i) => {                                             // what was there already is one piece, which keeps long messages quick
+    const look = t === null ? "gap" : i >= a && i < next.length - z ? "in" : "", group = look === "in" ? Math.floor((i - a) / many) : look;
+    if (t !== null && last && last.group === group) { last.text.push(t); return; }
+    pieces.push(last = {look, group, text: [t === null ? " \u00b7\u00b7\u00b7 " : t], wait: (i - a) * wait});
+  });
+  box.replaceChildren(...pieces.map(p => {
     const s = document.createElement("span");
-    s.textContent = t === null ? " \u00b7\u00b7\u00b7 " : t;        // as text, never as HTML
-    if (t === null) s.className = "gap";
-    else if (i >= a && i < next.length - z) { s.className = "in"; s.style.animationDelay = (i - a) * wait + "ms"; }
+    s.textContent = p.text.join("");                                   // as text, never as HTML
+    s.className = p.look;
+    if (p.look === "in") s.style.animationDelay = p.wait + "ms";
     return s;
   }));
   shown = next;
@@ -179,8 +195,9 @@ function quiet(text, look, busy) {
 // The biggest size that fits and still leaves empty space around it. Long messages use all the room, then scroll.
 function fit() {
   if (!shown.length || box.hidden) return;
+  const top = box.scrollTop;                                           // where somebody is reading, while more comes in
   const height = $("stage").clientHeight, long = box.textContent.length > 160;
-  const rest = [$("line"), $("again"), $("map"), $("save")].reduce((h, e) => h + (e.hidden ? 0 : e.offsetHeight + parseFloat(getComputedStyle(e).marginTop)), 0);
+  const rest = [$("line"), $("again"), $("map"), $("save"), $("copy")].reduce((h, e) => h + (e.hidden ? 0 : e.offsetHeight + parseFloat(getComputedStyle(e).marginTop)), 0);
   const all = height - 2 * parseFloat(getComputedStyle($("stage")).paddingTop) - rest, calm = Math.min(all, height * .6);
   const joined = JOINED.test(box.textContent);                         // these scripts reach further up and down
   const set = (size, whole) => {
@@ -197,6 +214,7 @@ function fit() {
   }
   set(20, false);
   box.classList.add("long");
+  box.scrollTop = top;
   readable(true);
 }
 // For screen readers. A long message can be scrolled, so it is read where it stands. The letters of a short one are apart, so #plain has it whole
@@ -274,14 +292,15 @@ function show(s) {
   $("again").hidden = !s.retry;
   $("again").textContent = s.retry || "";
   const sending = job === "send" && (can_send() || s.state === "sending");
-  document.forms[0].hidden = $("laser").hidden = !sending;
-  $("laser").disabled = s.state === "sending";
+  document.forms[0].hidden = $("tools").hidden = !sending;
+  $("copy").hidden = s.state !== "arrived" || s.kind !== "text";
+  $("speed").disabled = $("laser").disabled = s.state === "sending";
   $("laser").textContent = s.state === "lit" ? "Turn laser off" : "Turn laser on";
   $("laser").className = s.state === "lit" ? "on" : "";
   picture(s); map(s); save(s);
   const next = s.state + (s.n || "") + (s.volts >= AIMED);
   if (s.state === "aiming") quiet(s.volts.toFixed(2) + " V", "quiet volts" + (s.volts >= AIMED ? " aimed" : ""));
-  else if (parts.length) { if (s.n && s.n !== drawn) { shown = []; drawn = s.n; } if (decoded(parts)) fit(); }
+  else if (parts.length) { if (s.n && s.n !== drawn) { shown = []; drawn = s.n; box.scrollTop = 0; } if (decoded(parts)) fit(); }
   else if (s.picture) shown = [];
   else if (next !== key || last.state !== s.state || last.picture) quiet(title || "A " + NAMES[s.kind], s.state === "home" ? "home" : "quiet", ["connecting", "sending"].includes(s.state));
   if (next !== key) $("spoken").textContent = s.state === "arrived" ? huge ? "A very long message arrived" : (s.kind === "picture" ? "A picture arrived" : s.kind === "file" ? "A file arrived: " : "Message arrived: ") + parts.join("") : [...new Set([title, words])].filter(Boolean).join(". ");
@@ -391,7 +410,9 @@ async function send(item) {             // item: {kind, message, parts, picture,
   const mine = turn, p = pico, {kind, message, parts, picture} = item, small = kind === "text";
   note = "";
   try {
-    const setting = SETTING === ow.AUTO && item.number !== undefined ? "safe" : SETTING;       // somebody asks for it again, so the fast try did not work
+    let setting = speed;
+    if (kind === "picture" && ow.room(speed) !== ow.room(item.setting)) setting = item.setting;       // it was cut up for that one
+    if (setting === ow.AUTO && item.number !== undefined) setting = "safe";       // somebody asks for it again, so the fast try did not work
     item.number ??= number = (number + 1) % 65536;
     unsent = null;
     const all = ow.howMany(message.length, setting), look = {item, kind, parts, picture, n: item.number};
@@ -433,7 +454,7 @@ async function pack(file) {
   let im = null;
   try { im = file.size < 1e8 ? await createImageBitmap(file) : null; } catch {}
   if (im) {
-    const room = ow.room(SETTING), message = pic.pack(im.width, im.height, (w, h, wide, high) => {
+    const setting = speed, room = ow.room(setting), message = pic.pack(im.width, im.height, (w, h, wide, high) => {
       const c = Object.assign(document.createElement("canvas"), {width: w, height: h}), g = c.getContext("2d", {willReadFrequently: true});
       g.fillStyle = "#16171a";                                          // around it, and behind what can be seen through
       g.fillRect(0, 0, w, h);
@@ -442,7 +463,7 @@ async function pack(file) {
       return g.getImageData(0, 0, w, h).data;
     }, room), total = message.length / room;
     im.close();
-    return {kind: "picture", message, parts: [], picture: pic.draw(new Map(Array.from({length: total}, (_, i) => [i, message.subarray(i * room, (i + 1) * room)])), total)[0]};
+    return {kind: "picture", setting, message, parts: [], picture: pic.draw(new Map(Array.from({length: total}, (_, i) => [i, message.subarray(i * room, (i + 1) * room)])), total)[0]};
   }
   if (/\.hei[cf]$/i.test(file.name)) throw new PicoProblem("This browser cannot open that kind of photo. Save it as a JPEG first.");
   if (file.size > pic.MOST_FILE) throw new PicoProblem("Too big: 1 MB is the most for a file. Make it smaller first, for example as a zip file.");
@@ -582,7 +603,22 @@ $("back").onclick = async () => {
   await let_go();
   if (mine === turn) show({state: "home"});
 };
-let blinking = false;
+$("copy").onclick = async () => {
+  const text = kept.parts.join("");
+  let done = true;
+  try { await navigator.clipboard.writeText(text); } catch { done = false; }
+  $("copy").textContent = $("spoken").textContent = done ? "Copied" : "Not allowed here. Select it instead";
+  clearTimeout(copied);
+  copied = setTimeout(() => { $("copy").textContent = "Copy"; }, 2000);
+};
+$("speed").value = speed;
+$("speed").onchange = () => {
+  speed = $("speed").value;
+  const address = new URL(location);
+  if (speed === "safe") address.searchParams.delete("setting"); else address.searchParams.set("setting", speed);
+  try { history.replaceState(null, "", address); } catch {}            // so that it is kept when the page is opened again
+};
+let blinking = false, copied = 0;
 $("blink").onclick = async () => {
   const mine = turn;
   if (blinking) return;
@@ -615,7 +651,7 @@ document.ondrop = e => { document.body.classList.remove("drop"); if (carries(e.d
 document.onpaste = e => { if (carries(e.clipboardData, "Files") && !carries(e.clipboardData, "text/plain")) { e.preventDefault(); attach([...e.clipboardData.files]); } };
 document.addEventListener("visibilitychange", () => { if (document.hidden && lit) $("laser").onclick(); stay_awake(); });      // nobody is looking at the switch
 const room = new ResizeObserver(() => { map(now); fit(); });
-for (const e of ["stage", "line", "again", "save"]) room.observe($(e));
+for (const e of ["stage", "line", "again", "save", "copy"]) room.observe($(e));
 if (location.protocol.startsWith("http") && "serviceWorker" in navigator) navigator.serviceWorker.register("offline.js").catch(() => {});
 if (Pico.able) {
   navigator.serial.addEventListener("connect", e => { plugged(e.target); });
