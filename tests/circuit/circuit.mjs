@@ -78,7 +78,7 @@ ${NPN}
   console.log('Pico booting (pin floating): control wire', r['v(ttl)'].at(-1).toFixed(2), 'V -> laser', r['v(ttl)'].at(-1) < 0.8 ? 'OFF' : 'ON');
 }
 
-function chain({ mw, rf, cf, amb = 5, tau = 0.3, th }) {
+function chain({ mw, rf, cf, amb = 5, tau = 0.3, th, wire = 0 }) {
   const cfl = cf ? `Cf inv o1 ${cf}p` : '';
   return `chain
 Vg gpx 0 PWL(${P.src})
@@ -90,7 +90,7 @@ Rl l0 l1 1k
 Cl l1 0 ${tau}n
 * photodiode: 0.49 A/W at 650 nm, plus room light
 Bpd inv 0 I=0.49m*V(l1)+${amb}u
-Cpd inv 0 14p
+Cpd inv 0 ${14 + wire}p
 V3 v3 0 3.3
 Ra v3 vref 10k
 Rb vref 0 1k
@@ -129,3 +129,5 @@ if (mode === 'laser')
   for (const tau of [0.05, 0.5, 1, 2, 3, 5]) show(`laser rise constant ${tau} us`, await measure({ mw: 0.5, rf: 10000, cf: 22, tau, th: 1.0 }));
 if (mode === 'cap')
   for (const cf of [0, 11, 22, 44]) show(`Cf ${cf} pF`, await measure({ mw: 0.5, rf: 10000, cf, th: 1.0 }));
+if (mode === 'wire')
+  for (const mw of [0.2, 0.5, 5]) for (const wire of [0, 5, 10, 20, 50, 100]) show(`${mw} mW, sensor wire adds ${wire} pF`, await measure({ mw, rf: 10000, cf: 22, th: 1.0, wire }));
