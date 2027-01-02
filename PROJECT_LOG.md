@@ -115,6 +115,7 @@ One more message failed just as the card was coming out. So the message travels 
 - It makes the same bursts as the Python at all five settings, and reads 250 damaged ones the same way. Messages, a picture and a file went from one browser window to another through two emulated Picos with 2% of flashes lost. [Details](tests/RESULTS.md#the-browser-page).
 - Added `auto`, and made reading faster: it keeps up with the light at every setting.
 - A separate AI agent reviewed the page and found 11 faults. The worst: a double click on "Turn laser off" left the laser on. All are fixed and tested.
-- Every error now says what to do next. Closing the page turns the laser off.
+- Every error now says what to do next. Closing the page turns the laser off: 34 of 34 times on an emulated Pico, counting double clicks, in at most 0.23 s.
+- Added a menu for the speed, a button that copies a message, and [steps for trying it on a real Pico](web/try-it.md).
 - Not yet run on the real Picos.
 - Looked into the Pico carrying the page itself, as a USB drive. That needs specially built firmware and wipes the Pico, so the page stays a folder.
