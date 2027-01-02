@@ -1,4 +1,4 @@
-// The edge code in JavaScript: a port of software/blocks.py, software/finebit.py and software/edgecode.py.
+// The edge code in JavaScript: a port of software/blocks.py, finebit.py, edgecode.py and finer.py.
 // The Python files are the reference and explain how it works. tests/web/test_web.py checks that both give the same answers.
 // It is one function with nothing outside it, so that the page can also run it in a background thread.
 function edgecodeModule() {
@@ -296,12 +296,13 @@ function edgecodeModule() {
   }
 
   function delay(since, level, now, before) {
-    let low = 0, high = since;
-    for (let k = 0; k < 26; k++) {
-      const d = (low + high) / 2;
-      if (level * Math.exp(Math.min(d / now, 500)) + (1 - level) * Math.exp(-(since - d) / before) < 1) low = d; else high = d;
+    let d = Math.min(since, -now * Math.log(level));
+    for (let k = 0; k < 30; k++) {
+      const a = level * Math.exp(d / now), b = (1 - level) * Math.exp((d - since) / before), step = (a + b - 1) / (a / now + b / before);
+      d -= step;
+      if (Math.abs(step) < 1e-7) break;
     }
-    return (low + high) / 2;
+    return Math.max(d, 0);
   }
 
   function solve(a, b) {                                            // a x = b, for a small a
@@ -431,9 +432,9 @@ function edgecodeModule() {
     return [re, im];
   }
 
-  function snap(on, off, sure) {
+  function snap(on, off, sure, level) {
     const t0 = on[0], span = Math.max(off[off.length - 1] - t0, 1), shares = [on, off].map(t => t.map(x => (x - t0) / span));
-    const first = span > 2500 ? -1e-4 * span - 0.25 : 0, n = span > 2500 ? Math.ceil((1e-4 * span + 0.5 - first) / 0.25) : 1;
+    const turning = span > 2500 && !level, first = turning ? -1e-4 * span - 0.25 : 0, n = turning ? Math.ceil((1e-4 * span + 0.5 - first) / 0.25) : 1;
     const sums = [on, off].map((t, i) => sweep(t, shares[i], first, 0.25, n)), still = [on, off].map((t, i) => sweep(t, shares[i], 0, 0, 1));
     const size = ([a, b], k) => (Math.hypot(a[0][k], a[1][k]) + Math.hypot(b[0][k], b[1][k])) / on.length;
     const sizes = range(n).map(k => size(sums, k)), plain = size(still, 0);
@@ -452,10 +453,19 @@ function edgecodeModule() {
     return out;
   }
 
+  const fineCodes = new Map();
+  function fineCode(bits, data) {
+    const key = bits + "/" + data;
+    if (!fineCodes.has(key)) fineCodes.set(key, new FineCode(bits, data));
+    return fineCodes.get(key);
+  }
+
   class EdgeCodec {
     constructor(step, parity) {
+      if (step === undefined) return;                               // Finer has its own sizes
+      this.each = FRAMES;                                           // frames per block
       const fine = FINE[step];
-      this.fine = fine ? new FineCode(FINE_BLOCKS * FRAMES * PARTS, fine) : null;
+      this.fine = fine ? fineCode(FINE_BLOCKS * FRAMES * PARTS, fine) : null;
       this.group = fine ? FINE_BLOCKS : 1;
       this.step = fine ? 1 : step;
       this.levels = fine ? 2 * LEVELS : LEVELS;
@@ -523,6 +533,14 @@ function edgecodeModule() {
     place([on, off]) {
       const n = on.length, {base, sync, levels, margin, slack, top, cost} = this, F = FLASHES;
       const best = new Float64Array(n * F), lost = new Int8Array(n * F), came = new Int8Array(n * F), skip = new Uint8Array(n * F);
+      // most bursts lose nothing. Then the long flashes are 48 apart, no wait is too long, and there is nothing to work out
+      let whole = n % F === 1;
+      for (let e = 0; e < n && whole; e++) {
+        const lit = off[e] - on[e], long = lit > sync - Math.floor(margin / 2);
+        whole = long === (e % F === 0) && (long || lit >= base - slack && lit <= base + levels - 1 + slack)
+          && (!e || on[e] - off[e - 1] >= base && on[e] - off[e - 1] <= base + levels - 1);
+      }
+      if (whole) return [range(n).map(e => e % F), new Array(n).fill(0)];
       const kind = e => {
         const lit = off[e] - on[e], long = lit > sync - Math.floor(margin / 2), odd = !long && (lit < base - slack || lit > base + levels - 1 + slack) ? ODD : 0;
         return p => (long === (p === 0) ? 0 : p === 0 ? ODD : 2 * ODD) + odd;
@@ -598,7 +616,8 @@ function edgecodeModule() {
       for (const [, a, b, by] of found.slice(0, MOVES)) yield number.map((v, i) => i >= a && i < b ? v + by : v);
     }
 
-    openBurst(number, place, frames, guesses = [false, true]) {
+    // where each edge fell, in steps after the count started, or NaN. first: was the first flash seen. null if there is nothing
+    seen(number, place, frames) {
       const {base, sync} = this, end = frames * FLASHES, extra = sync - base, parts = [], first = [];
       number.forEach((v, e) => {
         if (v < 0 || v > end) return;
@@ -608,10 +627,17 @@ function edgecodeModule() {
         const part = flash ? frame * PARTS + 2 * flash - 2 : frame * PARTS - 1;
         parts.push([part, a], [flash ? part + 1 : part, b]);
       });
-      if (!parts.length) return new Map();
+      if (!parts.length) return null;
       const zero = first.length ? round(mean(first)) : 0, seen = new Float64Array(frames * PARTS).fill(NaN);
       for (const [part, x] of parts.reverse()) if (part >= 0) seen[part] = x - zero;
+      return {seen, first: first.length > 0};
+    }
+
+    openBurst(number, place, frames, guesses = [false, true]) {
+      const all = this.seen(number, place, frames);
       let found = new Map();
+      if (!all) return found;
+      const {seen, first} = all;
       for (let way = 0; way < (this.fine ? 2 : 1); way++) {
         let fine = null, at = seen.map(x => x - way);
         if (this.fine) {
@@ -621,7 +647,7 @@ function edgecodeModule() {
           fine = bits.flatMap(b => [...b.subarray(0, data)]);
           at = at.map((x, i) => (x - bits[Math.floor(i / size)][i % size]) / 2);
         }
-        const tries = first.length ? (this.fine ? [0, 1, -1] : [0]) : range(LEVELS);
+        const tries = first ? (this.fine ? [0, 1, -1] : [0]) : range(LEVELS);
         for (const by of tries) {
           const got = this.read(at.map(x => x - by), fine, frames, tries.length < LEVELS ? guesses : [false]);
           if (got.size > found.size) found = got;
@@ -632,7 +658,7 @@ function edgecodeModule() {
     }
 
     read(at, fine, frames, guesses) {
-      const n = frames / FRAMES, order = [];                        // the order that burst() wrote the half bytes in
+      const n = frames / this.each, order = [];                      // the order that burst() wrote the half bytes in
       for (let f = 0; f < frames; f++) for (let i = 0; i < PARTS - 1; i++) order.push(f * PARTS + i);
       for (let f = 0; f < frames; f++) order.push(f * PARTS + PARTS - 1);
       const value = [], sure = [], doubts = [];
@@ -644,6 +670,7 @@ function edgecodeModule() {
         if (ok) [other[0] << 4 | gray[1], gray[0] << 4 | other[1]].forEach((v, h) => { if (Math.abs(away[h]) > 0.2) doubts.push({k, v, far: Math.abs(away[h])}); });
       }
       if (fine) for (let i = 0; i < fine.length; i += 8) { value.push(fine.slice(i, i + 8).reduce((v, b) => v << 1 | b, 0)); sure.push(true); }
+      value.length = sure.length = n * this.blocks.size;
       doubts.sort((a, b) => b.far - a.far);
       const out = new Map();
       for (const guess of guesses) for (let c = 0; c < n; c++) {
@@ -657,12 +684,13 @@ function edgecodeModule() {
     }
 
     // edge times in us -> {blocks: Map of index -> {index, last, data}, rebuilt: flashes rebuilt}
-    decode(on, off) {
+    // level: the sender's clock was taken care of already
+    decode(on, off, level = false) {
       const out = new Map(), {base, levels, margin} = this;
       let rebuilt = 0;
       const real = range(on.length).filter(i => off[i] - on[i] > 0.75 * SHORTEST_US);
       if (real.length < 2) return {blocks: out, rebuilt};
-      const s = snap(real.map(i => on[i] / this.stepUs), real.map(i => off[i] / this.stepUs), this.fine ? 0.03 : 0.1);
+      const s = snap(real.map(i => on[i] / this.stepUs), real.map(i => off[i] / this.stepUs), this.fine ? 0.03 : 0.1, level);
       let {whole, away} = s;
       this.spread = s.spread;
       const lit = whole[0].map((a, i) => whole[1][i] - a - base), dark = whole[0].slice(1).map((a, i) => a - whole[1][i] - base);
@@ -685,7 +713,7 @@ function edgecodeModule() {
       }
       const last = Math.max(...number);
       if (last < 1) return {blocks: out, rebuilt};
-      const unit = FRAMES * this.group, seen = Math.ceil(last / FLASHES), frames = Math.ceil(seen / unit) * unit, n = frames / FRAMES;
+      const unit = this.each * this.group, seen = Math.ceil(last / FLASHES), frames = Math.ceil(seen / unit) * unit, n = frames / this.each;
       const place = whole.map((w, i) => w.map((x, j) => x + away[i][j]));
       let best = new Map();
       for (let early = 0; early <= frames - seen && !best.size; early++) best = this.openBurst(number.map(v => v >= 0 ? v + early * FLASHES : -1), place, frames);
@@ -707,10 +735,94 @@ function edgecodeModule() {
     }
   }
 
+  // ---- finer.py
+  const DATA = 1008, GROUP = 4, EACH = 3, LEAST = 0.06;
+
+  class Finer extends EdgeCodec {
+    constructor(halvings, parity) {
+      super();
+      const scale = 1 << halvings;
+      Object.assign(this, {scale, each: EACH, group: GROUP, coarse: get(0, parity), fine: fineCode(GROUP * EACH * PARTS, DATA), bits: halvings + 1});
+      this.step = 1 / scale;
+      this.levels = 2 * LEVELS * scale;
+      this.margin = 5 * scale;
+      this.slack = 3 * scale;
+      this.room = GROUP * EACH * PAIRS + GROUP * EACH / 2 + this.bits * DATA / 8;
+      this.blocks = new Blocks(parity, Math.floor(this.room / GROUP));
+      this.payload = this.blocks.payload;
+      this.base = round(SHORTEST_US / TICK_US) * scale;
+      this.sync = this.base + this.levels - 1 + this.margin;
+      this.stepUs = this.step * TICK_US;
+    }
+    burst(some) {
+      some = range(Math.ceil(some.length / GROUP) * GROUP).map(i => some[i % some.length]);
+      const groups = some.length / GROUP, frames = EACH * some.length, stream = new Uint8Array(groups * this.room);
+      some.forEach((b, c) => b.forEach((v, i) => { stream[i * some.length + c] = v; }));
+      const half = new Uint8Array(frames * PARTS);
+      for (let i = 0; i < half.length; i++) { const v = stream[i >> 1]; half[i] = UNGRAY[i % 2 ? v & 15 : v >> 4]; }
+      const turn = new Int32Array(frames * PARTS), safe = PARTS - 1;
+      for (let f = 0; f < frames; f++) {
+        turn.set(half.subarray(f * safe, (f + 1) * safe), f * PARTS);
+        turn[f * PARTS + safe] = half[frames * safe + f];
+      }
+      for (let bit = this.bits - 1; bit >= 0; bit--) {              // the finest one is the first in the stream, and the last here
+        for (let g = 0; g < groups; g++) {
+          const from = frames * PARTS / 2 + (bit * groups + g) * DATA / 8, data = Uint8Array.from({length: DATA}, (_, i) => stream[from + (i >> 3)] >> 7 - i % 8 & 1);
+          this.fine.encode(data).forEach((b, i) => { const k = g * this.fine.bits + i; turn[k] = 2 * turn[k] + b; });
+        }
+      }
+      const out = [];
+      for (let f = 0, k = 0; f < frames; f++) {
+        let was = this.sync;
+        for (let i = 0; i < PARTS; i++, k++) {
+          const size = this.base + mod(turn[k] - (k ? turn[k - 1] : 0), this.levels);
+          if (i % 2) was = size; else out.push([was, size]);
+        }
+      }
+      return [...out, [this.sync, this.base]];
+    }
+    toCoarse(whole) { return whole.map(w => w.map(x => round(x / this.scale))); }       // working out what is missing does not need fine steps
+    place(whole) {
+      const [on, off] = whole, n = on.length, {base, levels, margin, slack} = this, low = Math.floor(-slack / 2), top = levels - 1 + Math.floor(slack / 2);
+      let fine = n % FLASHES === 1;
+      for (let e = 0; e < n && fine; e++) {
+        const lit = off[e] - on[e] - base, long = lit > levels - 1 + Math.floor(margin / 2), dark = e ? on[e] - off[e - 1] - base : 0;
+        fine = long === (e % FLASHES === 0) && lit >= low && (long || lit <= top) && dark >= low && dark <= top;
+      }
+      return fine ? [range(n).map(e => e % FLASHES), new Array(n).fill(0)] : this.coarse.place(this.toCoarse(whole));
+    }
+    number(whole, places, gone) { return this.coarse.number(this.toCoarse(whole), places, gone); }
+    openBurst(number, place, frames) {
+      const all = this.seen(number, place, frames), {scale, bits: many} = this, {bits: size, data} = this.fine, none = new Map();
+      if (!all) return none;
+      const ways = range(2 * scale).map(i => i % 2 ? -(i + 1) / 2 : i / 2);           // the count may start a few steps off
+      next: for (const way of ways) {
+        const known = [];
+        let at = all.seen.map(x => x - way), spread = Math.max(this.spread, LEAST);
+        for (let b = 0; b < many; b++) {
+          const beliefs = Float64Array.from(at, x => isNaN(x) ? 0 : belief(x, spread));
+          for (let i = 0; i < beliefs.length; i += size) {
+            const got = this.fine.decode(beliefs.subarray(i, i + size));
+            if (!got) continue next;
+            known.push(...got.subarray(0, data));
+            for (let k = 0; k < size; k++) at[i + k] = (at[i + k] - got[k]) / 2;
+          }
+          spread = Math.max(spread / 2, LEAST);
+        }
+        for (const by of all.first ? [0, 1, -1] : range(LEVELS)) {
+          const got = this.read(at.map(x => x - by), known, frames, [false]);
+          if (got.size) return got;
+        }
+      }
+      return none;
+    }
+  }
+
   const made = new Map();
+  // step: in ticks of 0.2 us. Below 0: how often Finer halves it
   function get(step, parity) {
     const key = step + "/" + parity;
-    if (!made.has(key)) made.set(key, new EdgeCodec(step, parity));
+    if (!made.has(key)) made.set(key, step < 0 ? new Finer(-step, parity) : new EdgeCodec(step, parity));
     return made.get(key);
   }
   return {TICK_US, get, findEdges, match, EdgeFix, FineCode, sweep, crc32, argmax, round};

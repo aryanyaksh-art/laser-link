@@ -32,7 +32,8 @@ class Pico {
     this.reading = this.read();
     try {
       await this.wake();
-      this.version = +await this.ask("N\n", "N", 3000).catch(() => { throw new PicoProblem("This Pico has old Laser Link files. Copy the two newest ones to it."); });
+      const version = +await this.ask("N\n", "N", 3000).catch(e => { if (e instanceof PicoProblem) return 0; throw e; });
+      if (!(version >= 4)) throw new PicoProblem("This Pico has old Laser Link files. Copy the two newest ones to it.");
     } catch (e) {
       await this.close();
       throw e;
@@ -131,7 +132,7 @@ class Pico {
     throw new PicoProblem("This Pico does not answer. Are the Laser Link files on it?");
   }
 
-  // Blink the green light on it for 1.5 seconds, to show which Pico this is. Files before version 3 cannot
+  // Blink the green light on it for 1.5 seconds, to show which Pico this is
   async blink() {
     const {hear} = this;
     if (hear) await this.hush();
@@ -140,11 +141,13 @@ class Pico {
   }
 
   // ---- sending
-  // pulses: [on, period] in ticks. Returns when the burst is on its way
+  // pulses: [on, period] in ticks, also halves and quarters. Returns when the burst is on its way
   transmit(pulses) {
+    const halvings = [0, 1, 2].find(h => pulses.every(p => p.every(x => Number.isInteger(x * 2 ** h))));
+    pulses = pulses.map(p => p.map(x => x * 2 ** halvings));          // the Pico's own ticks, halved that often
     const words = new Uint8Array(4 * pulses.length), view = new DataView(words.buffer);
     pulses.forEach(([on, period], i) => view.setUint32(4 * i, (period - on - 4) * 65536 + on - 3, true));       // as pulse_words() in link.py
-    return this.ask("T" + pulses.length.toString(16).padStart(4, "0") + btoa(String.fromCharCode(...words)) + "\n", "T", 5000);
+    return this.ask("T" + halvings + pulses.length.toString(16).padStart(3, "0") + btoa(String.fromCharCode(...words)) + "\n", "T", 5000);
   }
 
   // Laser on, or kept on. Without the next call it goes off by itself after 0.22 s, as in link.py

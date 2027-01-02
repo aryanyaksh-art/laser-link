@@ -30,6 +30,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: pip install numpy
+      - run: pip install numpy pillow
       - run: python tests/web/test_web.py
       - run: node tests/web/test_page.mjs

@@ -1,6 +1,6 @@
 // Keeps the page working without internet once it has been opened from a web address. Opened from disk it is not needed.
 // The newest files are used whenever they can be reached within 3 seconds.
-const FILES = ["./", "index.html", "edgecode.js", "oneway.js", "pico.js"], NAME = "laser-link";
+const FILES = ["./", "index.html", "edgecode.js", "oneway.js", "picture.js", "pico.js"], NAME = "laser-link";
 addEventListener("install", e => e.waitUntil(caches.open(NAME).then(c => c.addAll(FILES)).then(() => skipWaiting())));
 addEventListener("activate", e => e.waitUntil(clients.claim()));
 addEventListener("fetch", e => {

@@ -1,4 +1,4 @@
-"""Checks that the web page's code gives the same answers as the Python. Needs Node. Run: python test_web.py (--long for more)
+"""Checks that the web page's code gives the same answers as the Python. Needs Node and Pillow. Run: python test_web.py (--long for more)
 
 Python makes the questions, answers them itself, and asks the page's own files the same. Only then does it compare."""
 import json
@@ -11,11 +11,15 @@ from functools import lru_cache
 from unittest import mock
 
 import numpy as np
+from PIL import Image, ImageOps
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "software"))
 import edgecode
+import listen_page
 import oneway as ow
+import picture
+import send_page
 from test_oneway import KINDS
 
 LONG = "--long" in sys.argv
@@ -25,7 +29,7 @@ class Page:
     """The page's code, running in Node"""
 
     def __init__(self):
-        self.p = subprocess.Popen(["node", os.path.join(HERE, "answers.cjs")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        self.p = subprocess.Popen(["node", os.path.join(HERE, "answers.cjs")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8")
 
     def ask(self, job, **q):
         plain = lambda v: v.tolist() if hasattr(v, "tolist") else v
@@ -43,15 +47,15 @@ def page():
 def test_sends_the_same_pulses(setting):
     r, n = np.random.default_rng(1), 0
     for size in (0, 1, 2, 50, ow.room(setting), ow.room(setting) + 1, 3 * ow.room(setting), 1000, 4000):
-            m, number, rounds = r.bytes(size), int(r.integers(65536)), int(r.integers(1, 4))
+            m, number, rounds, kind = r.bytes(size), int(r.integers(65536)), int(r.integers(1, 4)), ow.KINDS[n % 3]
             random, real = [], os.urandom
             os.urandom = lambda k: random.append(real(k)) or random[-1]
             try:
-                plan = ow.bursts(m, number, setting, rounds)
+                plan = ow.bursts(m, number, setting, rounds, kind)
             finally:
                 os.urandom = real
-            got = page().ask("send", message=m.hex(), number=number, setting=setting, rounds=rounds, random=[x.hex() for x in random])
-            assert [g[:2] for g in got] == [[k, [list(map(int, x)) for x in p]] for k, p, _ in plan], (setting, size)
+            many, got = page().ask("send", message=m.hex(), number=number, setting=setting, rounds=rounds, kind=kind, random=[x.hex() for x in random])
+            assert [g[:2] for g in got] == [[k, [list(x) for x in p]] for k, p, _ in plan] and many == len(plan), (setting, size)
             assert np.allclose([g[2] for g in got], [us for *_, us in plan], rtol=1e-12)
             n += len(plan)
     return f"{n} bursts identical"
@@ -79,7 +83,8 @@ def hurt(r, on, off, kind):
 DAMAGE = ("none", "lost", "blocked", "start and end cut", "false")
 
 
-WOBBLE = {"safe": (0.02, 0.06, 0.15, 0.25), "quick": (0.02, 0.05, 0.08), "fast": (0.01, 0.02, 0.03, 0.045)}
+WOBBLE = {"safe": (0.02, 0.06, 0.15, 0.25), "quick": (0.02, 0.05, 0.08), "fast": (0.01, 0.02, 0.03, 0.045),
+          "faster": (0.005, 0.01, 0.02, 0.03), "fastest": (0.002, 0.005, 0.009, 0.015)}
 
 
 def test_reads_damaged_bursts_the_same(setting, damage):
@@ -89,9 +94,9 @@ def test_reads_damaged_bursts_the_same(setting, damage):
         n = int(r.integers(1, 4))
         burst = k.burst([k.blocks.make(j, j == n - 1, r.bytes(int(r.integers(8, k.payload + 1)))) for j in range(n)])
         on, off = hurt(r, *(t + r.normal(0, r.choice(WOBBLE[setting]), len(t)) for t in k.times(burst)), damage)
-        got, rebuilt = k.decode(on, off)
+        got, rebuilt = k.decode(on, off, i % 2 == 1)
         answer = [[[j, last, data.hex()] for j, (last, data) in got.items()], rebuilt]
-        same += page().ask("decode", step=ow.SETTINGS[setting], parity=ow.REPAIR, on=on, off=off) == answer
+        same += page().ask("decode", step=ow.SETTINGS[setting], parity=ow.REPAIR, on=on, off=off, level=i % 2 == 1) == answer
         total, part, none = total + 1, part + (0 < len(got) < n), none + (not got)
     assert same == total, f"{same} of {total}"
     return f"{total} bursts read the same: {total - part - none} whole, {part} in part, {none} not at all"
@@ -112,17 +117,26 @@ def same_numbers():
         flicker = np.insert(runs, 9, [runs[9] & 0x8000 | 15, ~runs[9] & 0x8000 | 20])
         assert np.allclose(page().ask("edges", runs=flicker), ow.edges(flicker), atol=1e-6)
         assert np.allclose(page().ask("ratio", on=on, off=off, step=1.0), ow.clock_ratio(on, off, 1.0), atol=1e-9)
+        for before in (6e-5, -1e-4):                                        # one that is near, and one that is not
+            for step in (0.2, 1.0):
+                assert np.allclose(page().ask("ratio", on=on, off=off, step=step, before=before), ow.clock_ratio(on, off, step, before), atol=1e-9)
     ear = ow.Listener(lambda *a: None)
     air = ow.Air(30, wobble=0.03, slow=(3, 2, 0.4))
     air.send(ow.bursts(b"x", 1, "fast", 1)[:ow.TRAINING])
     ear.take("runs", air.runs())
     ear.take("quiet")
     ear._learn()
-    slow, longer, line, a, b = page().ask("learn", runs=[[x.tolist() for x in run] for run in ear.known[-12:]], on=on, off=off)
-    mine = ear.fix(on, off)
-    assert len(ear.known) >= 7 and (slow is None) == (ear.fix.slow is None)              # None: no slow switching to correct
-    assert (slow is None or np.allclose(slow, ear.fix.slow, rtol=1e-3)) and line == (ear.fix.line is not None)
-    assert abs(longer - ear.fix.longer) < 1e-4 and np.abs(np.array([a, b]) - mine).max() < 1e-3      # 1 ns
+    runs = ear.known[-12:]
+    mine = edgecode.EdgeFix().learn(runs)
+    slow, longer, line, a, b = page().ask("learn", runs=[[x.tolist() for x in run] for run in runs], on=on, off=off)
+    assert len(runs) >= 7 and bool(slow) == bool(mine.slow) and line == (mine.line is not None)
+    # many answers are about equally good, and the last digit decides which one the search ends at. So: is the page's as good,
+    # and does it then correct a burst the way Python does with that answer?
+    if slow:
+        its = edgecode.EdgeFix(slow)
+        its.longer = float(np.median(np.concatenate([(lambda x, y: y - x - (d - c))(*its(p, q)) for p, q, c, d in runs])))
+        assert abs(longer - its.longer) < 1e-9 and np.abs(np.array([a, b]) - its(on, off)).max() < 1e-6
+        assert its.spread(runs) < 1.02 * mine.spread(runs), (its.spread(runs), mine.spread(runs))
 
 
 def listen_both(words, seed):
@@ -136,8 +150,8 @@ def listen_both(words, seed):
             pieces.append("lost")
     pieces.append("quiet")
     said = []
-    ear = ow.Listener(lambda data, s: said.append(["message", data.hex(), s["number"], s["blocks"]]),
-                      lambda n, total, parts: said.append(["block", n, total, list(parts)]))
+    ear = ow.Listener(lambda data, s: said.append(["message", data.hex(), s["number"], s["blocks"], s["kind"]]),
+                      lambda n, total, parts, kind: said.append(["block", n, total, list(parts), kind]))
     for p in pieces:
         ear.take(p) if isinstance(p, str) else ear.take("runs", np.array(p, np.uint16))
     return {"said": said, "stats": ear.stats, "taught": ear.taught, "clock": ear.clock}, page().ask("hear", pieces=pieces)
@@ -149,7 +163,7 @@ def test_hears_the_same(n, loss):
     r = np.random.default_rng([n, int(loss * 100)])
     air = ow.Air([n, int(loss * 100)], float(r.uniform(-120, 120)), 2, wobble, loss, lit=n % 2, slow=(2, 2, 0.5) if n % 3 == 2 else None)
     for number in range(3):
-        plan = ow.bursts(r.bytes(int(r.integers(1, 900))), number, setting)
+        plan = ow.bursts(r.bytes(int(r.integers(1, 900))), number, setting, kind=ow.KINDS[(n + number) % 3])
         air.send(plan)
         if number == 1:                                                     # a card in the beam for a while
             for side in (air.on, air.off):
@@ -169,12 +183,91 @@ def test_other_light_is_nothing_to_both():
         assert mine["said"] == its["said"] == [], its
 
 
+def noisy(w, h, seed=0):
+    return Image.fromarray(np.random.default_rng(seed).integers(0, 256, (h, w, 3), np.uint8))
+
+
+PLANET = os.path.join(HERE, "..", "..", "docs", "images", "planet.png")
+PICTURES = {"photo": PLANET, "noise": noisy(640, 480), "tall": noisy(10, 3000), "one dot": noisy(1, 1), "plain": Image.new("RGB", (300, 200), (255, 0, 0)),
+            "stripes": Image.fromarray(np.tile(np.array([[[255] * 3, [0] * 3, [255, 0, 0], [0, 0, 255]]], np.uint8), (160, 40, 1)))}
+
+
+def packed_by_python(name, room):
+    """-> (the message, the size of the picture, what it looked like at each size that was tried)"""
+    sizes, fit = {}, ImageOps.fit
+    def watch(im, size, *a):
+        out = fit(im, size, *a)
+        sizes["%dx%d" % size] = np.dstack((np.asarray(out), np.zeros(size[::-1], np.uint8))).tobytes().hex()
+        return out
+    im = PICTURES[name]
+    im = (Image.open(im) if isinstance(im, str) else im).convert("RGB")
+    with mock.patch.object(ImageOps, "fit", watch):
+        return picture.pack(im, room), im.size, sizes
+
+
+def test_packs_pictures_the_same(name):
+    """The same pixels give the same message, byte for byte"""
+    for setting in ow.SETTINGS:
+        room = ow.room(setting)
+        mine, (w, h), sizes = packed_by_python(name, room)
+        assert page().ask("pack", width=w, height=h, sizes=sizes, room=room) == mine.hex(), setting
+    return f"{len(mine)} bytes, {len(sizes)} sizes tried"
+
+
+def test_draws_pictures_the_same():
+    """Whole, with pieces missing, and with pieces that are nonsense: the same JPEG, byte for byte"""
+    r, n, nothing = np.random.default_rng(3), 0, 0
+    def same(parts, total):
+        nonlocal n, nothing
+        mine = picture.draw(parts, total)
+        assert page().ask("draw", parts=[[i, p.hex()] for i, p in parts.items()], total=total) == (mine and [mine[0].hex(), mine[1]]), (total, list(parts))
+        n, nothing = n + 1, nothing + (mine is None)
+    for name in PICTURES:
+        for setting in ("safe", "fastest"):
+            room = ow.room(setting)
+            m = packed_by_python(name, room)[0]
+            parts = [m[i:i + room] for i in range(0, len(m), room)]
+            for keep in {1, len(parts) // 4 or 1, len(parts) // 2 or 1, len(parts)}:
+                same({int(i): parts[i] for i in r.permutation(len(parts))[:keep]}, len(parts))
+            broken = dict(enumerate(parts))
+            i = int(r.integers(len(parts)))
+            broken[i] = broken[i][:3] + r.bytes(room - 3)
+            same(broken, len(parts))
+    for quality in range(0, 97):
+        same({0: bytes([quality, 3, 2, 0, 0, 255]) + bytes(50)}, 2)
+    for _ in range(200):
+        total = int(r.integers(1, 9))
+        same({i: r.bytes(int(r.integers(0, 150))) for i in range(total)}, total)
+    return f"{n} the same, {nothing} of them no picture"
+
+
+def test_files_are_the_same():
+    r = np.random.default_rng(4)
+    names = ["a.txt", "no ending", ".hidden", "..a.b", "a.", "C:\\x\\y.pdf", "/etc/passwd", "x" * 300 + ".jpeg", "\u00e9" * 100 + ".\u00e9" + "z" * 30, "\U0001F680" * 40 + ".png", "two\nlines.txt", ""]
+    for name in names:
+        data = r.bytes(int(r.integers(0, 400)))
+        mine = send_page.file_message(name, data)
+        assert page().ask("file", name=name, data=data.hex()) == mine.hex(), name
+    bad = ["../../evil.exe", "con", "CON.txt", "com1.x", "console.txt", "a<b>|?*.txt", " . dots . ", "...", "", "\u202egpj.exe", "nul\0.txt", "x\x7f", "\u00fc.txt", "\ufeffbom"]
+    for message in [bytes([len(b.encode())]) + b.encode() + b"inside" for b in bad] + [b"", b"\x05ab", b"\x03\xff\xfe\x41rest"] + [r.bytes(60) for _ in range(200)]:
+        name, inside = listen_page.read_file(message)
+        assert page().ask("open", message=message.hex()) == [name, inside.hex()], message
+    for total in (1, 7, 300, 301, 6537):
+        parts = np.flatnonzero(r.random(total) < 0.4).tolist()
+        at = np.arange(total) * min(total, listen_page.CELLS) // total
+        there = np.bincount(at[parts], minlength=at[-1] + 1)
+        assert page().ask("squares", parts=parts, total=total) == "".join(map(str, 9 * there // np.bincount(at))), total
+
+
 CASES = {
     test_sends_the_same_pulses: [(s,) for s in ow.SETTINGS],
     test_reads_damaged_bursts_the_same: [(s, d) for s in ow.SETTINGS for d in DAMAGE],
     test_same_numbers_along_the_way: [()],
     test_hears_the_same: [(n, loss) for n in range(len(KINDS) * (6 if LONG else 1)) for loss in (0, 0.02, 0.05)],
     test_other_light_is_nothing_to_both: [()],
+    test_packs_pictures_the_same: [(name,) for name in PICTURES],
+    test_draws_pictures_the_same: [()],
+    test_files_are_the_same: [()],
 }
 
 

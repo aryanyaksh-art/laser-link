@@ -9,14 +9,14 @@ const LONG = 0x7FFF, gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) *
 class Air {
   constructor() { Object.assign(this, {loss: 0, wobble: 0.03, ppm: 60, card: () => false, free: 0, edge: 0, lit: 0, sent: 0, runs: [], listening: null}); }
   volts() { return performance.now() < this.lit && !this.card(0) ? 3280 : 10; }
-  shine(words) {                                        // one burst, in real time. -> when the one before it ends
+  shine(words, tick) {                                        // one burst, in real time. -> when the one before it ends
     const now = performance.now(), start = Math.max(now, this.free), n = this.sent++;
     let t = start * 1000;
     const edges = [];
     for (const w of words) {
       const on = (w & 0xFFFF) + 3, period = (w >>> 16) + on + 4;
-      if (Math.random() >= this.loss && !this.card(n)) edges.push(t, t + on * 0.2);
-      t += period * 0.2;
+      if (Math.random() >= this.loss && !this.card(n)) edges.push(t, t + on * tick);
+      t += period * tick;
     }
     this.free = t / 1000;
     setTimeout(() => this.arrive(edges), this.free - now);
@@ -46,12 +46,12 @@ function pretend(air, say, w) {
       if (w.mode === "bare") { if (line.includes("\x04")) say("MPY: soft reboot"); say(">>> " + line); continue; }
       stop();
       if (line === "?") say("READY");
-      else if (line === "N") { if (w.version !== 1) say("N" + (w.version || 3)); }
+      else if (line === "N") { if (w.version !== 1) say("N" + (w.version || 4)); }
       else if (line === "B") { w.blinks = (w.blinks || 0) + 1; say("B"); }
       else if (line[0] === "T") {
         const b = Buffer.from(line.slice(5), "base64");
-        if (b.length !== 4 * parseInt(line.slice(1, 5), 16)) { say("E part of the burst is missing"); continue; }
-        setTimeout(() => say("T"), air.shine(Array.from({length: b.length / 4}, (_, i) => b.readUInt32LE(4 * i))));
+        if (!"012".includes(line[1]) || b.length !== 4 * parseInt(line.slice(2, 5), 16)) { say("E part of the burst is missing"); continue; }
+        setTimeout(() => say("T"), air.shine(Array.from({length: b.length / 4}, (_, i) => b.readUInt32LE(4 * i)), 0.2 / 2 ** line[1]));
       } else if (line[0] === "S") { air.lit = performance.now() + 220; setTimeout(() => say("RAAAAAA=="), 15); }
       else if (line === "L") {
         air.listening = say; air.runs = [];

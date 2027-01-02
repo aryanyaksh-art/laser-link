@@ -108,6 +108,38 @@ const tests = {
     await listener.shows(TEXT);
     await sender.state("sent");
   },
+  async "a picture fills in, and is the same on both pages"() {
+    await sender.get(`window.photo = async (w, h, type = "image/png", name = "photo.png") => {
+      const c = Object.assign(document.createElement("canvas"), {width: w, height: h}), g = c.getContext("2d");
+      const sky = g.createLinearGradient(0, 0, w, h); sky.addColorStop(0, "#123"); sky.addColorStop(.5, "#f80"); sky.addColorStop(1, "#08f");
+      g.fillStyle = sky; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 40; i++) { g.fillStyle = "hsl(" + i * 37 + " 80% 60%)"; g.beginPath(); g.arc(i * 97 % w, i * 61 % h, w / 25, 0, 7); g.fill(); }
+      return new File([await new Promise(r => c.toBlob(r, type))], name, {type});
+    }, 0`);
+    await listener.get("window.views = [], window.usualShow = show, show = s => { if (s.state === 'arriving') views.push([!!s.picture, s.map, s.text]); usualShow(s); }, 0");
+    await sender.get(`photo(${emulated ? "160, 96" : "1600, 1200"}).then(f => attach([f]))`);
+    await listener.until("now.state + now.kind", x => x === "arrivedpicture"); await sender.state("sent");
+    if (!emulated) assert.ok(await listener.get("views.filter(v => v[0]).length") > 3, "it filled in");
+    const same = "btoa(String.fromCharCode(...now.picture.slice(0, 50000)))";
+    assert.equal(await sender.get(same), await listener.get(same));
+    await listener.until("$('picture').querySelector('img')?.naturalWidth", x => x === (emulated ? 160 : 800));
+    assert.deepEqual(await listener.get("[$('message').hidden, $('save').download, $('save').textContent, $('spoken').textContent]"), [true, "picture.jpg", "Save picture", "A picture arrived"]);
+    await listener.picture("picture-arrived"); await sender.picture("picture-sent");
+  },
+  async "a file arrives whole, and is only offered to be saved"() {
+    const size = emulated ? 1500 : 60000;
+    await sender.get(`window.bytes = crypto.getRandomValues(new Uint8Array(${size})), attach([new File([bytes], "notes <b>.html", {type: "text/html"})])`);
+    await listener.until("now.state + now.kind", x => x === "arrivedfile"); await sender.state("sent");
+    await listener.shows("notes _b_.html");                             // no computer can save a < in a name
+    const saved = await listener.get("fetch($('save').href).then(async r => [r.headers.get('content-type'), [...new Uint8Array(await r.arrayBuffer())].join()])").catch(() => null)
+      ?? await listener.get("['application/octet-stream', [...now.save.data].join()]");      // some browsers do not let a page from disk read it back
+    assert.equal(saved[0], "application/octet-stream");
+    assert.ok(saved[1] === await sender.get("bytes.join()"), "the same bytes");
+    assert.deepEqual(await listener.get("[$('save').download, $('save').textContent, document.querySelectorAll('iframe, object, embed').length]"), ["notes _b_.html", "Save file", 0]);
+    await listener.picture("file-arrived");
+    await sender.send("words again"); await listener.shows("words again"); await sender.state("sent");
+    assert.deepEqual(await listener.get("['picture', 'map', 'save'].map(id => $(id).hidden)"), [true, true, true]);
+  },
   async "blinking shows which Pico it is, and listening goes on after it"() {
     await listener.press("blink"); await listener.until("blinking", x => !x);
     if (!emulated) assert.equal(wires.listener.blinks, 1);
@@ -139,14 +171,16 @@ const tests = {
       Object.assign(air, {loss: 0, wobble: 0.03});
     },
     async "every setting of the Python sender can be read"() {
-      for (const s of ["quick", "fast"]) {
-        await sender.get(`window.usual = window.usual || ow.bursts, ow.bursts = (m, n) => usual(m, n, "${s}"), 0`);
+      for (const [s, wobble] of [["quick", 0.03], ["fast", 0.03], ["faster", 0.01], ["fastest", 0.004]]) {
+        air.wobble = wobble;
+        await sender.get(`window.usual = window.usual || ow.plan, ow.plan = (m, n, _, ...more) => usual(m, n, "${s}", ...more), 0`);
         await sender.send(s + " " + TEXT.slice(0, 600)); await listener.shows(s + " " + TEXT.slice(0, 600)); await sender.state("sent");
       }
-      await sender.get("ow.bursts = usual, 0");
+      air.wobble = 0.03;
+      await sender.get("ow.plan = usual, 0");
     },
     async "a card in the beam part of the time: the gaps show, and sending again fills them"() {
-      const from = air.sent, all = (await sender.get(`ow.bursts(new TextEncoder().encode(${JSON.stringify(TEXT)}), 1).length`)) / 3;
+      const from = air.sent, all = (await sender.get(`ow.howMany(new TextEncoder().encode(${JSON.stringify(TEXT)}).length)`)) / 3;
       air.card = n => n >= from && (n - from) % all === 1;              // the same piece every time it is sent
       await sender.send(TEXT);
       await listener.state("arriving"); await listener.state("partly");
@@ -156,6 +190,87 @@ const tests = {
       const number = await listener.get("now.n");
       await sender.press("again"); await listener.shows(TEXT); await sender.state("sent");
       assert.equal(await listener.get("now.n"), number);                // the same message, filled in, not a new one
+    },
+    async "a picture with a card in the beam part of the time: what is missing stays dark, and sending again fills it in"() {
+      const from = air.sent;
+      air.card = n => (n - from) % 4 === 1 && n < from + 1e6;
+      await sender.get("photo(1200, 900).then(async f => { window.item = await pack(f); window.all = ow.howMany(item.message.length) / 3; })");
+      const all = await sender.get("all");
+      air.card = n => (n - from) % all % 4 === 1;                       // the same pieces every time
+      await sender.get("send(item)"); await listener.state("arriving"); await listener.until("now.state + now.kind", x => x === "partlypicture", 20); await sender.state("sent");
+      assert.match(await listener.get("$('line').textContent"), /Part of the picture did not arrive/);
+      assert.equal(await listener.get("$('save').hidden"), true);
+      // every tile is either the one that was sent or the dark one for what is missing
+      const tiles = "(() => { const s = []; let t = ''; const p = now.picture; for (let i = 0; i < p.length; i++) { t += String.fromCharCode(p[i]); if (p[i] === 255 && p[i + 1] >= 0xD0 && p[i + 1] <= 0xD9) { s.push(btoa(t)); t = ''; } } return s; })()";
+      const [mine, theirs] = [await sender.get(tiles), await listener.get(tiles)], other = theirs.filter((t, i) => t !== mine[i]).map(t => atob(t).slice(1)), counts = new Set(other.map(t => t.slice(t.length > 1 ? 1 : 0)));
+      assert.equal(mine.length, theirs.length);
+      assert.ok(other.length > 20 && counts.size === 1, `${other.length} tiles differ, in ${counts.size} ways`);
+      await listener.picture("picture-partly");
+      air.card = () => false;
+      const n = await listener.get("now.n");
+      await sender.press("again"); await listener.until("now.state", x => x === "arrived"); await sender.state("sent");
+      assert.deepEqual(await listener.get(tiles), mine);
+      assert.equal(await listener.get("now.n"), n);
+    },
+    async "a file with a card in the beam part of the time: the squares show what is missing, and nothing can be saved"() {
+      const from = air.sent;
+      await sender.get("window.item = pack(new File([crypto.getRandomValues(new Uint8Array(30000))], 'data.bin')).then(i => { item = i; window.all = ow.howMany(i.message.length) / 3; })");
+      const all = await sender.get("all");
+      air.card = n => (n - from) % all >= 3 && (n - from) % all < 12;
+      await sender.get("send(item)"); await listener.until("now.state + now.kind", x => x === "partlyfile", 20); await sender.state("sent");
+      assert.match(await listener.get("now.map"), /^9+0+9+$/);
+      assert.deepEqual(await listener.get("[$('save').hidden, $('message').textContent]"), [true, "data.bin"]);
+      await listener.picture("file-partly");
+      await listener.get("unplug()"); await listener.state("unplugged"); assert.match(await listener.get("now.map"), /0/); await listener.get("plug()"); await listener.state("waiting");
+      air.card = () => false;
+      await sender.press("again"); await listener.until("now.state", x => x === "arrived"); await sender.state("sent");
+      assert.ok(await listener.get("[...now.save.data].join()") === await sender.get("[...item.message.slice(9)].join()"), "the same bytes");
+      const before = await listener.get("now.n");
+      air.card = () => true; await sender.press("again"); await sender.state("sent"); await sleep(600);
+      assert.equal(await listener.get("now.n"), before);
+      air.card = () => false;
+    },
+    async "a picture and a file with 5% of flashes lost"() {
+      Object.assign(air, {loss: 0.05, wobble: 0.08});
+      await sender.get("photo(700, 500).then(f => attach([f]))"); await listener.until("now.state + now.kind", x => x === "arrivedpicture", 30); await sender.state("sent");
+      await sender.get("window.bytes = crypto.getRandomValues(new Uint8Array(20000)), attach([new File([bytes], 'lossy.bin')])");
+      await listener.until("now.state + now.kind", x => x === "arrivedfile", 30); await sender.state("sent");
+      assert.ok(await listener.get("[...now.save.data].join()") === await sender.get("bytes.join()"), "the same bytes");
+      Object.assign(air, {loss: 0, wobble: 0.03});
+    },
+    async "stopping a big file, unplugging in the middle of one, and sending them again"() {
+      await sender.get("window.bytes = crypto.getRandomValues(new Uint8Array(50000)), attach([new File([bytes], 'big.bin')])");
+      await sender.until("$('line').textContent", x => / ([2-9]|1\d)% sent/.test(x)); await sender.picture("sending-file");
+      assert.equal(await sender.get("$('again').textContent"), "Stop sending");
+      await sender.press("again"); await sender.state("stopped");
+      await listener.state("partly");
+      await sender.press("again"); await sender.until("$('line').textContent", x => / ([2-9]|1\d)% sent/.test(x));
+      await sender.get("unplug()"); await sender.state("unplugged"); await sender.get("plug()"); await sender.state("ready");
+      assert.match(await sender.get("$('line').textContent"), /The last file was cut off/);
+      await sender.press("again"); await listener.until("now.state", x => x === "arrived", 60); await sender.until("now.state", x => x === "sent", 60);
+      assert.ok(await listener.get("now.save.data.length === 50000 && [...now.save.data].join()") === await sender.get("bytes.join()"), "the same bytes");
+    },
+    async "what can and cannot be attached"() {
+      const say = async (js, words) => { await sender.get(js); await sender.until("$('over').textContent", words.test.bind(words)); };
+      await say("attach([new File([], 'empty.txt')])", /empty/);
+      await say("attach([new File([new Uint8Array(1000001)], 'big.zip')])", /Too big/);
+      await say("attach([new File([new Uint8Array(5)], 'IMG_1.HEIC')])", /Save it as a JPEG/);
+      await say("attach([new File(['a'], 'a'), new File(['b'], 'b')])", /One at a time/);
+      await sender.get("$('typed').oninput()"); assert.equal(await sender.get("$('over').textContent"), "");
+      // dropped, and pasted
+      await sender.get("window.give = (kind, more, ...files) => { const d = new DataTransfer(); files.forEach(f => d.items.add(f)); if (more) d.setData('text/plain', more); const e = new (kind === 'paste' ? ClipboardEvent : DragEvent)(kind, {[kind === 'paste' ? 'clipboardData' : 'dataTransfer']: d, bubbles: true, cancelable: true}); document.body.dispatchEvent(e); return e.defaultPrevented; }, 0");
+      assert.equal(await sender.get("give('dragover', '', new File(['dropped'], 'dropped.txt'))"), true);
+      await sender.picture("drop");
+      assert.equal(await sender.get("give('drop', '', new File(['dropped'], 'dropped.txt'))"), true);
+      await listener.shows("dropped.txt"); await sender.state("sent");
+      assert.equal(await sender.get("give('paste', '', new File(['pasted'], 'pasted.txt'))"), true);
+      await listener.shows("pasted.txt"); await sender.state("sent");
+      assert.equal(await sender.get("give('paste', 'just words', new File(['no'], 'no.txt'))"), false);       // words copied along with a picture of them
+      await listener.get(`window.give = ${await sender.get("give.toString()")}, 0`);
+      assert.equal(await listener.get("give('drop', '', new File(['x'], 'x.txt'))"), true);                // a page that listens stays where it is
+      await listener.shows("pasted.txt");
+      // a name that tries to look like something else, and an empty-looking one
+      await sender.get("attach([new File(['x'], 'photo\u202Egpj.exe')])"); await listener.shows("photo_gpj.exe"); await sender.state("sent");
     },
     async "a card in the beam all the time: nothing is shown"() {
       const before = [await listener.text(), await listener.get("now.n")];
@@ -226,9 +341,9 @@ const tests = {
     async "cut off while the next message is being typed: neither is lost"() {
       await sender.get("window.pulled = new Promise(r => { const t = setInterval(() => { if (now.state === 'sending') { clearInterval(t); $('typed').value = 'the next one'; unplug(); r(now.state); } }, 1); }), 0");
       await sender.send("the one that was cut off"); await sender.get("pulled"); await sender.get("plug()"); await sender.state("ready");
-      assert.equal(await sender.get("unsent"), "the one that was cut off");
+      assert.equal(await sender.get("unsent.parts[0]"), "the one that was cut off");
       await sender.get("$('again').click(), $('typed').value = 'the next one', unplug()");       // in the same instant
-      assert.equal(await sender.get("unsent"), "the one that was cut off");
+      assert.equal(await sender.get("unsent.parts[0]"), "the one that was cut off");
       await sender.get("plug()"); await sender.state("ready");
       assert.equal(await sender.get("$('typed').value"), "the next one");
       await sender.press("again"); await listener.shows("the one that was cut off"); await sender.state("sent");
@@ -286,12 +401,12 @@ const tests = {
       await sender.send("still the right way round"); await t.shows("still the right way round"); await sender.state("sent");
       await t.press("back"); await t.shows("Laser Link"); await listener.press("listener"); await listener.state("waiting");
     },
-    async "a Pico with old files: the page says so, and one without Blink still works"() {
+    async "a Pico with old files: the page says so"() {
       await sender.press("back"); wires.sender.version = 1; await sender.press("sender");
       await sender.until("$('line').textContent", x => /old Laser Link files/.test(x));
-      wires.sender.version = 2; await sender.get("plug()"); await sender.shows("Ready to send");
-      assert.equal(await sender.get("$('blink').hidden"), true);
-      wires.sender.version = 3; await sender.get("unplug(), plug()"); await sender.shows("Ready to send");
+      wires.sender.version = 3; await sender.get("plug()"); await sender.state("connecting");
+      await sender.until("now.state + $('line').textContent", x => /^problem.*old Laser Link files/.test(x));
+      wires.sender.version = 4; await sender.get("unplug(), plug()"); await sender.shows("Ready to send");
     },
     async "swapping jobs"() {
       await sender.press("back"); await listener.press("back");
@@ -350,6 +465,9 @@ const tests = {
         sent: ["send", `{state: 'sent', parts: ['${long}'], text: 'Sent 3 times. The other computer shows it when it arrives.', bits: ['579 flashes', '17 ms in the air'], retry: 'Send again'}`],
         problem: ["listen", `{state: 'problem', parts: ['${long}'], text: 'Another program or tab is using this Pico. Close it, then try again. On Linux, your user may also need to join the dialout group.', retry: 'Choose the Pico'}`],
         aiming: ["listen", "{state: 'aiming', volts: 1.23, text: 'Not aimed yet. Move the laser until this is above 3 V.'}"],
+        picture: ["listen", "{state: 'arrived', kind: 'picture', n: 7, parts: [], picture: pic.draw(new Map([[0, new Uint8Array([50, 40, 30, 0, 0, 255, 0])]]), 2)[0], save: {name: 'picture.jpg', data: new Uint8Array(1)}, text: 'Arrived by light', bits: ['6 blocks, all checked', '12:34:56 PM']}"],
+        file: ["listen", "{state: 'arrived', kind: 'file', n: 8, parts: ['a-long-file-name-without-any-spaces-in-it-at-all-2027.tar.gz'], map: '9'.repeat(300), save: {name: 'x', data: new Uint8Array(1)}, text: 'Arrived by light. Open it only if you trust who sent it.', bits: ['999 KB', '6,000 blocks, all checked', '12:34:56 PM']}"],
+        going: ["send", "{state: 'sending', kind: 'file', n: 9, parts: ['a-long-file-name-without-any-spaces-in-it-at-all-2027.tar.gz'], text: 'Sending', bits: ['999 KB', '50% sent'], retry: 'Stop sending'}"],
         arrived: ["listen", `{state: 'arrived', parts: ['${TEXT}'], text: 'Arrived by light', bits: ['6 blocks, all checked']}`]};
       const wrong = [];
       for (const [width, height] of [[320, 568], [375, 667], [667, 375], [640, 360], [1920, 1080], [320, 256]]) {
@@ -357,7 +475,7 @@ const tests = {
         for (const [name, [job, state]] of Object.entries(states)) {
           await t.get(`job = ${JSON.stringify(job)}, show(${state}), $("typed").value = ${JSON.stringify(name === "ready" ? "one\ntwo\nthree\nfour" : "")}, ready(), new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
           const bad = await t.get(`(() => {
-            const seen = ["job", "blink", "back", "message", "line", "sender", "listener", "again", "typed", "send", "laser", "safety"].map(id => [id, $(id).getBoundingClientRect()]).filter(([, r]) => r.width && r.height), bad = [];
+            const seen = ["job", "blink", "back", "message", "picture", "map", "line", "sender", "listener", "save", "again", "attach", "typed", "send", "laser", "safety"].map(id => [id, $(id).getBoundingClientRect()]).filter(([, r]) => r.width && r.height), bad = [];
             if (document.documentElement.scrollWidth > innerWidth) bad.push("wider than the window");
             if (innerHeight > 300 && document.documentElement.scrollHeight > innerHeight) bad.push("taller than the window");
             for (const [id, r] of seen) if (r.left < 0 || r.top < 0 || r.right > innerWidth + 16 || r.bottom > Math.max(innerHeight, document.documentElement.scrollHeight)) bad.push(id + " is cut off");

@@ -1,26 +1,35 @@
 // Answers the questions that test_web.py asks, one JSON object per line, with the code of the web page
-const edge = require("../../web/edgecode.js")(), ow = require("../../web/oneway.js")(edge);
+const edge = require("../../web/edgecode.js")(), ow = require("../../web/oneway.js")(edge), pic = require("../../web/picture.js")();
 const hex = b => Buffer.from(b).toString("hex"), bytes = s => new Uint8Array(Buffer.from(s, "hex")), blocks = got => [...got.values()].map(v => [v.index, v.last, hex(v.data)]);
 const jobs = {
-  send({message, number, setting, rounds, random}) {
+  send({message, number, setting, rounds, kind, random}) {
     const left = random.map(bytes);
-    return ow.bursts(bytes(message), number, setting, rounds, () => left.shift()).map(b => [b.kind, b.pulses, b.us]);
+    return [ow.howMany(message.length / 2, setting, rounds), [...ow.plan(bytes(message), number, setting, rounds, kind, () => left.shift())].map(b => [b.what, b.pulses, b.us])];
   },
-  decode({step, parity, on, off}) {
-    const got = edge.get(step, parity).decode(on, off);
+  decode({step, parity, on, off, level}) {
+    const got = edge.get(step, parity).decode(on, off, level);
     return [blocks(got.blocks), got.rebuilt];
   },
   edges({runs}) { return ow.edges(runs); },
-  ratio({on, off, step}) { return ow.clockRatio(on, off, step); },
+  ratio({on, off, step, before}) { return ow.clockRatio(on, off, step, before); },
   learn({runs, on, off}) {
     const fix = new edge.EdgeFix().learn(runs);
     return [fix.slow, fix.longer, fix.line !== null, ...fix.apply(on, off)];
   },
   hear({pieces}) {
-    const said = [], ear = new ow.Listener((data, s) => said.push(["message", hex(data), s.number, s.blocks]), (n, total, parts) => said.push(["block", n, total, [...parts.keys()]]));
+    const said = [], ear = new ow.Listener((data, s) => said.push(["message", hex(data), s.number, s.blocks, s.kind]), (n, total, parts, kind) => said.push(["block", n, total, [...parts.keys()], kind]));
     for (const p of pieces) typeof p === "string" ? ear.take(p) : ear.take("runs", p);
     return {said, stats: ear.stats, taught: ear.taught, clock: ear.clock};
   },
+  // sizes: what Python made of the picture at each size it tried
+  pack({width, height, sizes, room}) { return hex(pic.pack(width, height, (w, h) => bytes(sizes[w + "x" + h]), room)); },
+  draw({parts, total}) {
+    const got = pic.draw(new Map(parts.map(([i, b]) => [i, bytes(b)])), total);
+    return got && [hex(got[0]), got[1]];
+  },
+  file({name, data}) { return hex(pic.fileMessage(name, bytes(data))); },
+  open({message}) { const [name, data] = pic.readFile(bytes(message)); return [name, hex(data)]; },
+  squares({parts, total}) { return pic.squares(new Map(parts.map(i => [i, 0])), total); },
 };
 require("readline").createInterface({input: process.stdin}).on("line", line => {
   const q = JSON.parse(line);
