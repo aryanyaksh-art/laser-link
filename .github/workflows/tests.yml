@@ -10,12 +10,12 @@ jobs:
     timeout-minutes: 15
     strategy:
       matrix:
-        suite: [test_codec.py, test_link.py, test_edgecode.py, test_check_parts.py, test_dashboard.py, test_receiver_page.py, test_oneway.py, test_picture.py, test_station.py]
+        suite: [test_codec.py, test_link.py, test_edgecode.py, test_check_parts.py, test_dashboard.py, test_receiver_page.py, test_oneway.py, test_picture.py, test_station.py, test_distance.py]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install numpy pillow
+      - run: pip install numpy pillow matplotlib
       - run: python ${{ matrix.suite }}
         working-directory: software

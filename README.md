@@ -143,6 +143,7 @@ Follow the **[picture build guide](docs/build-guide.md)**: one wire, then an LED
 | [`send_page.py`](software/send_page.py), [`listen_page.py`](software/listen_page.py) | The same two jobs as pages in the browser, on one or [two laptops](docs/two-laptops.md). They send text, pictures and files. Try both with `--demo` |
 | [`picture.py`](software/picture.py) | Cuts a picture up so that every part can be shown as soon as it arrives |
 | [`compare_codes.py`](software/compare_codes.py) | Runs every method on the same beam, with [PPM](software/ppm.py) too |
+| [`distance.py`](software/distance.py) | Measures at each [distance](docs/two-laptops.md#6-measure-the-distance) what arrives, the timing wobble and the signal, and draws the chart. Try `python distance.py listen --demo` |
 | [`check_parts.py`](software/check_parts.py) | Tests each build step |
 | [`dashboard.py`](software/dashboard.py) | Live voltage and flash readings from the Pico in the browser, with a button that holds the laser on for aiming. Try `python dashboard.py --demo` |
 | [`receiver_page.py`](software/receiver_page.py) | Shows a message in the browser as it arrives over the light. It has the same laser button. Try `python receiver_page.py --demo` |

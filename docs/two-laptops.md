@@ -99,6 +99,29 @@ Drop it on the sending page, paste it, or press **+**.
 python send_page.py --slow 0.1
 ```
 
+## 6. Measure the distance
+
+This tests all three speed settings at each distance and draws a chart. Leave the test wire on GP26, and close both pages first.
+
+1. On the sending laptop, start the test. It repeats until you press Ctrl+C:
+
+```powershell
+python distance.py send
+```
+
+2. On the receiving laptop:
+
+```powershell
+python distance.py listen --note "room light, no film"
+```
+
+3. Type the distance in metres. Aim until the signal is as high as it gets, then press Enter. It records for about 20 seconds.
+4. Move the laser, and type the next distance.
+
+With both Picos on one laptop, run only `python distance.py both`.
+
+Each distance is saved in `measurements/` with its raw recording, and the chart is `measurements/distance.png`. `python distance.py again` works everything out again from the raw recordings, so anyone can check it.
+
 ## If something is wrong
 
 | You see | Try |
