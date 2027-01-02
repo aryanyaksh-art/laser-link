@@ -384,7 +384,11 @@ async function send(item) {             // item: {kind, message, parts, picture,
     item.number ??= number = (number + 1) % 65536;
     unsent = null;
     const all = ow.howMany(message.length, SETTING), look = {item, kind, parts, picture, n: item.number};
-    const going = part => show({...look, state: "sending", text: "Sending", ...!small && {bits: [...item.size ? [big(item.size)] : [], part + "% sent"], retry: "Stop sending"}});
+    const going = part => show({...look, state: "sending", text: "Sending", ...!small && {bits: [...item.size ? [big(item.size)] : [], part + "% sent", ...left()], retry: "Stop sending"}});
+    const from = performance.now(), left = () => {
+      const s = (performance.now() - from) / 1000 * (all / sent - 1);
+      return performance.now() - from < 2000 || s < 10 ? [] : [s < 90 ? "about " + 10 * Math.round(s / 10) + " s left" : "about " + Math.round(s / 60) + " min left"];
+    };
     let sent = 0, us = 0, flashes = 0, last = 0, part = 0;
     going(part);
     stay_awake();
@@ -413,7 +417,7 @@ async function send(item) {             // item: {kind, message, parts, picture,
 }
 // A picture is made to fit in one message. Anything else is sent as the file it is
 async function pack(file) {
-  if (!file.size) throw new PicoProblem("That file is empty.");
+  if (!file.size) throw new PicoProblem("That file is empty. Choose another one.");
   let im = null;
   try { im = file.size < 1e8 ? await createImageBitmap(file) : null; } catch {}
   if (im) {
@@ -429,7 +433,7 @@ async function pack(file) {
     return {kind: "picture", message, parts: [], picture: pic.draw(new Map(Array.from({length: total}, (_, i) => [i, message.subarray(i * room, (i + 1) * room)])), total)[0]};
   }
   if (/\.hei[cf]$/i.test(file.name)) throw new PicoProblem("This browser cannot open that kind of photo. Save it as a JPEG first.");
-  if (file.size > pic.MOST_FILE) throw new PicoProblem("Too big. 1 MB is the most for a file that is not a picture.");
+  if (file.size > pic.MOST_FILE) throw new PicoProblem("Too big: 1 MB is the most for a file. Make it smaller first, for example as a zip file.");
   return {kind: "file", message: pic.fileMessage(file.name, new Uint8Array(await file.arrayBuffer())), parts: [file.name], size: file.size};
 }
 async function attach(files) {
@@ -441,7 +445,7 @@ async function attach(files) {
   say("Getting it ready");
   let item = null, wrong = "";
   await sleep(20);                                                      // so that the words above are on the screen
-  try { item = await pack(files[0]); } catch (e) { wrong = e instanceof PicoProblem ? e.message : "That file could not be read."; }
+  try { item = await pack(files[0]); } catch (e) { wrong = e instanceof PicoProblem ? e.message : "That file could not be read. Choose it again, or another one."; }
   packing = false;
   say(wrong);
   if (!item || job !== "send") return;
@@ -508,7 +512,7 @@ async function listen(mine) {
   let volts = 0, bright = 0, heard = -1e9, bad = 0;       // bad: bursts in a row that could not be read
   const waiting = () => show({...kept && still(), state: "waiting", bits: ["Sensor " + volts.toFixed(2) + " V"],
     text: bad >= 3 ? "Light is arriving, but too weak or too shaky to read. Aim again." : kept ? "Waiting for the next message" : ""});
-  ear.onerror = e => { if (mine === turn) trouble(new PicoProblem("This page could not start reading: " + e.message)); };
+  ear.onerror = e => { if (mine === turn) trouble(new PicoProblem("This page could not start reading. Reload it, then press Listen again. (" + e.message + ")")); };
   ear.onmessage = ({data: m}) => {
     if (mine !== turn) return;
     heard = performance.now();
@@ -539,7 +543,7 @@ async function listen(mine) {
   });
   while (mine === turn) {
     await sleep(1000);
-    if (mine === turn && performance.now() - pico.heard > 5000) trouble(new PicoProblem("The Pico does not answer."));
+    if (mine === turn && performance.now() - pico.heard > 5000) trouble(new PicoProblem("The Pico does not answer. " + REPLUG));
   }
 }
 
@@ -591,7 +595,9 @@ if (Pico.able) {
   navigator.serial.addEventListener("connect", e => { plugged(e.target); });
   navigator.serial.addEventListener("disconnect", e => { if (pico && pico.port === e.target) trouble(new Error("unplugged")); });
   show({state: "home"});
-} else show({state: "unable"});
+} else show({state: "unable", text: isSecureContext ? "" : "Browsers only allow it on a secure page. Open index.html from the folder itself, or an address that starts with https://."});
+// The laser goes off by itself when this page is closed. What is cut off is lost, so ask first
+window.addEventListener("beforeunload", e => { if (now.state === "sending" || packing) e.preventDefault(); });
 </script>
 </body>
 </html>

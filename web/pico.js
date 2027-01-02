@@ -3,6 +3,7 @@ const PICO = {filters: [{usbVendorId: 0x2E8A}]};        // Raspberry Pi
 const sleep = ms => new Promise(done => setTimeout(done, ms));
 
 class PicoProblem extends Error {}                      // its message can be shown to people
+const COPY = "Copy laser_link.py and main.py to it from the folder software/pico, then choose it again.", REPLUG = "Unplug it, plug it back in, and choose it again.";
 
 class PicoBusy extends PicoProblem {}
 class NoProgram extends PicoProblem {}
@@ -21,7 +22,7 @@ class Pico {
     for (let n = 0; ; n++) {                            // just after it is plugged in, the computer may need a moment
       try { await port.open({baudRate: 115200, bufferSize: 1 << 16}); break; } catch {
         if (!this.port) throw new Error("closed");
-        if (n === 5) throw new PicoBusy("Another program or tab is using this Pico. Close it, then try again." +
+        if (n === 5) throw new PicoBusy("Another program or tab is using this Pico. Close it, then choose the Pico again." +
           (/Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent) ? " On Linux, your user may also need to join the dialout group." : ""));
         await sleep(300);
       }
@@ -33,7 +34,7 @@ class Pico {
     try {
       await this.wake();
       this.version = +await this.ask("N\n", "N", 3000).catch(e => { if (e instanceof PicoProblem) return 0; throw e; });
-      if (!(this.version >= 3)) throw new PicoProblem("This Pico has old Laser Link files. Copy the two newest ones to it.");
+      if (!(this.version >= 3)) throw new PicoProblem("This Pico has old Laser Link files. " + COPY);
     } catch (e) {
       await this.close();
       throw e;
@@ -89,18 +90,18 @@ class Pico {
     if (line.includes("soft reboot")) this.restarted = true;
     if (w && w.start === "READY" && line.startsWith(">>>") && (this.restarted || !this.restarting)) {        // MicroPython's own prompt: no program is running
       this.waiting = null;
-      w.done(new NoProgram("This Pico has no Laser Link program on it. Put the two files on it first."));
+      w.done(new NoProgram("This Pico has no Laser Link program on it. " + COPY));
       return;
     }
     if (w && (this.gone || line.startsWith(w.start))) { this.waiting = null; w.done(this.gone ? null : line.slice(w.start.length)); return; }
-    if (w && line[0] === "E" && w.start !== "READY") { this.waiting = null; w.done(new PicoProblem("The Pico could not do that: " + line.slice(1).trim())); return; }
+    if (w && line[0] === "E" && w.start !== "READY") { this.waiting = null; w.done(new PicoProblem("The Pico could not do that (" + line.slice(1).trim() + "). " + REPLUG)); return; }
     if (this.hear && !this.gone) this.item(line);
   }
 
   // Send something and wait for the line that starts with what we expect
   async ask(text, start, wait) {
     const answer = new Promise(done => { this.waiting = {start, done}; });
-    const timer = setTimeout(() => { const w = this.waiting; this.waiting = null; if (w) w.done(new PicoProblem("The Pico does not answer.")); }, wait);
+    const timer = setTimeout(() => { const w = this.waiting; this.waiting = null; if (w) w.done(new PicoProblem("The Pico does not answer. " + REPLUG)); }, wait);
     try {
       if (this.gone) throw new Error("unplugged");
       const sent = this.writer.write(new TextEncoder().encode(text));
@@ -129,7 +130,7 @@ class Pico {
         }
       }
     }
-    throw new PicoProblem("This Pico does not answer. Are the Laser Link files on it?");
+    throw new PicoProblem("This Pico does not answer. " + REPLUG + " If that does not help, it may not have the Laser Link files.");
   }
 
   // Blink the green light on it for 1.5 seconds, to show which Pico this is
@@ -144,7 +145,7 @@ class Pico {
   // pulses: [on, period] in ticks, also halves and quarters. Returns when the burst is on its way
   transmit(pulses) {
     const halvings = [0, 1, 2].find(h => pulses.every(p => p.every(x => Number.isInteger(x * 2 ** h))));
-    if (halvings && this.version < 4) throw new PicoProblem("The files on this Pico are too old for this speed setting. Copy the two newest ones to it, or open the page without ?setting in its address.");
+    if (halvings && this.version < 4) throw new PicoProblem("The files on this Pico are too old for this speed setting. Open this page without ?setting= in its address, or copy the newest laser_link.py and main.py to the Pico.");
     pulses = pulses.map(p => p.map(x => x * 2 ** halvings));          // the Pico's own ticks, halved that often
     const words = new Uint8Array(4 * pulses.length), view = new DataView(words.buffer);
     pulses.forEach(([on, period], i) => view.setUint32(4 * i, (period - on - 4) * 65536 + on - 3, true));       // as pulse_words() in link.py

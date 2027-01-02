@@ -28,7 +28,7 @@ const address = await new Promise((done, fail) => {
   chrome.stderr.on("data", d => { said += d; const m = said.match(/ws:\/\/\S+/); if (m) done(m[0]); });
   chrome.on("exit", () => fail(new Error("The browser did not start: " + said)));
 });
-const socket = new WebSocket(address), waiting = new Map(), problems = [];
+const socket = new WebSocket(address), waiting = new Map(), problems = [], dialogs = [];
 await new Promise(done => { socket.onopen = done; });
 let count = 0;
 const call = (method, params = {}, sessionId) => new Promise((done, fail) => {
@@ -39,6 +39,7 @@ const call = (method, params = {}, sessionId) => new Promise((done, fail) => {
 socket.onmessage = ({data}) => {
   const m = JSON.parse(data), w = waiting.get(m.id);
   if (w) { waiting.delete(m.id); m.error ? w.fail(new Error(m.error.message)) : w.done(m.result); }
+  else if (m.method === "Page.javascriptDialogOpening") dialogs.push(m.params.type);
   else if (m.method === "Runtime.exceptionThrown") problems.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
 };
 class Tab {
@@ -483,7 +484,7 @@ const tests = {
       const t = await Tab.open("sender"), long = "A rather long message, as people like to send. ".repeat(3);
       const states = {home: ["", "{state: 'home'}"], choosing: ["send", "{state: 'choosing'}"], ready: ["send", "{state: 'ready'}"], lit: ["send", "{state: 'lit'}"],
         sent: ["send", `{state: 'sent', parts: ['${long}'], text: 'Sent. The other computer shows it when it arrives.', bits: ['579 flashes', '17 ms in the air'], retry: 'Send again'}`],
-        problem: ["listen", `{state: 'problem', parts: ['${long}'], text: 'Another program or tab is using this Pico. Close it, then try again. On Linux, your user may also need to join the dialout group.', retry: 'Choose the Pico'}`],
+        problem: ["listen", `{state: 'problem', parts: ['${long}'], text: 'Another program or tab is using this Pico. Close it, then choose the Pico again. On Linux, your user may also need to join the dialout group.', retry: 'Choose the Pico'}`],
         aiming: ["listen", "{state: 'aiming', volts: 1.23, text: 'Not aimed yet. Move the laser until this is above 3 V.'}"],
         picture: ["listen", "{state: 'arrived', kind: 'picture', n: 7, parts: [], picture: pic.draw(new Map([[0, new Uint8Array([50, 40, 30, 0, 0, 255, 0])]]), 2)[0], save: {name: 'picture.jpg', data: new Uint8Array(1)}, text: 'Arrived by light', bits: ['6 blocks, all checked', '12:34:56 PM']}"],
         file: ["listen", "{state: 'arrived', kind: 'file', n: 8, parts: ['a-long-file-name-without-any-spaces-in-it-at-all-2027.tar.gz'], map: '9'.repeat(300), save: {name: 'x', data: new Uint8Array(1)}, text: 'Arrived by light. Open it only if you trust who sent it.', bits: ['999 KB', '6,000 blocks, all checked', '12:34:56 PM']}"],
@@ -515,7 +516,32 @@ const tests = {
       const old = await Tab.open("", "delete Navigator.prototype.serial");
       await old.shows("This browser can\u2019t reach the Pico");
       assert.equal(await old.get("$('pick').hidden"), true);
+      assert.match(await old.get("$('line').textContent"), /Open this page in Chrome, Edge or Firefox on a computer/);
       await old.picture("unable");
+      const plain = await Tab.open("", "delete Navigator.prototype.serial; Object.defineProperty(window, 'isSecureContext', {value: false})");
+      await plain.until("$('line').textContent", x => /secure page.*Open index.html.*https/.test(x));
+    },
+    async "closing the page while it sends: it asks first, and then the laser goes off"() {
+      await sender.get("$('back').hidden || $('back').click()"); await sender.press("sender"); await sender.state("ready");
+      await listener.get("$('back').hidden || $('back').click()"); await listener.press("listener"); await listener.state("waiting");
+      await sender.get("attach([new File([new Uint8Array(200000)], 'long.bin')])");
+      await sender.until("$('line').textContent", x => /[2-9]% sent.*about \d+ (s|min) left/.test(x), 20);
+      await sender.call("Page.close").catch(() => {});
+      for (const end = Date.now() + 5000; !dialogs.length && Date.now() < end;) await sleep(20);
+      assert.deepEqual(dialogs, ["beforeunload"]);
+      await sender.call("Page.handleJavaScriptDialog", {accept: true});
+      await sleep(500);
+      const sent = air.sent;
+      await sleep(700);
+      assert.ok(air.sent === sent && performance.now() > air.free, "nothing more is sent");
+      // and while it is held on for aiming
+      const t = await Tab.open("sender");
+      await t.press("sender"); await t.state("ready"); await t.press("laser"); await listener.state("aiming");
+      await t.call("Page.close").catch(() => {});
+      await sleep(600);
+      assert.equal(air.volts(), 10);
+      await listener.until("now.state", x => x !== "aiming");
+      assert.equal(dialogs.length, 1);
     },
   },
 };

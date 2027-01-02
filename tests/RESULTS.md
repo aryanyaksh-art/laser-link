@@ -291,9 +291,9 @@ The straight-line fix is now in the laptop app (`software/link.py`). It learns f
 
 | Test | Result |
 |---|---|
-| Same bursts as the Python, flash for flash (`web/test_web.py`) | Pass. 2,915 of 2,915, at all five settings, with spare parts and repeated training |
-| Python to the page and the page to Python, with 30% of the message's bursts lost, in simulated light | Pass. Text, a picture and a file arrived whole both ways at all five settings. The longest file was 90,000 bytes |
-| Same answer as the Python on damaged bursts: flashes lost, blocked, false, or cut off at the ends | Pass. 250 of 250, also when part or all of a burst could not be read |
+| Same bursts as the Python, flash for flash (`web/test_web.py`) | Pass. 3,581 of 3,581, at all five settings and `auto`, with spare parts and repeated training |
+| Python to the page and the page to Python, with 30% of the message's bursts lost, in simulated light | Pass. Text, a picture and a file arrived whole both ways at all five settings and `auto`. The longest file was 90,000 bytes |
+| Same answer as the Python on damaged bursts: flashes lost, blocked, false, or cut off at the ends | Pass. 250 of 250, and 4,800 more in a longer run, also when part or all of a burst could not be read |
 | Same holes filled from spare parts as the Python, in any order, with parts twice, and with wrong ones | Pass. 180 messages, of 1 to 260 parts |
 | Same messages heard as the Python, with 0, 2 and 5% of flashes lost and two clocks that disagree | Pass. 21 of 21 runs, and 4 of 4 with a bumped laser in the middle |
 | Same picture message as the Python from the same pixels, and the same JPEG back, byte for byte, whole, with pieces missing and with nonsense in them | Pass. 40 pictures packed, 371 drawn |
@@ -305,8 +305,19 @@ The straight-line fix is now in the laptop app (`software/link.py`). It learns f
 | The same with two emulated Picos running the real Pico program, 2% of flashes lost, 30 ns of wobble | Pass. 7 short messages, one of 1,000 characters, a picture, and a file of 1,500 bytes |
 | All five settings with the emulated Picos, 2% of flashes lost, 4 ns of wobble | Pass |
 | Text, a picture and a file with every flash blocked | Pass. Nothing was shown |
+| Page closed while the laser is on, with the real Pico program on an emulated Pico, one run each | Pass. The last light came 0.08 s after closing in the middle of a file, and 0.21 s after closing while aiming |
 
-- **Speed:** reading keeps up with the light at every setting. For 10,000 random bytes with up to 2% of flashes lost, it took this much of the time in the air: safe 0.1 to 0.2, quick 0.2 to 0.4, fast 0.3 to 0.4, faster 0.3 to 0.5, fastest 0.6 to 0.8. The wobble was 15 ns, 10 at faster and 4 at fastest. 1,000 bytes, the first message of a session, show about 2 ms after the first round has landed at the safe setting, and 50 to 100 ms after it at the others, because the page first learns how the laser switches. This is the decoding alone, in Node, with simulated light. The USB cable adds to it.
+- **Speed:** reading keeps up with the light at every setting, measured at the most wobble each one takes. Simulated light, 30,000 bytes, decoding alone in Node on our laptop:
+
+  | Setting | Wobble | Burst lasts | Reading it takes | With 2% of flashes lost |
+  |---|---|---|---|---|
+  | `safe` | 200 ns | 21 ms | 2.7 ms | 2.6 ms |
+  | `quick` | 60 ns | 16 ms | 2.7 ms | 2.9 ms |
+  | `fast` | 35 ns | 16 ms | 3.6 ms | 4.3 ms |
+  | `faster` | 20 ns | 16 ms | 5.6 ms | 12.9 ms |
+  | `fastest` | 9 ns | 16 ms | 7.9 ms | 9.7 ms |
+
+  The slowest single burst took 0.15 s. At `auto` with 150 ns of wobble, where the fast try cannot be read, the page fell 0.7 s behind for a moment and had caught up by the end. The USB cable and a slower computer add to this.
 - Getting a picture ready takes up to about 0.2 s, and drawing it from what has arrived 1 to 2 ms, also in Node.
 - The stand-in and emulated Picos replace the browser's USB connection too. The browser's own list of Picos has not been tried.
 
