@@ -12,12 +12,23 @@ One page that sends or receives messages with a Laser Link Pico. Nothing to inst
 2. Plug in a Pico that already has the [Laser Link program](../docs/build-guide.md) on it. Use a USB cable that carries data.
 3. Open `index.html` in Chrome, Edge or Firefox. It needs no internet.
 4. Press **Send** or **Listen**, pick the Pico in the list, and press **Connect**.
-5. To aim, press **Turn laser on** on the sending computer. Move the laser until the listening computer says it is aimed.
-6. Type a message and press **Send**.
+5. Two Picos on one computer? Open the page twice. Press **Blink** to see which Pico a page is using.
+6. To aim, press **Turn laser on** on the sending computer. Move the laser until the listening computer says it is aimed.
+7. Type a message and press Enter. Shift+Enter starts a new line.
 
 **Never look into the laser or its reflection.**
 
-Close any other program that is using the Pico first. Only one can hold it at a time.
+## If something is wrong
+
+| You see | Try |
+|---|---|
+| `Some of this page is missing` | The page was opened from inside the zip. Extract the whole folder first |
+| No Pico in the list | Another USB cable. Some only charge |
+| `Another program or tab is using this Pico` | Close Thonny, the Python pages, or the other tab |
+| `This Pico has no Laser Link program on it` | Copy `laser_link.py` and `main.py` to it, as in the [build guide](../docs/build-guide.md#set-up-once) |
+| `Unplugged` | Plug it back in. The page carries on by itself, and your words are still there |
+| Dots in the message, or nothing arrives | Something was in the beam. Press **Send again**: only the missing parts are filled in |
+| `Light is arriving, but too weak or too shaky to read` | Aim again |
 
 ## Which browsers work
 
@@ -30,7 +41,7 @@ The page uses [Web Serial](https://developer.mozilla.org/en-US/docs/Web/API/Web_
 | Firefox on a computer | From version 151. It may ask to add a permission first |
 | Safari, and every browser on an iPhone or iPad | No |
 
-These are the published versions. We ran it in Chrome on Windows.
+These are the published versions. We ran it in Chrome and Edge on Windows.
 
 ## How it works
 
@@ -39,10 +50,11 @@ These are the published versions. We ran it in Chrome on Windows.
 | `index.html` | The page |
 | `pico.js` | Talks to the Pico. The only file that knows its commands |
 | `oneway.js` | Turns a message into bursts, and bursts back into a message. Same as `software/oneway.py` |
+| `offline.js` | Keeps the page working without internet, if it was opened from a web address |
 | `edgecode.js` | The edge code and its repair. Same as `software/edgecode.py`, `blocks.py` and `finebit.py` |
 
-- It works with the Python programs too: either side can be the page or `oneway.py`.
-- Every message is sent 3 times. The listener needs each piece once.
+- It works with the [Python pages](../docs/two-laptops.md) too: either side can be this page or theirs.
+- Every message is sent 3 times, up to 5,000 letters. The listener needs each piece once.
 - It sends at the safe setting, 1.0 µs steps. Add `?setting=quick` or `?setting=fast` to the address for 0.4 or 0.2 µs. The listener reads all three without being told.
 - The code is plain JavaScript. Python in the browser (Pyodide) would add about 14 MB before numpy.
 

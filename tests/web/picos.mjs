@@ -46,7 +46,8 @@ function pretend(air, say, w) {
       if (w.mode === "bare") { if (line.includes("\x04")) say("MPY: soft reboot"); say(">>> " + line); continue; }
       stop();
       if (line === "?") say("READY");
-      else if (line === "N") say("N2");
+      else if (line === "N") say("N" + (w.version || 3));
+      else if (line === "B") { w.blinks = (w.blinks || 0) + 1; say("B"); }
       else if (line[0] === "T") {
         const b = Buffer.from(line.slice(5), "base64");
         if (b.length !== 4 * parseInt(line.slice(1, 5), 16)) { say("E part of the burst is missing"); continue; }

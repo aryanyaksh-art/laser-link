@@ -108,6 +108,12 @@ const tests = {
     await listener.shows(TEXT);
     await sender.state("sent");
   },
+  async "blinking shows which Pico it is, and listening goes on after it"() {
+    await listener.press("blink"); await listener.until("$('blink').disabled", x => !x);
+    if (!emulated) assert.equal(wires.listener.blinks, 1);
+    await sender.press("blink"); await sender.until("$('blink').disabled", x => !x);
+    await sender.send("after the blink"); await listener.shows("after the blink"); await sender.state("sent");
+  },
   ...!emulated && {
     async "the same text twice shows twice"() {
       const before = await listener.get("now.n");
@@ -264,7 +270,7 @@ const tests = {
         for (const [name, [job, state]] of Object.entries(states)) {
           await t.get(`job = ${JSON.stringify(job)}, show(${state}), $("typed").value = ${JSON.stringify(name === "ready" ? "one\ntwo\nthree\nfour" : "")}, ready(), new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
           const bad = await t.get(`(() => {
-            const seen = ["back", "message", "line", "sender", "listener", "again", "typed", "send", "laser", "safety"].map(id => [id, $(id).getBoundingClientRect()]).filter(([, r]) => r.width && r.height), bad = [];
+            const seen = ["job", "blink", "back", "message", "line", "sender", "listener", "again", "typed", "send", "laser", "safety"].map(id => [id, $(id).getBoundingClientRect()]).filter(([, r]) => r.width && r.height), bad = [];
             if (document.documentElement.scrollWidth > innerWidth) bad.push("wider than the window");
             for (const [id, r] of seen) if (r.left < 0 || r.top < 0 || r.right > innerWidth + 16 || r.bottom > innerHeight) bad.push(id + " is cut off");
             for (const [a, r] of seen) for (const [b, q] of seen) if (a < b && r.left < q.right - 1 && q.left < r.right - 1 && r.top < q.bottom - 1 && q.top < r.bottom - 1) bad.push(a + " is over " + b);

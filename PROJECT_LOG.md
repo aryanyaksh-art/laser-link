@@ -110,6 +110,7 @@ One more message failed just as the card was coming out. So the message travels 
 
 **A page that works on any computer with Chrome, Edge or Firefox**
 - Plug in a Pico, open [the page](web), and press Send or Listen. Nothing to install, and no internet needed.
+- If a Pico is unplugged, the page carries on when it is back, and no words are lost. If a card was in the beam, **Send again** fills in only what is missing.
 - It makes the same bursts as the Python, and reads 150 damaged ones the same way. Typed messages went from one browser window to another through two emulated Picos with 2% of flashes lost. [Details](tests/RESULTS.md#the-browser-page).
 - Not yet run on the real Picos.
 - Looked into the Pico carrying the page itself, as a USB drive. That needs specially built firmware and wipes the Pico, so the page stays a folder.

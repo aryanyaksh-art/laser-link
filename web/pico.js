@@ -31,7 +31,7 @@ class Pico {
     this.reading = this.read();
     try {
       await this.wake();
-      await this.ask("N\n", "N", 3000).catch(() => { throw new PicoProblem("This Pico has old Laser Link files. Copy the two newest ones to it."); });
+      this.version = +await this.ask("N\n", "N", 3000).catch(() => { throw new PicoProblem("This Pico has old Laser Link files. Copy the two newest ones to it."); });
     } catch (e) {
       await this.close();
       throw e;
@@ -128,6 +128,14 @@ class Pico {
       }
     }
     throw new PicoProblem("This Pico does not answer. Are the Laser Link files on it?");
+  }
+
+  // Blink the green light on it for 1.5 seconds, to show which Pico this is. Files before version 3 cannot
+  async blink() {
+    const {hear} = this;
+    if (hear) await this.hush();
+    await this.ask("B\n", "B", 3000);
+    if (hear) await this.listen(hear);
   }
 
   // ---- sending

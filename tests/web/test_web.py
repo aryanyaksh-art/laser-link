@@ -15,7 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "software"))
 import edgecode
 import oneway as ow
-from test_oneway import KINDS, Air
+from test_oneway import KINDS
 
 LONG = "--long" in sys.argv
 
@@ -98,7 +98,7 @@ def test_reads_damaged_bursts_the_same(setting, damage):
 
 def test_same_numbers_along_the_way():
     for seed, slow in enumerate((None, (2, 2, 0.5), (3, 2, 0.4))):
-        air = Air(20 + seed, ppm=70, wobble=0.03, slow=slow)
+        air = ow.Air(20 + seed, ppm=70, wobble=0.03, slow=slow)
         air.send([("", k.pulses(k.burst([k.blocks.make(0, True, os.urandom(50))])) , 0) for k in [ow.code("safe")]])
         runs = air.runs()[1:]
         on, off = ow.edges(runs)
@@ -107,7 +107,7 @@ def test_same_numbers_along_the_way():
         assert np.allclose(page().ask("edges", runs=flicker), ow.edges(flicker), atol=1e-6)
         assert np.allclose(page().ask("ratio", on=on, off=off, step=1.0), ow.clock_ratio(on, off, 1.0), atol=1e-9)
     ear = ow.Listener(lambda *a: None)
-    air = Air(30, wobble=0.03, slow=(3, 2, 0.4))
+    air = ow.Air(30, wobble=0.03, slow=(3, 2, 0.4))
     air.send(ow.bursts(b"x", 1, "fast", 1)[:ow.TRAINING])
     ear.take("runs", air.runs())
     ear.take("quiet")
@@ -140,7 +140,7 @@ def test_hears_the_same(n, loss):
     """Whole messages through the simulated air: clocks apart, flashes lost, a blocked beam, a slow laser, pieces lost on USB"""
     setting, wobble = KINDS[n % len(KINDS)]
     r = np.random.default_rng([n, int(loss * 100)])
-    air = Air([n, int(loss * 100)], float(r.uniform(-120, 120)), 2, wobble, loss, lit=n % 2, slow=(2, 2, 0.5) if n % 3 == 2 else None)
+    air = ow.Air([n, int(loss * 100)], float(r.uniform(-120, 120)), 2, wobble, loss, lit=n % 2, slow=(2, 2, 0.5) if n % 3 == 2 else None)
     for number in range(3):
         plan = ow.bursts(r.bytes(int(r.integers(1, 900))), number, setting)
         air.send(plan)

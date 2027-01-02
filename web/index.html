@@ -40,8 +40,9 @@ form:focus-within { outline: 1px solid #636366; }
 textarea { flex: 1; min-width: 0; font: inherit; color: var(--ink); background: none; border: 0; padding: 10px 6px 10px 20px; resize: none; max-height: 30vh; scrollbar-width: thin; }
 textarea:focus-visible { outline: 0; }
 textarea::placeholder { color: var(--dim); opacity: 1; }
-#back { color: var(--dim); font-size: 15px; margin-right: -16px; }
-@media (hover: hover) { #back:hover { color: var(--ink); } }
+#back, #blink { color: var(--dim); font-size: 15px; min-height: 44px; }
+#back { margin-right: -16px; }
+@media (hover: hover) { #back:hover, #blink:hover { color: var(--ink); } }
 #laser { flex: none; align-self: center; margin-top: 10px; min-height: 44px; color: var(--dim); font-size: 15px; }
 #laser::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 9px; vertical-align: 1px; box-shadow: inset 0 0 0 1.5px currentColor; }
 #laser.on { color: var(--ink); background: var(--fill); }
@@ -60,7 +61,7 @@ textarea::placeholder { color: var(--dim); opacity: 1; }
 </style>
 </head>
 <body>
-<header><span id="job"></span><button id="back" hidden>Change</button></header>
+<header><span id="job"></span><span><button id="blink" title="Blink the green light on this page's Pico" hidden>Blink</button><button id="back" hidden>Change</button></span></header>
 <main id="stage">
   <div id="message" dir="auto" aria-hidden="true"></div>
   <p id="line"></p>
@@ -185,6 +186,7 @@ function show(s) {
   $("line").replaceChildren(...(words ? [words + (bits.length ? "\n" : "")] : []), ...bits.map(b => Object.assign(document.createElement("span"), {textContent: b})));
   $("job").textContent = !job || ["home", "unable"].includes(s.state) ? "" : job === "send" ? "This computer sends" : "This computer listens";
   $("back").hidden = !job;
+  $("blink").hidden = !pico || pico.version < 3 || !["ready", "sent", "waiting", "arrived", "partly"].includes(s.state);
   $("pick").hidden = s.state !== "home";
   $("again").hidden = !s.retry;
   $("again").textContent = s.retry || "";
@@ -352,6 +354,12 @@ $("again").onclick = async () => {
   try { await start(await Pico.choose()); } catch (e) { if (e.name !== "NotFoundError") trouble(e); }
 };
 $("back").onclick = async () => { turn++; job = kept = null; await let_go(); if (ear) ear.terminate(); show({state: "home"}); };
+$("blink").onclick = async () => {
+  const mine = turn;
+  $("blink").disabled = true;
+  try { await pico.blink(); } catch (e) { if (mine === turn) trouble(e); }
+  $("blink").disabled = false;
+};
 $("laser").onclick = async () => {
   if (!lit) { light(); return; }
   const mine = turn;
