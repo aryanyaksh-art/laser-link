@@ -291,7 +291,8 @@ The straight-line fix is now in the laptop app (`software/link.py`). It learns f
 
 | Test | Result |
 |---|---|
-| Same bursts as the Python, flash for flash (`web/test_web.py`) | Pass. 1,695 of 1,695, at all five settings, spare parts included |
+| Same bursts as the Python, flash for flash (`web/test_web.py`) | Pass. 2,915 of 2,915, at all five settings, with spare parts and repeated training |
+| Python to the page and the page to Python, with 30% of the message's bursts lost, in simulated light | Pass. Text, a picture and a file arrived whole both ways at all five settings. The longest file was 90,000 bytes |
 | Same answer as the Python on damaged bursts: flashes lost, blocked, false, or cut off at the ends | Pass. 250 of 250, also when part or all of a burst could not be read |
 | Same holes filled from spare parts as the Python, in any order, with parts twice, and with wrong ones | Pass. 180 messages, of 1 to 260 parts |
 | Same messages heard as the Python, with 0, 2 and 5% of flashes lost and two clocks that disagree | Pass. 21 of 21 runs, and 4 of 4 with a bumped laser in the middle |

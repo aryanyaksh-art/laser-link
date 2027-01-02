@@ -48,7 +48,7 @@ def page():
 
 def test_sends_the_same_pulses(setting):
     r, n = np.random.default_rng(1), 0
-    for size in (0, 1, 2, 50, ow.room(setting), ow.room(setting) + 1, 3 * ow.room(setting), 1000, 4000, 45000):      # the last one is trained for again on the way
+    for size in (0, 1, 2, 50, ow.room(setting), ow.room(setting) + 1, 3 * ow.room(setting), 1000, 4000, 90000):      # the last one is trained for again on the way
             m, number, rounds, kind = r.bytes(size), int(r.integers(65536)), int(r.integers(1, 4)) if size < 9000 else 3, ow.KINDS[n % 3]
             random, real = [], os.urandom
             os.urandom = lambda k: random.append(real(k)) or random[-1]
@@ -60,6 +60,7 @@ def test_sends_the_same_pulses(setting):
             assert [g[:2] for g in got] == [[k, [list(x) for x in p]] for k, p, _ in plan] and many == len(plan), (setting, size)
             assert np.allclose([g[2] for g in got], [us for *_, us in plan], rtol=1e-12)
             n += len(plan)
+            assert size < 90000 or setting == "safe" or sum(b[0] == "training" for b in plan) > ow.TRAINING
     return f"{n} bursts identical"
 
 
@@ -220,6 +221,31 @@ def test_a_bumped_laser_to_both(setting):
     return f"{mine['stats']['unread']} bursts not read, and the message whole on both"
 
 
+def test_a_third_lost_both_ways(setting, kind):
+    """Python sends and the page listens, then the other way round, with 30% of the message's bursts lost on the way"""
+    r, room, notes = np.random.default_rng([ow.NAMES.index(setting), ow.KINDS.index(kind)]), ow.room(setting), []
+    inside = r.bytes(90000 if setting in ("fast", "fastest") else 9000)                  # the long one is trained for again on the way
+    m = {"text": ("Hello \u00e9 \U0001F680 " * 300).encode(), "file": send_page.file_message("a.bin", inside), "picture": packed_by_python("photo", room)[0]}[kind]
+    random = [r.bytes(ow.room("safe")) for _ in range(200)]
+    theirs = page().ask("send", message=m.hex(), number=8, setting=setting, rounds=ow.ROUNDS, kind=kind, random=[x.hex() for x in random])[1]
+    for sender, plan in (("Python", ow.bursts(m, 7, setting, kind=kind)), ("page", [(what, [tuple(p) for p in pulses], us) for what, pulses, us in theirs])):
+        sent = [i for i, b in enumerate(plan) if b[0] == "message"]
+        assert len(inside) < 90000 or kind != "file" or len(plan) - len(sent) > ow.TRAINING
+        gone = set(r.permutation(sent)[:round(0.3 * len(sent))].tolist())
+        air = ow.Air(9, ppm=40, wobble=0.004)
+        air.send([b for i, b in enumerate(plan) if i not in gone])
+        ear, said = note_all()
+        if sender == "Python":
+            said = page().ask("hear", pieces=[air.runs().tolist(), "quiet"])["said"]
+        else:
+            ear.take("runs", air.runs())
+            ear.take("quiet")
+        whole = [s for s in said if s[0] == "message"]
+        assert [(s[1], s[4]) for s in whole] == [(m.hex(), kind)], (sender, len(whole))
+        notes.append(f"{sender} sent {len(sent)} bursts and {len(gone)} were lost")
+    return f"{len(m)} bytes whole: " + ", ".join(notes)
+
+
 def test_other_light_is_nothing_to_both():
     r, light = np.random.default_rng(7), lambda n: np.where(np.arange(n) % 2, 0x8000, 0)
     for words in (r.integers(600, 1900, 20000) | light(20000), r.integers(0, 60, 20000) | light(20000), r.integers(0, 0x8000, 9000) | light(9000)):
@@ -312,6 +338,7 @@ CASES = {
     test_fills_holes_the_same: [(s,) for s in ow.SETTINGS],
     test_hears_the_same: [(n, loss) for n in range(len(KINDS) * (6 if LONG else 1)) for loss in (0, 0.02, 0.05)],
     test_a_bumped_laser_to_both: [(s,) for s in ow.NAMES[1:]],
+    test_a_third_lost_both_ways: [(s, k) for s in ow.SETTINGS for k in ow.KINDS],
     test_other_light_is_nothing_to_both: [()],
     test_packs_pictures_the_same: [(name,) for name in PICTURES],
     test_draws_pictures_the_same: [()],
