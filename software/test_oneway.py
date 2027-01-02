@@ -274,6 +274,24 @@ def test_a_bump_does_not_lose_the_message():
         assert hear(air.runs())[0] == [m], setting
 
 
+def moved(setting, before, now):
+    """-> (what the listener hears of a long message at the safe setting, a laser that is moved, and a message at this setting; that message)"""
+    m, out = np.random.default_rng(16).bytes(200), []
+    for number, message, s, slow in ((1, bytes(900), "safe", before), (2, m, setting, now)):
+        air = ow.Air(16 + number, ppm=40, wobble=0.004, slow=slow)
+        air.send(ow.bursts(message, number, s), 1000)
+        out += air.runs().tolist() + [0x7FFF]
+    return np.array(out, np.uint16), m
+
+
+def test_a_laser_that_was_moved_between_messages():
+    """It switches differently now. What the message before it taught must not be mixed with the new training: then nothing could be read"""
+    for setting in ("fast", "faster", "fastest"):
+        for before, now in ((None, (3, 2, 0.4)), ((3, 2, 0.4), None), ((3, 2, 0.4), (2, 2, 0.5)), ((2, 2, 0.5), (3, 2, 0.4))):
+            runs, m = moved(setting, before, now)
+            assert hear(runs)[0] == [bytes(900), m], (setting, before, now)
+
+
 def test_listening_from_the_middle():
     """A slow laser can only be understood after training, so a long message is trained for again and again"""
     usual, ow.AFRESH = ow.AFRESH, 40

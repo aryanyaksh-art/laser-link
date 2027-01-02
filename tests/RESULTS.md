@@ -297,6 +297,17 @@ With the improved decoder, 98% or more of blocks arrive in every one of these te
 
 The straight-line fix is now in the laptop app (`software/link.py`). It learns from 12 known bursts at the start, and is only used if it helps on bursts it has not seen. With a simulated laser that switches on up to 0.4 us late, it brings the wobble back to 31 ns, where the laser's own wobble is 30 ns.
 
+## Both pages at random (simulated)
+
+`python software/stress_pages.py` uses the sending and the listening page like a clumsy person would: texts, files and pictures at every setting, up to 60% of bursts lost, cables pulled out, the laser moved, and the laser button. On 2027-01-02:
+
+| | Sent | Arrived | Wrong |
+|---|---|---|---|
+| First runs, 3 times 9 minutes | 703 | 695 | 0 |
+| After the fix below, 2 times 8 minutes | 527 | 527 | 0 |
+
+The 8 that got lost were one bug. If the laser was moved after a message at `safe`, the listener mixed what it had learned before with the new training, and a message at `faster` or `fastest` could not be read at all. Now it learns from the newest training only. The browser page had the same bug and got the same fix.
+
 ## The browser page
 
 [`web/`](../web) sends and listens from a browser. Checked on 2027-01-02, **not yet on the real Picos**.

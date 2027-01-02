@@ -148,7 +148,7 @@ function onewayModule(edge) {
   class Listener {
     // onBlock(number, total, blocks so far as a Map, kind). onMessage(bytes, stats), once for every message that arrived whole
     constructor(onMessage, onBlock = () => {}) {
-      Object.assign(this, {onMessage, onBlock, runs: [], open: new Map(), done: [], known: [], new: 0, taught: false, failed: 0, told: null, like: "safe", clock: null, share: 0});      // share: how much of what the whole message takes is there, 0 to 1
+      Object.assign(this, {onMessage, onBlock, runs: [], open: new Map(), done: [], known: [], new: 0, since: 0, lesson: TRAINING, taught: false, failed: 0, told: null, like: "safe", clock: null, share: 0});      // share: how much of what the whole message takes is there, 0 to 1
       this.fix = new edge.EdgeFix();
       this.stats = {bursts: 0, unread: 0, blocks: 0, flashes: 0, messages: 0};
     }
@@ -193,7 +193,8 @@ function onewayModule(edge) {
       return others.some(s => this.attempt(s, on, off));
     }
     learn() {
-      this.fix = new edge.EdgeFix().learn(this.known.slice(-Math.min(this.new, 12)));
+      const some = this.since >= 4 ? this.since : this.new;          // since the last training began. Older ones only if most of that was lost
+      this.fix = new edge.EdgeFix().learn(this.known.slice(-Math.min(some, 12)));
       this.taught = true;
       this.new = 0;
     }
@@ -205,6 +206,9 @@ function onewayModule(edge) {
       const got = [...k.decode(a.map(right), b.map(right), true).blocks.values()].filter(v => v.data.length >= HEAD).sort((x, y) => x.index - y.index);
       if (!got.length) return false;
       this.clock = clock;
+      const which = (got[0].data[2] << 8 | got[0].data[3]) & MOST_BLOCKS ? TRAINING : got[0].index;
+      if (which < TRAINING && which <= this.lesson) this.since = 0; // a new training. The laser may have been moved since the last one
+      this.lesson = which;
       if (setting !== "safe") {
         this.like = setting;
         this.told = this.told && setting;                           // its training may have been missed
@@ -215,7 +219,7 @@ function onewayModule(edge) {
     teach(k, got, on, off, clock) {                                 // a burst that has been read shows how the laser switches
       const burst = k.burst(got.map(v => k.blocks.make(v.index, v.last, v.data))), sent = k.times(burst).map(t => t.map(x => x * (1 + clock)));
       const run = edge.match(on, off, ...sent);
-      if (run && run[0].length > 0.9 * burst.length) { this.known = [...this.known, run].slice(-12); this.new++; }
+      if (run && run[0].length > 0.9 * burst.length) { this.known = [...this.known, run].slice(-12); this.new++; this.since++; }
     }
     block(index, last, data) {
       const head = new DataView(data.buffer, data.byteOffset), number = head.getUint16(0), total = head.getUint16(2) & MOST_BLOCKS, kind = KINDS[head.getUint16(2) >> 14], check = head.getUint32(4);

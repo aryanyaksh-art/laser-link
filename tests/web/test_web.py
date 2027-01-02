@@ -23,7 +23,7 @@ import oneway as ow
 import picture
 import send_page
 import spare
-from test_oneway import KINDS, blocks_of
+from test_oneway import KINDS, blocks_of, moved
 
 LONG = "--long" in sys.argv
 
@@ -250,6 +250,15 @@ def test_a_bumped_laser_to_both(setting):
     return f"{mine['stats']['unread']} bursts not read, and the message whole on both"
 
 
+def test_a_laser_that_was_moved_to_both(setting):
+    """Between two messages, so that it switches differently. Neither mixes the old lesson with the new one"""
+    for before, now in ((None, (3, 2, 0.4)), ((3, 2, 0.4), (2, 2, 0.5))):
+        runs, m = moved(setting, before, now)
+        mine, its = listen_both(runs, 2)
+        assert its["said"] == mine["said"] and its["stats"] == mine["stats"], (mine["stats"], its["stats"])
+        assert mine["stats"]["messages"] == 2, (setting, before, now, mine["stats"])
+
+
 def test_a_third_lost_both_ways(setting, kind):
     """Python sends and the page listens, then the other way round, with 30% of the message's bursts lost on the way"""
     r, room, notes = np.random.default_rng([[*ow.NAMES, ow.AUTO].index(setting), ow.KINDS.index(kind)]), ow.room(setting), []
@@ -367,6 +376,7 @@ CASES = {
     test_fills_holes_the_same: [(s,) for s in ow.SETTINGS],
     test_hears_the_same: [(n, loss) for n in range(len(KINDS) * (6 if LONG else 1)) for loss in (0, 0.02, 0.05)],
     test_a_bumped_laser_to_both: [(s,) for s in ow.NAMES[1:]],
+    test_a_laser_that_was_moved_to_both: [(s,) for s in ow.NAMES[1:]],
     test_a_third_lost_both_ways: [(s, k) for s in [*ow.SETTINGS, ow.AUTO] for k in ow.KINDS],
     test_other_light_is_nothing_to_both: [()],
     test_packs_pictures_the_same: [(name,) for name in PICTURES],

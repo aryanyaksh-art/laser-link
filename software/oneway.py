@@ -257,6 +257,7 @@ class Listener:
         self.runs, self.open, self.done = [], {}, []
         self.fix, self.known, self.new = edgecode.EdgeFix(), [], 0      # new: bursts to learn from that came after the last lesson
         self.taught = False
+        self.since, self.lesson = 0, TRAINING               # bursts to learn from since the training began, and which burst of it came last
         self.failed, self.told = 0, None                    # told: the setting that the last training announced
         self.share = 0
         self.like, self.clock = "safe", None                # the setting that worked last, and the clock ratio seen last
@@ -334,6 +335,11 @@ class Listener:
         if not got:
             return False
         self.clock = clock
+        first, (_, some) = min(got.items())
+        which = TRAINING if int.from_bytes(some[2:4], "big") & MOST_BLOCKS else first
+        if which < TRAINING and which <= self.lesson:       # a new training. The laser may have been moved since the last one
+            self.since = 0
+        self.lesson = which
         if setting != "safe":
             self.like = setting
             self.told = self.told and setting               # its training may have been missed
@@ -350,10 +356,11 @@ class Listener:
         sent = [t * (1 + clock) for t in k.times(burst)]
         run = edgecode.match(on, off, *sent)
         if run and len(run[0]) > 0.9 * len(burst):
-            self.known, self.new = (self.known + [run])[-12:], self.new + 1
+            self.known, self.new, self.since = (self.known + [run])[-12:], self.new + 1, self.since + 1
 
     def _learn(self):
-        self.fix = edgecode.EdgeFix().learn(self.known[-min(self.new, 12):])
+        some = self.since if self.since >= 4 else self.new  # older ones only if most of the training was lost
+        self.fix = edgecode.EdgeFix().learn(self.known[-min(some, 12):])
         self.taught, self.new = True, 0
 
     # ---- putting messages together
