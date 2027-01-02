@@ -122,6 +122,17 @@ The laptop reads each burst faster than the light brings it, so the page keeps u
 python send_page.py --setting fast
 ```
 
+**Don't know how steady your beam is? Use `--setting auto`.** It sends everything once at `faster` and the spare parts at `safe`. Either kind fills the holes of the other, and both together use no more light than `safe` alone. **Simulated, not measured**, 18 KB messages:
+
+| Beam | `safe` is done after | `auto` is done after |
+|---|---|---|
+| Steady, 14 to 18 ns of wobble, as on our short test link | 850 ms | 546 ms |
+| The same, 1 in 3 bursts lost | 1,341 ms | 1,026 ms |
+| Unsteady, 60 to 150 ns | 850 ms | 1,398 ms |
+| 150 ns, and half of the bursts lost | 1,742 ms, all 76 arrive | 2,215 ms, 14 of 18 arrive |
+
+So `safe` stays the normal setting. To run this yourself: `python compare_auto.py`.
+
 **Stop sending** ends it early. To film a picture filling in slowly, start the sending page with `--slow`. This one takes ten times as long:
 
 ```powershell

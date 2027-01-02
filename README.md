@@ -140,7 +140,7 @@ Follow the **[picture build guide](docs/build-guide.md)**: one wire, then an LED
 | [`link.py`](software/link.py) | Talks to the Pico ([how](docs/pico-protocol.md)) and runs the link |
 | [`talk.py`](software/talk.py), [`photo.py`](software/photo.py) | Send messages, files and pictures |
 | [`oneway.py`](software/oneway.py) | Two Picos: one only sends, the other only listens. `python oneway.py listen` and `python oneway.py send hello`. [What is in the light](docs/light-format.md) |
-| [`spare.py`](software/spare.py) | Spare parts that fill any hole in a message. `python compare_repeats.py` compares them with sending everything again |
+| [`spare.py`](software/spare.py) | Spare parts that fill any hole in a message. `python compare_repeats.py` compares them with sending everything again. `python compare_auto.py` tries a fast setting first, and the safe one for the spares |
 | [`send_page.py`](software/send_page.py), [`listen_page.py`](software/listen_page.py) | The same two jobs as pages in the browser, on one or [two laptops](docs/two-laptops.md). They send text, pictures and files. Try both with `--demo` |
 | [`picture.py`](software/picture.py) | Cuts a picture up so that every part can be shown as soon as it arrives |
 | [`compare_codes.py`](software/compare_codes.py) | Runs every method on the same beam, with [PPM](software/ppm.py) too |

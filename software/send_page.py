@@ -13,7 +13,7 @@ import time
 
 import picture
 import station
-from oneway import KINDS, ROUNDS, SETTINGS, Sender, room
+from oneway import AUTO, KINDS, ROUNDS, SETTINGS, Sender, room
 
 MOST_FILE = 1_000_000           # bytes. At the safe setting this takes about 2.5 minutes of light
 NAME = 120                      # bytes a file name may take
@@ -110,7 +110,7 @@ class SendPage(station.Station):
 
 def main():
     ap = station.options("Type a message, or drop a picture or file, and the laser sends it", 8767)
-    ap.add_argument("--setting", choices=SETTINGS, default="safe", help="the faster ones need a steady beam (default safe)")
+    ap.add_argument("--setting", choices=[*SETTINGS, AUTO], default="safe", help="the faster ones need a steady beam. auto tries a fast one first (default safe)")
     ap.add_argument("--rounds", type=int, default=ROUNDS, help=f"light for each message, in times what it takes to send it once. The rest is spare parts (default {ROUNDS})")
     ap.add_argument("--slow", type=float, default=1, help="0.1 takes ten times as long, to watch a picture arrive or film it (0.02 at least)")
     a = ap.parse_args()

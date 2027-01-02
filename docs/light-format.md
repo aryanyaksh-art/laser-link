@@ -18,6 +18,8 @@ All parts are the same length, except the last one.
 
 **Training:** every setting but `safe` starts with 8 bursts of one block at the `safe` setting. They say "0 parts", and byte 4 is the setting that follows: 0 safe, 1 quick, 2 fast, 3 faster, 4 fastest. They come again after every 250 bursts of a long message.
 
+**Two settings in one message:** `auto` sends the parts once at `faster` and the spare parts at `safe`. All of them are 153 bytes long then, so a `faster` block is not quite full. Every block says how long its data is. A receiver needs nothing new for this, if it goes by the block numbers and not by the setting.
+
 ## Text, files and pictures
 
 - **Text:** UTF-8.

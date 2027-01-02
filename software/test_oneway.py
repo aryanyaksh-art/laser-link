@@ -311,6 +311,24 @@ def trial(a):
     return sum(s in got for s in sent), ear.stats["bursts"], ear.stats["unread"]
 
 
+def test_auto():
+    """A fast try first, and spare parts at the safe setting. A steady beam is done after the first, and any other still gets everything"""
+    for size in (0, 1, 100, 153 * ow.SHORT, 20000):
+        assert len(ow.bursts(bytes(size), 1, ow.AUTO)) == ow.count(size, ow.AUTO), size
+    assert ow.bursts(b"short", 1, ow.AUTO) == ow.bursts(b"short", 1, "safe"), "a fast try gains nothing here"
+    message = os.urandom(ow.room(ow.AUTO) * 40 + 9)
+    plan, safe = ow.bursts(message, 1, ow.AUTO), ow.bursts(message, 1, "safe")
+    assert sum(b[2] for b in plan) < 1.02 * sum(b[2] for b in safe), "more light than the safe setting"
+    fast = ow.TRAINING + 11
+    for wobble, seen in ((0.014, plan[:fast]), (0.15, plan), (0.014, plan[:fast - 4] + plan[fast:fast + 14])):     # the last one: each fills the other's holes
+        got, air = [], ow.Air(3, ppm=40, wobble=wobble)
+        ear = ow.Listener(lambda data, stats: got.append(data))
+        air.send(seen)
+        ear.take("runs", air.runs())
+        ear.take("quiet")
+        assert got == [message], wobble
+
+
 if __name__ == "__main__":
     for name, test in list(globals().items()):
         if name.startswith("test_"):
