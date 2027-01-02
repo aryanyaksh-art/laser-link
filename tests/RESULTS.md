@@ -305,7 +305,7 @@ The straight-line fix is now in the laptop app (`software/link.py`). It learns f
 | The same with two emulated Picos running the real Pico program, 2% of flashes lost, 30 ns of wobble | Pass. 7 short messages, one of 1,000 characters, a picture, and a file of 1,500 bytes |
 | All five settings with the emulated Picos, 2% of flashes lost, 4 ns of wobble | Pass |
 | Text, a picture and a file with every flash blocked | Pass. Nothing was shown |
-| The laser after a double click on its button, and after clicks while a message starts (stand-in Picos) | Pass, after a fix. **Before it, a double click on "Turn laser off" left the laser on while the page said it was off** |
+| The laser after a double click on its button, and after clicks while a message starts (stand-in Picos, and one double click on an emulated Pico) | Pass, after a fix. **Before it, a double click on "Turn laser off" left the laser on while the page said it was off** |
 | A review of the code by a separate AI agent that did not write it | 11 faults found and reproduced, all fixed. Each now has a test |
 | Page closed while the laser is on, with the real Pico program on an emulated Pico, one run each | Pass. The last light came 0.08 s after closing in the middle of a file, and 0.21 s after closing while aiming |
 
