@@ -138,7 +138,7 @@ Follow the **[picture build guide](docs/build-guide.md)**: one wire, then an LED
 | [`onoff.py`](software/onoff.py) | On-off keying, for comparison |
 | [`blocks.py`](software/blocks.py), [`finebit.py`](software/finebit.py) | Blocks and repair |
 | [`receive.py`](software/receive.py) | Finds the flashes in a recording |
-| [`link.py`](software/link.py) | Talks to the Pico and runs the link |
+| [`link.py`](software/link.py) | Talks to the Pico ([how](docs/pico-protocol.md)) and runs the link |
 | [`talk.py`](software/talk.py), [`photo.py`](software/photo.py) | Send messages, files and pictures |
 | [`oneway.py`](software/oneway.py) | Two Picos: one only sends, the other only listens. `python oneway.py listen` and `python oneway.py send hello` |
 | [`send_page.py`](software/send_page.py), [`listen_page.py`](software/listen_page.py) | The same two jobs as pages in the browser, on one or [two laptops](docs/two-laptops.md). They send text, pictures and files. Try both with `--demo` |
