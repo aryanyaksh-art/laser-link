@@ -46,7 +46,7 @@ class ListenPage(station.Station):
         super().__init__(connect, demo)
         self.source = self.ear = self.number = None
         self.shown, self.behind = 0, None               # when a picture or file was last shown, and what came since
-        self.last = None                                # the last message, to show again after aiming
+        self.last = self.photo = None                   # the last message, and its picture, to show again after aiming
         self.fresh = self.bright = self.heard = 0       # when the last block came, since when it is bright, blocks heard so far
 
     def let_go(self):
@@ -62,7 +62,7 @@ class ListenPage(station.Station):
         self.behind = None
         if kind == "text":
             found, whole = pieces(parts, total)
-            self.tell(state="arriving", parts=runs(found) + ([] if whole else [None]), share=len(parts) / total)
+            self.tell(state="arriving", parts=runs(found) + ([] if whole else [None]), share=self.ear.share)
         elif time.monotonic() - self.shown < OFTEN:     # the page cannot show more than this anyway
             self.behind = total, parts, kind
         else:
@@ -71,7 +71,7 @@ class ListenPage(station.Station):
     def fill(self, total, parts, kind):
         """Show as much of a picture or a file as there is"""
         self.shown, self.behind = time.monotonic(), None
-        new = {"state": "arriving", "share": len(parts) / total}
+        new = {"state": "arriving", "share": self.ear.share}
         if kind == "picture":
             drawn = picture.draw(parts, total)
             if drawn:
@@ -87,6 +87,7 @@ class ListenPage(station.Station):
 
     def message(self, data, st):
         kind, self.number, self.behind = st["kind"], None, None
+        photo = None
         new = {"state": "arrived", "share": 1, "kind": kind, "whole": kind != "text",
                "stats": {"bytes": len(data), "blocks": st["blocks"], "ppm": st["clock"] * 1e6, "count": len(self.ear.done)}}
         if kind == "text":
@@ -96,12 +97,13 @@ class ListenPage(station.Station):
             drawn = picture.draw({i: data[i * size:(i + 1) * size] for i in range(st["blocks"])}, st["blocks"])
             if not drawn:
                 return self.tell(state="failed", text="This picture cannot be shown")
-            self.saved = "picture.jpg", drawn[0]
-            new["picture"] = self.put(drawn[0])
+            photo = drawn[0]
+            self.saved = "picture.jpg", photo
+            new["picture"] = self.put(photo)
         else:
             name, inside = self.saved = read_file(data)
             new.update(parts=[name], size=len(inside), map="9" * min(st["blocks"], CELLS))
-        self.last = new
+        self.last, self.photo = new, photo
         self.tell(**new)
 
     def sensor(self, v):
@@ -111,6 +113,8 @@ class ListenPage(station.Station):
         if v < LIGHT:
             self.bright = 0
             if state == "aiming":
+                if self.photo:                                  # another one may have arrived in part since
+                    self.last = {**self.last, "picture": self.put(self.photo)}
                 self.tell(**{"state": "waiting", "text": "", "n": self.now["n"] + 1, **self.blank(), **(self.last or {})})
         elif not self.bright or t - self.fresh < 1:             # a long message can be caught lit many times in a row
             self.bright = t

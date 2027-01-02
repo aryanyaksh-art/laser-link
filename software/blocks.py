@@ -1,9 +1,10 @@
 """Blocks of 190 bytes with one short header and Reed-Solomon repair in GF(256).
 
 Used by the edge code, on-off keying and pulse-position modulation, so none of
-them gets better repair than another. Longer blocks share one header over more
-data, and a longer repair code needs a smaller share of spare bytes. At 0.2 us
-steps the edge code uses 210 or 232 bytes, to fit the extra data it carries.
+them gets better repair here than another. Longer blocks share one header over
+more data, and a longer repair code needs a smaller share of spare bytes. At
+0.2 us steps the edge code uses 210 or 232 bytes, to fit the extra data it
+carries, and repairs its finest bit with a code of its own (finebit.py).
 """
 import binascii
 from functools import lru_cache

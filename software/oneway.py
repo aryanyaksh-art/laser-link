@@ -19,6 +19,7 @@ How the receiver manages without help from the sender:
 import argparse
 import binascii
 import collections
+import math
 import os
 import queue
 import sys
@@ -31,18 +32,20 @@ import blocks
 import codec
 import edgecode
 import finer
+import spare
 from link import Pico, find_picos
 
 # step sizes in edgecode.STEPS, or below 0 how often finer.py halves 0.2 us. In simulation, good up to about 200, 60, 35, 20 and 9 ns of wobble
 SETTINGS = {"safe": 5, "quick": 2, "fast": 0, "faster": -1, "fastest": -2}
 NAMES = list(SETTINGS)
-ROUNDS = 3                  # times each message is sent
+ROUNDS = 3                  # light for each message, in times what it takes to send it once. After the first time come spare parts (spare.py)
 PER_BURST = 3               # blocks per burst. finer.py has its own number
 REPAIR = blocks.MORE        # repair bytes per block. Nobody can report a bad beam, so it is always the larger amount
 HEAD = 8                    # bytes at the start of every block: message number (2), its kind (2 bits), blocks in it (14 bits), check of the whole message (4)
 KINDS = "text", "file", "picture"
 MOST_BLOCKS = (1 << 14) - 1
 TRAINING = 8                # training bursts of one block in front of each message, for the settings that need them
+AFRESH = 250                # bursts, about 4 s, after which a long message is trained for again. Somebody may have bumped the laser
 PAUSE = 5000                # ticks of dark after a burst: 1 ms
 WIDEST = 2e-4               # the clocks may differ by this much. Two Picos are usually within 0.00006
 CYCLE_US = 1 / 125          # the listening Pico's own clock
@@ -50,7 +53,7 @@ LONG = 0x7FFF               # the longest time it reports
 MOST_RUNS = 6000            # more light and dark times than this in one burst is noise
 MOST_FLASHES = 850          # a burst has at most 800
 VARIED = 5                  # us. The flashes of a burst differ by 7 or more, even if every byte is the same. A dimmed lamp's do not
-PATIENCE = 6                # unreadable bursts in a row, after which only training or a safe burst is tried. It may be a lamp
+PATIENCE = 6                # unreadable bursts in a row, after which only every 5th one is tried, as one setting. It may be a lamp
 BEHIND = 20000              # lines from the Pico that may wait to be worked out, about 20 MB
 FORGET = 64                 # messages to remember, so that their repeats are ignored
 
@@ -70,10 +73,22 @@ def room(setting):
 
 
 # --- sending ---
+def _rounds(total, rounds):
+    """Blocks in each round: first the message itself, then as many spares"""
+    spares = min(math.ceil((rounds - 1) * total - 1e-9), spare.most(total), (1 << 15) - total)
+    return [total] + [min(total, spares - n) for n in range(0, spares, total)]
+
+
+def _trained(k):
+    """Does this setting need to know how the laser switches?"""
+    return k.fine is not None or k.step < 4
+
+
 def count(size, setting="safe", rounds=ROUNDS):
     """How many bursts a message of this many bytes takes"""
     k = code(setting)
-    return TRAINING * (k.fine is not None or k.step < 4) + rounds * -(-max(1, -(-size // room(setting))) // per_burst(setting))
+    n = sum(-(-n // per_burst(setting)) for n in _rounds(max(1, -(-size // room(setting))), rounds))
+    return n + TRAINING * -(-n // AFRESH) * _trained(k)
 
 
 def plan(message, number, setting="safe", rounds=ROUNDS, kind="text"):
@@ -86,7 +101,7 @@ def plan(message, number, setting="safe", rounds=ROUNDS, kind="text"):
         pulses[-1] = (pulses[-1][0], pulses[-1][0] + PAUSE)
         return what, pulses, k.air_us(burst) + PAUSE * codec.TICK_US
 
-    if k.fine or k.step < 4:
+    def training():
         slow = code("safe")
         for i in range(TRAINING):
             which = bytes([0, 0, 0, 0, NAMES.index(setting), 0, 0, 0])      # "a message of 0 blocks", and the setting to expect
@@ -95,9 +110,17 @@ def plan(message, number, setting="safe", rounds=ROUNDS, kind="text"):
     if len(parts) > MOST_BLOCKS:
         raise ValueError("too long for one message")
     head = number.to_bytes(2, "big") + (KINDS.index(kind) << 14 | len(parts)).to_bytes(2, "big") + binascii.crc32(message).to_bytes(4, "big")
-    for _ in range(rounds):
-        for i in range(0, len(parts), per_burst(setting)):
-            yield made("message", k, [k.blocks.make(j, j == len(parts) - 1, head + parts[j]) for j in range(i, min(i + per_burst(setting), len(parts)))])
+    first, more, n_sent = 0, spare.make(parts), 0
+    for n in _rounds(len(parts), rounds):
+        if len(parts) == 1:                             # its spares would all be the same. This way programs from before spare.py read it too
+            first = 0
+        for i in range(first, first + n, per_burst(setting)):
+            if n_sent % AFRESH == 0 and _trained(k):
+                yield from training()
+            n_sent += 1
+            yield made("message", k, [k.blocks.make(j, j == len(parts) - 1, head + (parts[j] if j < len(parts) else more(j - len(parts))))
+                                      for j in range(i, min(i + per_burst(setting), first + n))])
+        first += n
 
 
 def bursts(*a, **kw):
@@ -207,7 +230,8 @@ def hear(pico, in_order=False):
 
 class Listener:
     """Give it what Pico.listen() yields. It calls
-    on_block(number, total, blocks so far as {block number: data}, kind) for every new block, and
+    on_block(number, total, blocks so far as {block number: data}, kind) for every new block or spare (then share, 0 to 1, says how
+    much of what the whole message takes is there), and
     on_message(data, stats) once for every message that arrived whole. kind, also in stats, is one of KINDS."""
 
     def __init__(self, on_message, on_block=None):
@@ -216,6 +240,7 @@ class Listener:
         self.fix, self.known, self.new = edgecode.EdgeFix(), [], 0      # new: bursts to learn from that came after the last lesson
         self.taught = False
         self.failed, self.told = 0, None                    # told: the setting that the last training announced
+        self.share = 0
         self.like, self.clock = "safe", None                # the setting that worked last, and the clock ratio seen last
         self.stats = {"bursts": 0, "unread": 0, "blocks": 0, "flashes": 0}
 
@@ -262,10 +287,12 @@ class Listener:
         wide = np.count_nonzero((off - on > 26.5) & (off - on < 32))        # only the safe setting has flashes this long
         if wide >= 3:
             return self._try("safe", on, off)
-        if self.failed >= PATIENCE:
-            return False
         others = [s for s in SETTINGS if s != "safe"]
         others.sort(key=lambda s: s != self.like)
+        if self.failed >= PATIENCE:                         # a lamp, or a laser that was bumped for a moment
+            turn, rest = divmod(self.failed - PATIENCE, 5)
+            likely = self.told or others[0]                 # every other time another one, as the sender may have changed it
+            return rest == 4 and self._try(others[turn // 2 % len(others)] if turn % 2 else likely, on, off)
         if self.told and self.failed < 2:                   # the training said what was coming. Trying everything takes long
             others = [self.told]
         if not self.taught and self.new >= 4:
@@ -317,20 +344,32 @@ class Listener:
         kind, total = total >> 14, total & MOST_BLOCKS
         if not total and 0 < data[4] < len(NAMES):
             self.told = self.like = NAMES[data[4]]
-        if not total or index >= total or last != (index == total - 1) or kind >= len(KINDS):   # training, or not one of ours
+        if not total or index >= total + spare.most(total) or last != (index == total - 1) or kind >= len(KINDS):   # training, or not one of ours
             return
         kind = KINDS[kind]
         self.stats["blocks"] += 1
         key = number, total, check, kind
         if key in self.done:
             return
-        m = self.open.setdefault(key, {"parts": {}, "since": time.time()})
-        if index in m["parts"]:
+        m = self.open.setdefault(key, {"parts": {}, "holes": spare.Holes(total), "end": None, "since": time.time()})
+        parts, holes, data = m["parts"], m["holes"], data[HEAD:]
+        if index in parts or (index == total - 1 and m["end"] is not None):
             return
-        m["parts"][index] = data[HEAD:]
-        if len(m["parts"]) == total:
-            whole = b"".join(m["parts"][i] for i in range(total))
+        if index < total:
+            parts[index] = data
+            holes.have(index)
+            filled = holes.fill(index % holes.n, parts)
+        else:
+            holes.add(index - total, data)
+            filled = holes.fill((index - total) % holes.n, parts)
+        self.share = holes.share()
+        m["end"] = filled.pop(total - 1, m["end"])                          # its length is only known once everything is there
+        parts.update(filled)
+        if len(parts) + (m["end"] is not None) == total:
             del self.open[key]
+            if m["end"] is not None:
+                parts[total - 1] = self._cut(parts, m["end"], check)
+            whole = b"".join(parts[i] for i in range(total))
             if binascii.crc32(whole) != check:                              # never seen, but never shown either
                 return
             self.done = (self.done + [key])[-FORGET:]
@@ -340,6 +379,16 @@ class Listener:
             self.on_block(number, total, m["parts"], kind)
             while len(self.open) > 4:                                       # a message that never got finished
                 del self.open[next(iter(self.open))]
+
+
+    @staticmethod
+    def _cut(parts, end, check):
+        """A last part that came out of spares has zeros after it -> without them. The check of the whole message shows how many"""
+        before = binascii.crc32(b"".join(parts[i] for i in range(len(parts))))
+        for size in range(len(end.rstrip(b"\0")), len(end) + 1):
+            if binascii.crc32(end[:size], before) == check:
+                return end[:size]
+        return end
 
 
 class Air:
@@ -393,7 +442,7 @@ def main():
     ap.add_argument("message", nargs="*")
     ap.add_argument("--port", help="the Pico's serial port, found automatically if left out")
     ap.add_argument("--setting", choices=SETTINGS, default="safe")
-    ap.add_argument("--rounds", type=int, default=ROUNDS, help=f"times to send the message (default {ROUNDS})")
+    ap.add_argument("--rounds", type=int, default=ROUNDS, help=f"light for the message, in times what it takes to send it once. The rest is spare parts (default {ROUNDS})")
     a = ap.parse_args()
     port = a.port
     if not port:
@@ -407,8 +456,8 @@ def main():
         pico.check()
         if a.job == "send":
             s = Sender(pico).send(" ".join(a.message).encode(), a.setting, max(1, a.rounds))
-            print(f"Sent {a.rounds} times: {s['flashes']} flashes, {s['air_us'] / 1000:.0f} ms of laser time, {s['seconds']:.1f} s in all. "
-                  f"{s['kbits']:.1f} kbit/s with the repeats and training counted")
+            print(f"Sent, with {max(1, a.rounds) - 1} times as many spare parts: {s['flashes']} flashes, {s['air_us'] / 1000:.0f} ms of laser time, {s['seconds']:.1f} s in all. "
+                  f"{s['kbits']:.1f} kbit/s with the spares and training counted")
         elif a.job == "aim":
             print("The laser is on. Press Ctrl+C to turn it off")
             while True:

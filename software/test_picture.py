@@ -65,6 +65,38 @@ def test_every_part_is_right_or_dark():
             assert right >= share * full.shape[0] * full.shape[1] / 256 - 1e-6 and share > (0.5 if im is PLANET else 0.2) * keep / len(parts) - 0.05, (share, keep, len(parts))
 
 
+def test_nothing_is_cut_off():
+    """Every edge of a picture is still there, whatever its shape: a white frame on red stays whole"""
+    for w, h in ((40, 24), (100, 24), (600, 20), (120, 40), (600, 20000), (1000, 3000), (4000, 3000), (5, 5), (17, 300)):
+        edge = max(1, round(0.08 * min(w, h)))
+        a = np.full((h, w, 3), 255, np.uint8)
+        a[edge:h - edge, edge:w - edge] = 255, 0, 0
+        parts = cut(pic.pack(Image.fromarray(a), 150), 150)
+        got = pixels(pic.draw(parts, len(parts))[0])
+        white = got.min(2) > 110
+        rows, columns = np.flatnonzero(white.any(1)), np.flatnonzero(white.any(0))
+        size = min(1, 800 / w, 608 / h)
+        assert abs(np.ptp(columns) + 1 - w * size) <= 0.03 * w * size + 3 and abs(np.ptp(rows) + 1 - h * size) <= 0.03 * h * size + 3, (w, h, got.shape)
+
+
+def test_16_bit_grey():
+    ramp = np.tile(np.linspace(0, 65535, 320), (160, 1))
+    for kind, made in (("PNG", Image.fromarray(ramp.astype(np.uint16))), ("TIFF", Image.fromarray(ramp.astype(np.uint16)))):
+        f = io.BytesIO()
+        made.save(f, kind)
+        parts = cut(pic.pack(f.getvalue(), 150), 150)
+        got = pixels(pic.draw(parts, len(parts))[0]).mean((0, 2))
+        assert np.abs(got - np.linspace(0, 255, 320)).max() < 6, kind
+    for made in (Image.fromarray(ramp.astype(np.int32)), Image.fromarray((ramp / 65535).astype(np.float32))):
+        f = io.BytesIO()
+        made.save(f, "TIFF")
+        try:
+            pic.pack(f.getvalue(), 150)
+            assert False, "nobody can know how bright this is"
+        except pic.NotAPicture:
+            pass
+
+
 def test_other_files_are_not_pictures():
     f = io.BytesIO()
     noisy(50, 50).save(f, "PNG")

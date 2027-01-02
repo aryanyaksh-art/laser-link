@@ -249,7 +249,7 @@ const num = n => n.toLocaleString("en-US");
 function line(s) {
   const st = s.stats, bits = [];
   if (s.role === "send" && st) {
-    bits.push("Sent " + (st.rounds === 1 ? "once" : st.rounds + " times"), num(st.flashes) + " flashes", (st.air < 1000 ? Math.round(st.air) + " ms" : (st.air / 1000).toFixed(1) + " s") + " of laser time");
+    bits.push(st.rounds === 1 ? "Sent once" : "Sent, with " + (st.rounds - 1) + "× spare parts", num(st.flashes) + " flashes", (st.air < 1000 ? Math.round(st.air) + " ms" : (st.air / 1000).toFixed(1) + " s") + " of laser time");
   } else if (s.role === "listen" && st) {
     bits.push("Message " + st.count, big(s.size ?? st.bytes), "clocks " + Math.abs(st.ppm).toFixed(0) + " millionths apart");
   } else if (st) {
@@ -353,7 +353,7 @@ const files = e => now.role === "send" && [...(e.dataTransfer || e.clipboardData
 document.ondragover = e => { if (files(e)) { e.preventDefault(); document.body.classList.add("drop"); } };
 document.ondragleave = e => { if (!e.relatedTarget) document.body.classList.remove("drop"); };
 document.ondrop = e => { document.body.classList.remove("drop"); if (files(e)) { e.preventDefault(); attach(e.dataTransfer.files[0]); } };
-document.onpaste = e => { if (files(e)) { e.preventDefault(); attach(e.clipboardData.files[0]); } };
+document.onpaste = e => { if (files(e) && ![...e.clipboardData.types].includes("text/plain")) { e.preventDefault(); attach(e.clipboardData.files[0]); } };
 $("pico").onclick = () => { localStorage.removeItem(REMEMBER()); post("/choose"); };
 $("laser").onclick = () => post(now.laser ? "/laser/off" : "/laser/on");
 document.querySelector("form").onsubmit = async e => {

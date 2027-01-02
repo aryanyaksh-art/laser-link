@@ -22,14 +22,16 @@ from link import BURST, EdgeLink, GapLink, NoSignal, gap_pulses
 from receive import find_flashes
 from talk import connect, options
 
-# the two fastest kinds of PPM with 10 us flashes that start 20 us apart: one for a steady beam, one with more room for wobble
-PPMS = ppm.PPM(5, 1), ppm.PPM(5, 2)
+# the fastest kinds of PPM with 10 us flashes that start 20 us apart: for the 0.1 us steps of finer.py, for 0.2 us, and one with more room for wobble
+PPMS = ppm.PPM(6, 0.5), ppm.PPM(5, 1), ppm.PPM(5, 2)
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-def interval(good, n):
-    """95% range for a share (Wilson)"""
+def interval(good, n, together=1):
+    """95% range for a share (Wilson). together: blocks that are sent in one burst. They mostly arrive or get lost as one,
+    so they count as one try. Counting each of them makes the range too narrow"""
     p, z = good / n, 1.96
+    n /= together
     mid, half = p + z * z / (2 * n), z * (p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5
     return max(0.0, (mid - half) / (1 + z * z / n)), min(1.0, (mid + half) / (1 + z * z / n))
 
@@ -86,7 +88,7 @@ def compare(link, rounds, steps, edge_steps=(), ppms=(), keep=3, progress=None, 
     for t in tally.values():
         bits = t["bits"]
         t["kbps"] = bits / t["air_us"] * 1000
-        t["share"], t["range"] = t["arrived"] / t["sent"], interval(t["arrived"], t["sent"])
+        t["share"], t["range"] = t["arrived"] / t["sent"], interval(t["arrived"], t["sent"], t["sent"] / rounds)
         t["lit_us_per_bit"] = t["lit_us"] / bits if bits else None
     return tally, raw
 
@@ -103,12 +105,13 @@ def main():
     except NoSignal:
         print("The gap code found no usable signal, so it runs at 1.0 us steps, untuned.")
         link.step = 5
-    steps, edge_steps = sorted({link.step, 5}), sorted({edge.step, 5})
+    steps, edge_steps, ppms = sorted({link.step, 5}), sorted({edge.step, 5}), PPMS
     if getattr(edge.beam, "version", lambda: 4)() >= 4:
         edge_steps.insert(0, -1)                            # 0.1 us steps. The link does not use them by itself yet
     else:
+        ppms = PPMS[1:]
         print("This Pico has older files, so 0.1 us steps are left out. Copy software/pico/laser_link.py and main.py to it to test them")
-    tally, raw = compare(link, a.rounds, steps, edge_steps, PPMS, edge_fix=edge.edge_fix, progress=lambda n: print(f"\r   round {n} of {a.rounds}", end="", flush=True))
+    tally, raw = compare(link, a.rounds, steps, edge_steps, ppms, edge_fix=edge.edge_fix, progress=lambda n: print(f"\r   round {n} of {a.rounds}", end="", flush=True))
     print(f"\n\n{'':14} {'speed':>12} {'blocks arriving (95% range)':>30} {'wrong':>6} {'laser on per bit':>17}")
     for w, t in tally.items():
         lit = "-" if t["lit_us_per_bit"] is None else f"{t['lit_us_per_bit']:.2f} us"

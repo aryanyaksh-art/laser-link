@@ -64,6 +64,15 @@ def test_losses_are_counted():
     assert s["safe"]["range"][0] < s["safe"]["share"] == 0.875 < s["safe"]["range"][1] and 0.0005 < d["flashes_lost"] < 0.004, d
 
 
+def test_the_range_holds_the_truth():
+    """Blocks of a burst mostly get lost together. The 95% range must still be right about 95 times in 100"""
+    r, per, n = np.random.default_rng(1), 4, 75
+    for share in (0.5, 0.8, 0.95):
+        good = r.binomial(n, share, 2000) * per
+        held = [low <= share <= high for low, high in (dt.interval(int(g), n * per, per) for g in good)]
+        assert np.mean(held) > 0.92, (share, np.mean(held))
+
+
 def test_nothing_arrives():
     """Too far away: no light, and the recording ends by itself"""
     def dark():
@@ -93,7 +102,7 @@ def test_a_whole_session():
         answers = iter(["five", "2,5 m", "1", ""])
         said = []
         a = types.SimpleNamespace(demo=True, note="test", passes=1)
-        dt.session(dt.DemoPico(), a, lambda text: next(answers), lambda: lambda: True, lambda *x, **k: said.append(" ".join(map(str, x))))
+        dt.session(dt.DemoPico(), a, lambda text: "y" if "Save it" in text else next(answers), lambda: lambda: True, lambda *x, **k: said.append(" ".join(map(str, x))))
         files = dt.saved(dt.FOLDER, True)
         assert [d["distance_m"] for _, d in files] == [1, 2.5] and all(d["simulated"] and "_demo" in f.name for f, d in files), files
         assert not dt.saved(dt.FOLDER) and dt.chart() is None                          # simulated ones never mix with measured ones

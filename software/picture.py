@@ -11,6 +11,8 @@ import io
 import math
 from functools import lru_cache
 
+import numpy as np
+
 TILE, MOST = 16, 60_000             # pixels across a tile, and the bytes a picture may take
 HEAD = 6                            # bytes before the tiles in each piece: quality, width and height in tiles, first tile (2), where it starts
 NONE = 255                          # "where it starts" when no tile starts in this piece
@@ -52,18 +54,25 @@ def pack(source, room, most=MOST, wide=800, high=608):
     Image.init()                                    # or Pillow does not know all of KINDS yet
     try:
         im = source if isinstance(source, Image.Image) else Image.open(io.BytesIO(source) if isinstance(source, bytes) else source, formats=KINDS)
+        kind = im.format
         im = ImageOps.exif_transpose(im)
         im.load()
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as e:
         raise NotAPicture(str(e))
+    if im.mode == "F" or im.mode == "I" and kind != "PNG":
+        raise NotAPicture("nothing says which number is white")
+    if im.mode[0] == "I":                           # 16 bits of grey. Pillow would cut them off at 255
+        im = Image.fromarray((np.asarray(im).astype(int).clip(0, 65535) / 257).round().astype(np.uint8))
     if im.mode in ("RGBA", "LA", "PA") or "transparency" in im.info:
         im = im.convert("RGBA")
         im = Image.alpha_composite(Image.new("RGBA", im.size, DARK + (255,)), im)
     im = im.convert("RGB")
     size = min(1, wide / im.width, high / im.height)
     while True:
-        w, h = (max(1, min(255, round(n * size / TILE))) for n in im.size)
-        fitted = ImageOps.fit(im, (w * TILE, h * TILE), Image.LANCZOS)
+        want = [max(1, round(n * size)) for n in im.size]
+        w, h = (min(255, round(n / TILE) if n % TILE < 0.03 * n else -(-n // TILE)) for n in want)
+        fitted = Image.new("RGB", (w * TILE, h * TILE), DARK)           # whole tiles. A few pixels may go at the edges, or dark ones be added
+        fitted.paste(im.resize(want, Image.LANCZOS), ((w * TILE - want[0]) // 2, (h * TILE - want[1]) // 2))
         for quality in QUALITIES:
             _, tiles = _jpeg(fitted, quality)
             if max(map(len, tiles)) < 256 and sum(map(len, tiles)) + len(tiles) < most * (1 - HEAD / room):

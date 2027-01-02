@@ -170,7 +170,7 @@ CASES = [  # what happens to the burst, step in ticks, share of blocks that must
 def test_ppm_for_comparison():
     """The rival must work as well as it can: nearly every block arrives on a beam like the real one, and nothing wrong gets through"""
     r = np.random.default_rng(1)
-    for p, wobble, loss, least in ((ppm.PPM(5, 1), 0.02, 0.01, 1), (ppm.PPM(5, 2), 0.06, 0, 1), (ppm.PPM(5, 2), 0.06, 0.02, 0.93), (ppm.PPM(4, 2), 0.06, 0.02, 0.93)):
+    for p, wobble, loss, least in ((ppm.PPM(6, 0.5), 0.005, 0, 1), (ppm.PPM(5, 1), 0.02, 0.01, 1), (ppm.PPM(5, 2), 0.06, 0, 1), (ppm.PPM(5, 2), 0.06, 0.02, 0.93), (ppm.PPM(4, 2), 0.06, 0.02, 0.93)):
         beam, back = Demo(loss, wobble, seed=4), 0
         for _ in range(20):
             data = [r.bytes(blocks.get().payload) for _ in range(3)]

@@ -84,7 +84,18 @@ Next time, open Terminal in the same folder and run only `source .venv/bin/activ
 3. Move the laser until the receiving page shows more than 3 V and says `Aimed`. Press **Turn laser off**.
 4. Type a message and press Enter.
 
-The sender sends every message 3 times and can't know whether it arrived. If the receiving page says a part is missing, press **Send again**: the parts it already has are kept.
+The sender can't know whether a message arrived. So after each one it sends twice as many spare parts, and any spare can stand in for any part that is missing. If the receiving page still says a part is missing, press **Send again**: the parts it already has are kept.
+
+Spare parts use the same light as sending everything 3 times, and work far better. **Simulated, not measured**, 1,000 pictures of 60 KB each:
+
+| What goes wrong | Sent 3 times | Spare parts |
+|---|---|---|
+| 1 in 10 bursts lost | 87% arrive | 100% arrive |
+| 1 in 3 bursts lost | 1% arrive | 100% arrive |
+| A flickering beam, gone a third of the time | 2% arrive | 100% arrive |
+| A hand in the beam a third of the time | 100% arrive | 100% arrive, 15% sooner |
+
+To run this yourself: `python compare_repeats.py`.
 
 ## 5. Send a picture or a file
 
@@ -103,7 +114,7 @@ The sender uses the `safe` speed unless you choose another. The receiver notices
 | `faster` | 332 kbit/s | 20 ns |
 | `fastest` | 395 kbit/s | 9 ns |
 
-These numbers are **simulated, not measured**. Each message is sent 3 times, so it takes 3 times as long. The distance test below shows which settings your beam can take.
+These numbers are **simulated, not measured**. With the spare parts, the laser works 3 times as long, but a message is there as soon as enough of it has arrived. The distance test below shows which settings your beam can take.
 
 ```powershell
 python send_page.py --setting fast

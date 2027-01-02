@@ -180,9 +180,9 @@ def analyse(recording, passes=PASSES):
            "complete": ear.first is not None and ear.last > ear.first + passes, "settings": {}}
     for i, setting in enumerate(NAMES):                     # the first pass may have been under way already, so it does not count
         got = [ear.got.get(messages(ear.first + 1 + p)[i], {}) for p in range(passes)] if ear.first is not None else []
-        sent, arrived = passes * BLOCKS, sum(len(g) for g in got)
+        sent, arrived = passes * BLOCKS, sum(ok for g in got for ok in g.values())
         out["settings"][setting] = {"sent": sent, "arrived": arrived, "wrong": sum(not ok for g in got for ok in g.values()), "share": arrived / sent,
-                                    "range": [float(x) for x in interval(arrived, sent)],
+                                    "range": [float(x) for x in interval(arrived, sent, oneway.per_burst(setting))],
                                     "kbps": arrived * room(setting) * 8 / (passes * light(setting) * 1000)}
     return out
 
@@ -230,7 +230,7 @@ def report(d, say=print):
     for name, s in d["settings"].items():
         say(f"  {name:6} {s['arrived']:4} of {s['sent']} blocks arrived ({s['share']:.1%}), {s['wrong']} wrong, {s['kbps']:.0f} kbit/s")
     if not d["complete"]:
-        say("  The end of the test was not seen. Is the other program still sending?")
+        say("  The end of the test was not seen, so some of these shares may be too low. Is the other program still sending?")
 
 
 def save(recording, d, folder=None):
@@ -289,12 +289,16 @@ def chart(folder=None, demo=False):
         xs = sorted({x for x, _ in dots})
         ys = [np.mean([y for x, y in dots if x == at]) for at in xs]
         ax.plot(xs, ys, color=colour, lw=2, solid_joinstyle="round", zorder=3, label=label)
-        ax.scatter(*zip(*dots), s=52, color=colour, edgecolor="white", linewidth=1.5, zorder=4)
+        for whole in (True, False):                         # hollow: the recording ended before the test did
+            some = [(d["distance_m"], value(d)) for d in all_ if value(d) is not None and d["complete"] == whole]
+            if some:
+                ax.scatter(*zip(*some), s=52, color=colour if whole else "white", edgecolor="white" if whole else colour, linewidth=1.5, zorder=4)
         return ys[-1]
 
     for name in NAMES:
         line(axes[0], lambda d: d["settings"][name]["kbps"], colours[name], f"{name}: {room(name) * BLOCKS * 8 / light(name) / 1000:.0f} if every block arrives")
-    axes[0].set_ylim(-8, 280)
+    top = 1.06 * max(room(s) * BLOCKS * 8 / light(s) / 1000 for s in NAMES)
+    axes[0].set_ylim(-0.03 * top, top)
     axes[0].legend(frameon=False, loc="lower left", bbox_to_anchor=(-0.01, 0.98), ncols=3, labelcolor=ink, fontsize=10, handlelength=1.4, columnspacing=1.6)
     line(axes[1], lambda d: d["wobble_ns"], "#257de0", "")
     axes[1].set_ylim(0, max([d["wobble_ns"] or 0 for d in all_] + [20]) * 1.25)
@@ -315,7 +319,7 @@ def chart(folder=None, demo=False):
     axes[2].set_xlabel("Distance between laser and sensor (m)")
     wrong, sent = (sum(s[key] for d in all_ for s in d["settings"].values()) for key in ("wrong", "sent"))
     fig.suptitle(("SIMULATED, not measured\n" if demo else "") + f"The laser link at {len(far)} distance{'s' * (len(far) != 1)}", x=0.02, ha="left", fontsize=16, fontweight="bold")
-    fig.text(0.02, 0.008, f"{len(all_)} measurements, {sent:,} blocks sent, {wrong} arrived wrong.", color=dim, fontsize=10)
+    fig.text(0.02, 0.008, f"{len(all_)} measurements, {sent:,} blocks sent, {wrong} arrived wrong." + " Hollow dots: the recording ended too early, so they may be too low." * (not all(d["complete"] for d in all_)), color=dim, fontsize=10)
     fig.tight_layout(rect=(0, 0.02, 1, 1), h_pad=2)
     path = folder / f"distance{'_demo' * demo}.png"
     fig.savefig(path, dpi=150, facecolor="white")

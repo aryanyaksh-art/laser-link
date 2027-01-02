@@ -83,7 +83,7 @@ Speeds include repair data unless it says otherwise, and count laser time only. 
 | **Edge code, 0.2 µs steps** | **334.3 kbit/s** | 150 of 150 | 1.50 µs |
 
 - The edge code is **3.8 times as fast** as on-off keying. The simulation said 3.3. It assumed 60 ns of wobble, and the real beam had about 14.
-- No wrong data got through. With 150 of 150 blocks, the true share is above 97.5% (95% range).
+- No wrong data got through. All 150 blocks arrived, sent in 50 bursts. Blocks in a burst mostly get lost together, so we count bursts: the true share is above 92.9% (95% range).
 - This is one run, in a beam strong enough to push the amplifier to its limit. [The data](measurements/2026-12-31_183018.json).
 
 **Many messages in a row**
