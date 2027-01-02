@@ -236,6 +236,8 @@ def _snap(on, off, sure=0.1, level=False):
 
 
 class EdgeCodec:
+    each = FRAMES                                               # frames per block
+
     def __init__(self, step=5, parity=None):
         fine = FINE.get(step)                                   # data bits held by the finest bit of a burst's edges
         self.fine = fine and finebit.get(FINE_BLOCKS * FRAMES * PARTS, fine)
@@ -422,22 +424,8 @@ class EdgeCodec:
         e = np.flatnonzero((number >= 0) & (number <= end))
         if not len(e):
             return {}
-        # take off the time that every length has anyway. What is left tells the data, once we know where the count started
-        frame, flash = number[e] // FLASHES, number[e] % FLASHES
-        extra = self.sync - self.base
-        start = 2 * self.base * number[e] + extra * (frame + (flash > 0))
-        here = place[e] - np.column_stack((start, start + self.base + extra * (flash == 0)))
-        # flash 1 to 47 of a frame: its two edges are parts 2g - 2 and 2g - 1. A long flash's edges are both the last part
-        # of the frame before.
-        part = frame * PARTS + 2 * flash - 2
-        part = np.column_stack((part, part + 1))
-        part[flash == 0] = (frame[flash == 0] * PARTS - 1)[:, None]
-        first = here[number[e] == 0]
-        zero = round(float(first.mean())) if len(first) else 0
-        told = part >= 0
-        seen = np.full(frames * PARTS, np.nan)
-        seen[part[told][::-1]] = (here - zero)[told][::-1]
-        turns = [0] if len(first) else list(range(LEVELS))
+        seen, first = self._seen(number[e], place[e], frames)
+        turns = [0] if first else list(range(LEVELS))
         found = {}
         for way in range(2 if self.fine else 1):
             fine = None
@@ -449,7 +437,7 @@ class EdgeCodec:
                     continue
                 fine = np.concatenate([b[:self.fine.data] for b in bits])
                 at = (at - np.concatenate(bits)) / 2
-            tries = turns if not self.fine or not len(first) else [0, 1, -1]
+            tries = turns if not self.fine or not first else [0, 1, -1]
             for by in tries:
                 got = self._read(at - by, fine, frames, guesses if len(tries) < LEVELS else (False,))
                 if len(got) > len(found):
@@ -458,9 +446,28 @@ class EdgeCodec:
                     return found
         return found
 
+    def _seen(self, number, place, frames):
+        """-> (where each edge fell, in steps after the count started, or nan; was the first flash seen)"""
+        # take off the time that every length has anyway. What is left tells the data, once we know where the count started
+        frame, flash = number // FLASHES, number % FLASHES
+        extra = self.sync - self.base
+        start = 2 * self.base * number + extra * (frame + (flash > 0))
+        here = place - np.column_stack((start, start + self.base + extra * (flash == 0)))
+        # flash 1 to 47 of a frame: its two edges are parts 2g - 2 and 2g - 1. A long flash's edges are both the last part
+        # of the frame before.
+        part = frame * PARTS + 2 * flash - 2
+        part = np.column_stack((part, part + 1))
+        part[flash == 0] = (frame[flash == 0] * PARTS - 1)[:, None]
+        first = here[number == 0]
+        zero = round(float(first.mean())) if len(first) else 0
+        told = part >= 0
+        seen = np.full(frames * PARTS, np.nan)
+        seen[part[told][::-1]] = (here - zero)[told][::-1]
+        return seen, len(first) > 0
+
     def _read(self, at, fine, frames, guesses):
         """at: where each part fell, in places. -> {place in the burst: (index, last, data)}"""
-        n = frames // FRAMES
+        n = frames // self.each
         sure = ~np.isnan(at)
         near = np.round(np.nan_to_num(at)).astype(int)
         away = np.where(sure, np.nan_to_num(at) - near, 0)
@@ -473,7 +480,7 @@ class EdgeCodec:
         value, sure = near[:, 0] << 4 | near[:, 1], sure.all(1)
         if fine is not None:
             known = np.packbits(fine.astype(np.uint8))
-            value, sure = np.append(value, known), np.append(sure, np.ones(len(known), bool))
+            value, sure = np.append(value, known)[:n * self.blocks.size], np.append(sure, np.ones(len(known), bool))[:n * self.blocks.size]
         changed = np.column_stack((other[:, 0] << 4 | near[:, 1], near[:, 0] << 4 | other[:, 1]))
         doubts = [(k, h) for k, h in zip(*np.unravel_index(np.argsort(-np.abs(away), axis=None, kind="stable"), away.shape))
                   if sure[k] and abs(away[k, h]) > 0.2]
@@ -514,7 +521,7 @@ class EdgeCodec:
         last = number.max()
         if last < 1:
             return out, rebuilt
-        unit = FRAMES * self.group
+        unit = self.each * self.group
         seen = -(-int(last) // FLASHES)
         frames = -(-seen // unit) * unit
         # usually the first and last flash were seen. If not, the burst was longer than it looks.
@@ -524,7 +531,7 @@ class EdgeCodec:
             best = self._open(shifted, whole + away, frames)
             if best:
                 break
-        n = frames // FRAMES
+        n = frames // self.each
         if len(best) < n and not self.fine:
             for other in self._moves(whole, number, gone):
                 if len(self._open(other, whole + away, frames, (False,))) > len(best):

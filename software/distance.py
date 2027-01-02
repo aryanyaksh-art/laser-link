@@ -30,12 +30,11 @@ import edgecode
 import oneway
 from compare_codes import interval
 from link import DARK
-from oneway import HEAD, KINDS, SETTINGS, code, room
+from oneway import HEAD, KINDS, NAMES, code, room
 
 BLOCKS, PASSES = 60, 5
 HOLD = 1.0                  # seconds of steady light in every pass
 FOLDER = pathlib.Path(__file__).resolve().parent.parent / "measurements"
-NAMES = list(SETTINGS)
 
 
 @lru_cache(64)
@@ -135,7 +134,7 @@ class Tester(oneway.Listener):
         self.now = []
         ok = super()._read(on, off)
         if self.now and all(self.got[n][i] for n, i, _, _ in self.now):
-            first = min(i for _, i, _, _ in self.now) // oneway.PER_BURST * oneway.PER_BURST
+            first = min(i for _, i, _, _ in self.now) // oneway.per_burst(truth(self.now[0][0])[0]) * oneway.per_burst(truth(self.now[0][0])[0])
             self.timed.append((self.now[0][0], first, on, off, self.clock))
         return ok
 
@@ -146,7 +145,7 @@ def sent_edges(number, first):
     k, size = code(setting), room(setting)
     head = number.to_bytes(2, "big") + BLOCKS.to_bytes(2, "big") + check.to_bytes(4, "big")
     return k.times(k.burst([k.blocks.make(i, i == BLOCKS - 1, head + data[i * size:(i + 1) * size])
-                            for i in range(first, min(first + oneway.PER_BURST, BLOCKS))]))
+                            for i in range(first, min(first + oneway.per_burst(setting), BLOCKS))]))
 
 
 def timing(timed, most=60):
@@ -273,7 +272,7 @@ def chart(folder=None, demo=False):
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     ink, dim, grid = "#191919", "#666666", "#e4e4e4"
-    colours = dict(zip(NAMES, ("#257de0", "#f47230", "#00b894")))
+    colours = dict(zip(NAMES, ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac")))
     from matplotlib import font_manager
     here = {f.name for f in font_manager.fontManager.ttflist}
     plt.rcParams.update({"font.family": next(f for f in ("Segoe UI", "Helvetica Neue", "Arial", "DejaVu Sans") if f in here or f == "DejaVu Sans"),

@@ -23,7 +23,7 @@ class Air:
         self.n += 1
         self.events += [("volts", 0.3)]
         if not self.block(self.n):
-            air = oneway.Air(self.n, **{"wobble": 0.014, "ppm": 50, **self.light})
+            air = oneway.Air(self.n, **{"wobble": 0.004, "ppm": 50, **self.light})
             air.send([("", pulses, 0)])
             self.events += [("runs", air.runs()), ("quiet", None)]
 
@@ -42,7 +42,7 @@ def test_everything_arrives():
     d = dt.analyse(rec, 2)
     assert d["complete"] and abs(d["lit_v"] - 3.1) < 0.01 and abs(d["dark_v"] - 0.3) < 0.01 and abs(d["clock_ppm"] - 50) < 3, d
     assert all((s["arrived"], s["sent"], s["wrong"]) == (120, 120, 0) for s in d["settings"].values()), d
-    assert 11 < d["wobble_ns"] < 17 and d["flashes_lost"] == 0, d
+    assert 3 < d["wobble_ns"] < 8 and d["flashes_lost"] == 0, d
 
 
 def test_wobble_is_right():
@@ -60,7 +60,7 @@ def test_losses_are_counted():
     air.block = lambda n: each < n <= each + 5              # the first 5 bursts of pass 2, all of the safe setting
     d = dt.analyse(dt.measure(iter(passes(air, 4)), 2, lambda *a, **k: None), 2)
     s = d["settings"]
-    assert (s["safe"]["arrived"], s["quick"]["arrived"], s["fast"]["arrived"]) == (105, 120, 120) and d["complete"], d
+    assert [s[n]["arrived"] for n in dt.NAMES] == [105, 120, 120, 120, 120] and d["complete"], d
     assert s["safe"]["range"][0] < s["safe"]["share"] == 0.875 < s["safe"]["range"][1] and 0.0005 < d["flashes_lost"] < 0.004, d
 
 

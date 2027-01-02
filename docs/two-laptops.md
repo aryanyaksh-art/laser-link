@@ -93,6 +93,22 @@ Drop it on the sending page, paste it, or press **+**.
 - **Pictures** fill in on the receiving page as the light arrives. Big ones are made smaller first, to 800 × 608 pixels and 60 KB at most.
 - **Files** arrive exactly as they were, up to 1 MB. The squares show which parts are there. **Save file** appears once all of it has arrived and was checked.
 
+The sender uses the `safe` speed unless you choose another. The receiver notices by itself.
+
+| Setting | Speed of one sending | Timing wobble it can take |
+|---|---|---|
+| `safe` | 173 kbit/s | 200 ns |
+| `quick` | 229 kbit/s | 60 ns |
+| `fast` | 290 kbit/s | 35 ns |
+| `faster` | 332 kbit/s | 20 ns |
+| `fastest` | 395 kbit/s | 9 ns |
+
+These numbers are **simulated, not measured**. Each message is sent 3 times, so it takes 3 times as long. The distance test below shows which settings your beam can take.
+
+```powershell
+python send_page.py --setting fast
+```
+
 **Stop sending** ends it early. To film a picture filling in slowly, start the sending page with `--slow`. This one takes ten times as long:
 
 ```powershell
@@ -101,7 +117,7 @@ python send_page.py --slow 0.1
 
 ## 6. Measure the distance
 
-This tests all three speed settings at each distance and draws a chart. Leave the test wire on GP26, and close both pages first.
+This tests all five speed settings at each distance and draws a chart. Leave the test wire on GP26, and close both pages first.
 
 1. On the sending laptop, start the test. It repeats until you press Ctrl+C:
 
@@ -115,7 +131,7 @@ python distance.py send
 python distance.py listen --note "room light, no film"
 ```
 
-3. Type the distance in metres. Aim until the signal is as high as it gets, then press Enter. It records for about 20 seconds.
+3. Type the distance in metres. Aim until the signal is as high as it gets, then press Enter. It records for about half a minute.
 4. Move the laser, and type the next distance.
 
 With both Picos on one laptop, run only `python distance.py both`.

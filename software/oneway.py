@@ -30,12 +30,14 @@ import numpy as np
 import blocks
 import codec
 import edgecode
+import finer
 from link import Pico, find_picos
 
-# step sizes in edgecode.STEPS. Good up to about 200, 60 and 35 ns of wobble
-SETTINGS = {"safe": 5, "quick": 2, "fast": 0}
+# step sizes in edgecode.STEPS, or below 0 how often finer.py halves 0.2 us. In simulation, good up to about 200, 60, 35, 20 and 9 ns of wobble
+SETTINGS = {"safe": 5, "quick": 2, "fast": 0, "faster": -1, "fastest": -2}
+NAMES = list(SETTINGS)
 ROUNDS = 3                  # times each message is sent
-PER_BURST = 3               # blocks per burst
+PER_BURST = 3               # blocks per burst. finer.py has its own number
 REPAIR = blocks.MORE        # repair bytes per block. Nobody can report a bad beam, so it is always the larger amount
 HEAD = 8                    # bytes at the start of every block: message number (2), its kind (2 bits), blocks in it (14 bits), check of the whole message (4)
 KINDS = "text", "file", "picture"
@@ -54,7 +56,12 @@ FORGET = 64                 # messages to remember, so that their repeats are ig
 
 
 def code(setting):
-    return edgecode.get(SETTINGS[setting], REPAIR)
+    step = SETTINGS[setting]
+    return edgecode.get(step, REPAIR) if step >= 0 else finer.get(-step, REPAIR)
+
+
+def per_burst(setting):
+    return max(PER_BURST, code(setting).group)
 
 
 def room(setting):
@@ -66,7 +73,7 @@ def room(setting):
 def count(size, setting="safe", rounds=ROUNDS):
     """How many bursts a message of this many bytes takes"""
     k = code(setting)
-    return TRAINING * (k.fine is not None or k.step < 4) + rounds * -(-max(1, -(-size // room(setting))) // PER_BURST)
+    return TRAINING * (k.fine is not None or k.step < 4) + rounds * -(-max(1, -(-size // room(setting))) // per_burst(setting))
 
 
 def plan(message, number, setting="safe", rounds=ROUNDS, kind="text"):
@@ -82,14 +89,15 @@ def plan(message, number, setting="safe", rounds=ROUNDS, kind="text"):
     if k.fine or k.step < 4:
         slow = code("safe")
         for i in range(TRAINING):
-            yield made("training", slow, [slow.blocks.make(i, True, bytes(HEAD) + os.urandom(slow.payload - HEAD))])
+            which = bytes([0, 0, 0, 0, NAMES.index(setting), 0, 0, 0])      # "a message of 0 blocks", and the setting to expect
+            yield made("training", slow, [slow.blocks.make(i, True, which + os.urandom(slow.payload - HEAD))])
     parts = [message[i:i + size] for i in range(0, len(message), size)] or [b""]
     if len(parts) > MOST_BLOCKS:
         raise ValueError("too long for one message")
     head = number.to_bytes(2, "big") + (KINDS.index(kind) << 14 | len(parts)).to_bytes(2, "big") + binascii.crc32(message).to_bytes(4, "big")
     for _ in range(rounds):
-        for i in range(0, len(parts), PER_BURST):
-            yield made("message", k, [k.blocks.make(j, j == len(parts) - 1, head + parts[j]) for j in range(i, min(i + PER_BURST, len(parts)))])
+        for i in range(0, len(parts), per_burst(setting)):
+            yield made("message", k, [k.blocks.make(j, j == len(parts) - 1, head + parts[j]) for j in range(i, min(i + per_burst(setting), len(parts)))])
 
 
 def bursts(*a, **kw):
@@ -207,7 +215,7 @@ class Listener:
         self.runs, self.open, self.done = [], {}, []
         self.fix, self.known, self.new = edgecode.EdgeFix(), [], 0      # new: bursts to learn from that came after the last lesson
         self.taught = False
-        self.failed = 0
+        self.failed, self.told = 0, None                    # told: the setting that the last training announced
         self.like, self.clock = "safe", None                # the setting that worked last, and the clock ratio seen last
         self.stats = {"bursts": 0, "unread": 0, "blocks": 0, "flashes": 0}
 
@@ -258,6 +266,8 @@ class Listener:
             return False
         others = [s for s in SETTINGS if s != "safe"]
         others.sort(key=lambda s: s != self.like)
+        if self.told and self.failed < 2:                   # the training said what was coming. Trying everything takes long
+            others = [self.told]
         if not self.taught and self.new >= 4:
             self._learn()
         if any(self._try(s, on, off) for s in others):
@@ -281,6 +291,7 @@ class Listener:
         self.clock = clock
         if setting != "safe":
             self.like = setting
+            self.told = self.told and setting               # its training may have been missed
         elif len(got) == 1 or len(self.known) < 12:         # bursts of one block are training. Long ones take time
             self._teach(k, got, on, off, clock)
         for index, (last, data) in sorted(got.items()):
@@ -304,6 +315,8 @@ class Listener:
     def _block(self, index, last, data):
         number, total, check = (int.from_bytes(data[a:b], "big") for a, b in ((0, 2), (2, 4), (4, 8)))
         kind, total = total >> 14, total & MOST_BLOCKS
+        if not total and 0 < data[4] < len(NAMES):
+            self.told = self.like = NAMES[data[4]]
         if not total or index >= total or last != (index == total - 1) or kind >= len(KINDS):   # training, or not one of ours
             return
         kind = KINDS[kind]

@@ -22,6 +22,9 @@ def hear(words, seed=0):
     return got, ear
 
 
+STEADY = {"faster": 0.01, "fastest": 0.004}         # us of wobble, for the settings that need a steady beam
+
+
 def test_same_numbers_as_the_pico():
     """The listener must undo exactly what the Pico's counter does"""
     lit = np.array([0x8000 | 1000, 2000, 0x8000 | 500])
@@ -33,7 +36,7 @@ def test_sizes():
     for setting in ow.SETTINGS:
         for size in (0, 1, ow.room(setting), ow.room(setting) + 1, 4000):
             m = os.urandom(size)
-            air = ow.Air(1, ppm=40, wobble=0.02)
+            air = ow.Air(1, ppm=40, wobble=STEADY.get(setting, 0.02))
             plan = ow.bursts(m, 7, setting, 1)
             assert all(len(p) <= 800 and max(b - a for a, b in p) < 65536 for _, p, _ in plan)
             air.send(plan)
@@ -43,7 +46,7 @@ def test_sizes():
 def test_clock_ratio():
     for setting in ow.SETTINGS:
         for ppm in (-180, -100, -60, 0, 60, 100, 180):
-            air = ow.Air(2, ppm=ppm, wobble=0.06 if setting != "fast" else 0.03)
+            air = ow.Air(2, ppm=ppm, wobble={"fast": 0.03, "faster": 0.015, "fastest": 0.005}.get(setting, 0.06))
             k = ow.code(setting)
             air.send([("", k.pulses(k.burst([k.blocks.make(i, False, os.urandom(50)) for i in range(3)])), 0)])
             seen = ow.clock_ratio(*ow.edges(air.runs()[1:]), k.step_us)[0] * 1e6
@@ -162,7 +165,7 @@ def test_every_byte_the_same():
     """Flashes that are nearly all alike must not be taken for a lamp"""
     for setting in ow.SETTINGS:
         for message in (b"\0" * 900, b"\xff" * 500, b" "):
-            got, air = [], ow.Air(4, ppm=40, wobble=0.02)
+            got, air = [], ow.Air(4, ppm=40, wobble=STEADY.get(setting, 0.02))
             air.send(ow.bursts(message, 1, setting, 1))
             ear = ow.Listener(lambda data, st: got.append(data))
             ear.take("runs", air.runs())
@@ -229,6 +232,20 @@ def test_slow_laser():
     assert hear(air.runs())[0] == [m]
 
 
+def test_the_training_says_what_comes():
+    """Then the listener tries that setting only, and goes back to trying all of them if that fails twice"""
+    air = ow.Air(12, wobble=0.004)
+    air.send(ow.bursts(bytes(900), 1, "faster", 1))
+    got, ear = hear(air.runs())
+    assert got == [bytes(900)] and ear.told == "faster" and not ear.failed
+    air.send([b for b in ow.bursts(bytes(4000), 2, "fast", 2) if b[0] == "message"])        # its training was missed
+    got = []
+    ear.on_message = lambda data, st: got.append(data)
+    ear.take("runs", air.runs())
+    ear.take("quiet")
+    assert got == [bytes(4000)], ear.stats
+
+
 def test_speed_is_counted_honestly():
     for setting in ("safe", "fast"):
         m = bytes(1000)
@@ -238,7 +255,7 @@ def test_speed_is_counted_honestly():
         assert abs(air - real) < 1 * len(plan), (air, real)
 
 
-KINDS = ("safe", 0.02), ("safe", 0.06), ("quick", 0.02), ("quick", 0.06), ("fast", 0.02)      # setting, wobble in us
+KINDS = ("safe", 0.02), ("safe", 0.06), ("quick", 0.02), ("quick", 0.06), ("fast", 0.02), ("faster", 0.01), ("fastest", 0.004)      # setting, wobble in us
 
 
 def trial(a):
@@ -271,6 +288,6 @@ if __name__ == "__main__":
         for loss in (0, 0.01, 0.02):
             rows = [o for j, o in zip(jobs, out) if (j[0], j[3], j[4]) == (s, w, loss)]
             n, bursts, unread = np.sum(rows, 0)
-            print(f"   {s:5} {w * 1000:.0f} ns wobble, {loss:.0%} lost: {n} of {5 * len(rows)} messages arrive, {unread} of {bursts} bursts not read")
+            print(f"   {s:7} {w * 1000:.0f} ns wobble, {loss:.0%} lost: {n} of {5 * len(rows)} messages arrive, {unread} of {bursts} bursts not read")
     assert all(n == 5 for n, *_ in out), [j for j, o in zip(jobs, out) if o[0] < 5]
     print("ok   messages arrive with clocks up to 100 ppm apart")

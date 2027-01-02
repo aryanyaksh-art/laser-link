@@ -15,6 +15,7 @@ import numpy as np
 import blocks
 import codec
 import edgecode
+import finer
 import onoff
 import ppm
 from link import BURST, EdgeLink, GapLink, NoSignal, gap_pulses
@@ -34,7 +35,7 @@ def interval(good, n):
 
 
 def compare(link, rounds, steps, edge_steps=(), ppms=(), keep=3, progress=None, edge_fix=lambda on, off: (on, off)):
-    """steps: gap code speeds to test. edge_steps: edge code speeds to test. ppms: kinds of PPM to test.
+    """steps: gap code speeds to test. edge_steps: edge code speeds to test, -1 for 0.1 us (finer.py). ppms: kinds of PPM to test.
     edge_fix: what the edge code's beam test learned. PPM gets it too."""
     def gap(step):
         def send(data, c=codec.get(step)):
@@ -44,10 +45,13 @@ def compare(link, rounds, steps, edge_steps=(), ppms=(), keep=3, progress=None, 
     def ook(data):
         return onoff.pulses(onoff.burst(blocks.get().split(b"".join(data)))), lambda x, rate: onoff.decode(x, rate, len(data))
 
-    def edge(step):
-        def send(data, e=edgecode.get(step)):
+    def edge_code(step):
+        return edgecode.get(step) if step >= 0 else finer.get(-step)
+
+    def edge(step, e):
+        def send(data):
             return e.pulses(e.burst(e.split(b"".join(data)))), lambda x, rate: e.decode(*edge_fix(*edgecode.find_edges(x, rate)))[0]
-        return edgecode.get(step).payload, EdgeLink.per_burst, send
+        return e.payload, max(EdgeLink.per_burst, e.group), send
 
     def position(p):
         def send(data):
@@ -57,7 +61,7 @@ def compare(link, rounds, steps, edge_steps=(), ppms=(), keep=3, progress=None, 
 
     # the gap code has its own small blocks. The others share the same ones. -> data bytes per block, blocks per burst, how to send
     ways = {**{f"gap {s * codec.TICK_US:.1f} us": gap(s) for s in steps}, "on-off keying": (blocks.get().payload, EdgeLink.per_burst, ook),
-            **{p.name: position(p) for p in ppms}, **{f"edge {edgecode.get(s).name}": edge(s) for s in edge_steps}}
+            **{p.name: position(p) for p in ppms}, **{f"edge {edge_code(s).name}": edge(s, edge_code(s)) for s in edge_steps}}
     tally = {w: dict(sent=0, arrived=0, bits=0, wrong=0, air_us=0.0, lit_us=0.0) for w in ways}
     raw = {}
     for n in range(rounds):
@@ -100,6 +104,10 @@ def main():
         print("The gap code found no usable signal, so it runs at 1.0 us steps, untuned.")
         link.step = 5
     steps, edge_steps = sorted({link.step, 5}), sorted({edge.step, 5})
+    if getattr(edge.beam, "version", lambda: 4)() >= 4:
+        edge_steps.insert(0, -1)                            # 0.1 us steps. The link does not use them by itself yet
+    else:
+        print("This Pico has older files, so 0.1 us steps are left out. Copy software/pico/laser_link.py and main.py to it to test them")
     tally, raw = compare(link, a.rounds, steps, edge_steps, PPMS, edge_fix=edge.edge_fix, progress=lambda n: print(f"\r   round {n} of {a.rounds}", end="", flush=True))
     print(f"\n\n{'':14} {'speed':>12} {'blocks arriving (95% range)':>30} {'wrong':>6} {'laser on per bit':>17}")
     for w, t in tally.items():

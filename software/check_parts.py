@@ -499,7 +499,7 @@ def pair(beam, say=print):
     say(f"Voltage on the receiver's GP26: {beam.level:.2f} V")
     problem = judge(m, "pair")
     if problem == "pass":
-        best = next((s for s in ("fast", "quick", "safe") if beam.messages(s)), None)
+        best = next((s for s in ("fastest", "faster", "fast", "quick", "safe") if beam.messages(s)), None)
         if best:
             say(f"Messages arrive. Fastest setting that works here: {best}")
         else:

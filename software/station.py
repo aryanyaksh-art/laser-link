@@ -112,7 +112,7 @@ class DemoSender:
         self.s.sendto(b"", AIR)
 
     def transmit(self, pulses):
-        self.s.sendto(np.array(pulses, "<u2").tobytes(), AIR)
+        self.s.sendto(np.array(pulses, "<f4").tobytes(), AIR)
         time.sleep(0.05)
 
     def close(self):
@@ -120,7 +120,7 @@ class DemoSender:
 
 
 class DemoEar:
-    """A simulated listening Pico, 60 ppm away from the sender, with 20 ns of wobble and 1% of flashes lost"""
+    """A simulated listening Pico, 60 ppm away from the sender, with 6 ns of wobble and 0.5% of flashes lost"""
 
     def __init__(self):
         self.s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -136,8 +136,8 @@ class DemoEar:
             try:
                 got = self.s.recv(65536)
                 if got:
-                    air = Air(random.randrange(1 << 30), ppm=60, wobble=0.02, loss=0.01)
-                    air.send([("", np.frombuffer(got, "<u2").reshape(-1, 2).tolist(), 0)])
+                    air = Air(random.randrange(1 << 30), ppm=60, wobble=0.006, loss=0.005)
+                    air.send([("", np.frombuffer(got, "<f4").reshape(-1, 2).tolist(), 0)])
                     yield "runs", air.runs()
                     yield "quiet", None
                 else:
