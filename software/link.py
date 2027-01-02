@@ -81,6 +81,15 @@ class Demo:
         return on[on < off], off[on < off]
 
 
+def whole_ticks(pulses):
+    """Pulses in ticks, where finer.py also uses halves and quarters -> (how many times to halve the tick, pulses in those ticks)"""
+    p = np.asarray(pulses, float)
+    for halvings in range(3):
+        if (p * 2 ** halvings % 1 == 0).all():
+            return halvings, (p * 2 ** halvings).astype(int).tolist()
+    raise ValueError("the Pico cannot time flashes that finely")
+
+
 def pulse_words(pulses):
     """(on, period) in ticks -> what the Pico feeds its laser: 3 ticks to raise the pin and leave the loop, 7 in all per flash"""
     return [(p - on - 4) << 16 | on - 3 for on, p in pulses]
@@ -151,8 +160,9 @@ class Pico:
 
     def record(self, pulses):
         us, rate = recording(pulses)
-        words = "".join("%08x" % w for w in pulse_words(pulses))
-        command = ("S%04x%06x" % (round(rate * 10), us) + words + "\n").encode()
+        halvings, ticks = whole_ticks(pulses)
+        words = "".join("%08x" % w for w in pulse_words(ticks))
+        command = ("S%04x%x%05x" % (round(rate * 10), halvings, us) + words + "\n").encode()
         size = (us * (round(rate * 10) * 100) // 32000 + 1) * 4       # bytes the Pico will send back
         for _ in range(3):
             self.s.write(command)
@@ -181,13 +191,18 @@ class Pico:
         return int(self._reply(b"V", 3)) / 1000
 
     # ---- two Picos (oneway.py): one only sends, the other only listens
-    def check(self):
-        """Does this Pico have the files for two Picos?"""
+    def version(self):
+        """Of the files on this Pico. 0: from before two Picos. 4: can also halve its ticks, for finer.py"""
         self.s.write(b"N\n")
         try:
-            self._reply(b"N", 2)
-        except OSError:
-            raise OSError("This Pico has old files. Copy software/pico/laser_link.py and software/pico/main.py to it again") from None
+            return int(self._reply(b"N", 2))
+        except (OSError, ValueError):
+            return 0
+
+    def check(self):
+        """Does this Pico have the files for two Picos?"""
+        if self.version() < 4:
+            raise OSError("This Pico has old files. Copy software/pico/laser_link.py and software/pico/main.py to it again")
 
     def blink(self):
         """Blink the green light on the Pico for 1.5 seconds, to show which one it is"""
@@ -196,8 +211,9 @@ class Pico:
 
     def transmit(self, pulses):
         """Send a burst and do not listen. Returns when it is on its way"""
-        words = np.array(pulse_words(pulses), "<u4").tobytes()
-        self.s.write(b"T%04x" % len(pulses) + base64.b64encode(words) + b"\n")
+        halvings, ticks = whole_ticks(pulses)
+        words = np.array(pulse_words(ticks), "<u4").tobytes()
+        self.s.write(b"T%x%03x" % (halvings, len(ticks)) + base64.b64encode(words) + b"\n")
         self._reply(b"T", 3)
 
     def listen(self):

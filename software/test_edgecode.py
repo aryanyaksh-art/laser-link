@@ -7,6 +7,7 @@ import numpy as np
 import blocks
 import codec
 import edgecode
+import ppm
 from link import Demo, EdgeLink
 
 
@@ -164,6 +165,43 @@ CASES = [  # what happens to the burst, step in ticks, share of blocks that must
     (dict(wobble=0.045), 0.5, 0.99), (dict(wobble=0.045, loss=0.02), 0.5, 0.97), (dict(wobble=0.045, blocked=30), 0.5, 0.95),
     (dict(wobble=0.03), 0, 0.99), (dict(wobble=0.03, loss=0.02), 0, 0.97), (dict(wobble=0.03, false=2, clock=5e-5), 0, 0.95),
 ]
+
+
+def test_ppm_for_comparison():
+    """The rival must work as well as it can: nearly every block arrives on a beam like the real one, and nothing wrong gets through"""
+    r = np.random.default_rng(1)
+    for p, wobble, loss, least in ((ppm.PPM(5, 1), 0.02, 0.01, 1), (ppm.PPM(5, 2), 0.06, 0, 1), (ppm.PPM(5, 2), 0.06, 0.02, 0.93), (ppm.PPM(4, 2), 0.06, 0.02, 0.93)):
+        beam, back = Demo(loss, wobble, seed=4), 0
+        for _ in range(20):
+            data = [r.bytes(blocks.get().payload) for _ in range(3)]
+            starts = p.burst(blocks.get().split(b"".join(data)))
+            pulses = p.pulses(starts)
+            assert min(period for _, period in pulses) >= 100 and {on for on, _ in pulses} == {50}     # the laser's limits
+            x, rate = beam.record(pulses)
+            got = p.decode(*edgecode.find_edges(x, rate), starts, 3)
+            assert all(d == data[i] for i, (_, d) in got.items())
+            back += len(got)
+        assert back >= least * 60, (p.name, wobble, loss, back)
+        x, rate = beam.record(p.pulses(p.burst(blocks.get().split(r.bytes(500)))))      # not what the decoder was told about
+        got = p.decode(*edgecode.find_edges(x, rate), starts, 3)
+        assert all(d not in data for _, d in got.values())
+        assert p.decode(np.zeros(0), np.zeros(0), starts, 3) == {}
+
+
+def test_short_way_gives_the_same_answer():
+    """Bursts without losses skip the search. That must not change any answer"""
+    r = np.random.default_rng(6)
+    for step in (0, 1, 2, 5):
+        k = edgecode.get(step)
+        for _ in range(3):
+            on, off = k.times(k.burst(k.split(r.bytes(300))))
+            on, off = ((t + r.normal(0, 0.01, len(t))) / k.step_us for t in (on, off))
+            whole = edgecode._snap(on, off)[0]
+            for seen in (whole, np.delete(whole, 30, 0), np.delete(whole, 48, 0), whole[1:], whole[:-1]):
+                places, gone = k._place(seen)
+                assert (len(seen) == len(whole)) == (not gone.any() and len(seen) % 48 == 1)
+                if len(seen) == len(whole):
+                    assert (places == np.arange(len(seen)) % 48).all()
 
 
 if __name__ == "__main__":

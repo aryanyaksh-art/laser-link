@@ -22,6 +22,9 @@ def hear(words, seed=0):
     return got, ear
 
 
+STEADY = {"faster": 0.01, "fastest": 0.004}         # us of wobble, for the settings that need a steady beam
+
+
 def test_same_numbers_as_the_pico():
     """The listener must undo exactly what the Pico's counter does"""
     lit = np.array([0x8000 | 1000, 2000, 0x8000 | 500])
@@ -33,7 +36,7 @@ def test_sizes():
     for setting in ow.SETTINGS:
         for size in (0, 1, ow.room(setting), ow.room(setting) + 1, 4000):
             m = os.urandom(size)
-            air = ow.Air(1, ppm=40, wobble=0.02)
+            air = ow.Air(1, ppm=40, wobble=STEADY.get(setting, 0.02))
             plan = ow.bursts(m, 7, setting, 1)
             assert all(len(p) <= 800 and max(b - a for a, b in p) < 65536 for _, p, _ in plan)
             air.send(plan)
@@ -43,7 +46,7 @@ def test_sizes():
 def test_clock_ratio():
     for setting in ow.SETTINGS:
         for ppm in (-180, -100, -60, 0, 60, 100, 180):
-            air = ow.Air(2, ppm=ppm, wobble=0.06 if setting != "fast" else 0.03)
+            air = ow.Air(2, ppm=ppm, wobble={"fast": 0.03, "faster": 0.015, "fastest": 0.005}.get(setting, 0.06))
             k = ow.code(setting)
             air.send([("", k.pulses(k.burst([k.blocks.make(i, False, os.urandom(50)) for i in range(3)])), 0)])
             seen = ow.clock_ratio(*ow.edges(air.runs()[1:]), k.step_us)[0] * 1e6
@@ -56,6 +59,35 @@ def test_repeats_are_ignored_and_the_same_text_twice_is_not():
         air.send(ow.bursts(b"hello", n))
     got, ear = hear(air.runs())
     assert got == [b"hello"] * 3 and not ear.open
+
+
+def test_kinds():
+    got, blocks_, air = [], [], ow.Air(3, ppm=60, wobble=0.02)
+    for n, kind in enumerate(ow.KINDS):
+        air.send(ow.bursts(b"x" * 500, 9, kind=kind, rounds=2))             # the same number and words: the kind tells them apart
+    ear = ow.Listener(lambda data, st: got.append((data, st["kind"])), lambda n, total, parts, kind: blocks_.append((total, len(parts), kind)))
+    ear.take("runs", air.runs())
+    ear.take("quiet")
+    assert got == [(b"x" * 500, k) for k in ow.KINDS] and blocks_ == [(4, i, k) for k in ow.KINDS for i in (1, 2, 3, 4)]
+    strange = []                                                            # a kind from a newer version
+    ear = ow.Listener(lambda *a: strange.append(a), lambda *a: strange.append(a))
+    ear._block(0, True, (5).to_bytes(2, "big") + (3 << 14 | 1).to_bytes(2, "big") + bytes(4))
+    assert not strange
+    try:
+        next(ow.plan(bytes(ow.room("safe") * (ow.MOST_BLOCKS + 1)), 1))
+        raise AssertionError("too long, and sent anyway")
+    except ValueError:
+        pass
+    for setting in ow.SETTINGS:
+        for size in (0, 1, 153, 460, 5000):
+            assert ow.count(size, setting, 2) == len(ow.bursts(bytes(size), 1, setting, 2))
+
+
+def test_stopping():
+    sent = []
+    beam = type("Beam", (), {"transmit": lambda self, pulses: sent.append(pulses)})()
+    st = ow.Sender(beam).send(bytes(5000), stop=lambda: len(sent) == 4)
+    assert len(sent) == 4 and st["flashes"] == sum(map(len, sent))
 
 
 def test_light_on_at_the_start():
@@ -101,6 +133,44 @@ def test_other_light_is_never_a_message():
     nothing(r.integers(0, 60, 60000) | light(60000))                        # flicker near the threshold
     nothing(np.where(np.arange(400) % 2, 0xFFFF, 50))                       # the laser held on for aiming
     nothing([])
+
+
+def test_dimmed_lamps_take_no_time():
+    """LED lamps are dimmed by switching them fast, which looks a little like a burst. Working on that would leave no time for messages"""
+    r = np.random.default_rng(1)
+
+    def words(us, lit):
+        return np.clip(np.round((us * 125 - (3 if lit else 4)) / 2), 0, ow.LONG).astype(int) | (0x8000 if lit else 0)
+
+    for jitter, gap, sway in ((0.05, 0, 0), (0.5, 0, 0), (0.05, 160, 0), (0.5, 160, 0), (3, 160, 0), (0.05, 160, 0.2), (0.2, 100, 0.3)):
+        half = 25 * (1 + sway * np.sin(np.arange(4000) / 50))
+        dark = np.where(gap and np.arange(4000) % max(gap, 1) == 0, 2000, half)
+        lamp = np.column_stack((words(half + r.normal(0, jitter, 4000), 1), words(dark + r.normal(0, jitter, 4000), 0))).ravel()
+        got = []
+        ear = ow.Listener(lambda data, st: got.append(data))
+        t = time.process_time()
+        for i in range(0, len(lamp), 510):
+            ear.take("runs", lamp[i:i + 510])
+        took = time.process_time() - t
+        assert took < 8 and not got, (jitter, gap, sway, took)
+        air = ow.Air(3)                                 # and a message right after it still arrives
+        air.send(ow.bursts(b"after the lamp", 7, "quick"))
+        ear.take("quiet")
+        ear.take("runs", air.runs())
+        ear.take("quiet")
+        assert got == [b"after the lamp"]
+
+
+def test_every_byte_the_same():
+    """Flashes that are nearly all alike must not be taken for a lamp"""
+    for setting in ow.SETTINGS:
+        for message in (b"\0" * 900, b"\xff" * 500, b" "):
+            got, air = [], ow.Air(4, ppm=40, wobble=STEADY.get(setting, 0.02))
+            air.send(ow.bursts(message, 1, setting, 1))
+            ear = ow.Listener(lambda data, st: got.append(data))
+            ear.take("runs", air.runs())
+            ear.take("quiet")
+            assert got == [message], (setting, message[:1])
 
 
 def test_wrong_pieces_never_make_a_message():
@@ -162,6 +232,20 @@ def test_slow_laser():
     assert hear(air.runs())[0] == [m]
 
 
+def test_the_training_says_what_comes():
+    """Then the listener tries that setting only, and goes back to trying all of them if that fails twice"""
+    air = ow.Air(12, wobble=0.004)
+    air.send(ow.bursts(bytes(900), 1, "faster", 1))
+    got, ear = hear(air.runs())
+    assert got == [bytes(900)] and ear.told == "faster" and not ear.failed
+    air.send([b for b in ow.bursts(bytes(4000), 2, "fast", 2) if b[0] == "message"])        # its training was missed
+    got = []
+    ear.on_message = lambda data, st: got.append(data)
+    ear.take("runs", air.runs())
+    ear.take("quiet")
+    assert got == [bytes(4000)], ear.stats
+
+
 def test_speed_is_counted_honestly():
     for setting in ("safe", "fast"):
         m = bytes(1000)
@@ -171,7 +255,7 @@ def test_speed_is_counted_honestly():
         assert abs(air - real) < 1 * len(plan), (air, real)
 
 
-KINDS = ("safe", 0.02), ("safe", 0.06), ("quick", 0.02), ("quick", 0.06), ("fast", 0.02)      # setting, wobble in us
+KINDS = ("safe", 0.02), ("safe", 0.06), ("quick", 0.02), ("quick", 0.06), ("fast", 0.02), ("faster", 0.01), ("fastest", 0.004)      # setting, wobble in us
 
 
 def trial(a):
@@ -204,6 +288,6 @@ if __name__ == "__main__":
         for loss in (0, 0.01, 0.02):
             rows = [o for j, o in zip(jobs, out) if (j[0], j[3], j[4]) == (s, w, loss)]
             n, bursts, unread = np.sum(rows, 0)
-            print(f"   {s:5} {w * 1000:.0f} ns wobble, {loss:.0%} lost: {n} of {5 * len(rows)} messages arrive, {unread} of {bursts} bursts not read")
+            print(f"   {s:7} {w * 1000:.0f} ns wobble, {loss:.0%} lost: {n} of {5 * len(rows)} messages arrive, {unread} of {bursts} bursts not read")
     assert all(n == 5 for n, *_ in out), [j for j, o in zip(jobs, out) if o[0] < 5]
     print("ok   messages arrive with clocks up to 100 ppm apart")

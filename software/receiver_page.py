@@ -147,8 +147,6 @@ class Receiver(dashboard.Meter):
             self.drop("connecting")
             return 0.1
         try:
-            if not self.viewers:                    # the page just closed
-                self.lit = False
             if not self.beam:
                 self.beam = self.connect()
                 self.test()
@@ -158,12 +156,14 @@ class Receiver(dashboard.Meter):
                 message, self.typed = self.typed, None
                 self.deliver(message)
                 self.tell(busy=False)
-            elif self.lit:
+            elif self.holding():
                 self.aim()
                 return 0.005
-            elif self.now["laser"]:                 # let go of: the aim may have changed, so test the beam again
-                self.again = True
+            elif self.now["laser"]:
+                self.again = not self.cut           # let go of: the aim may have changed, so test the beam again
                 self.dark()
+                if self.cut:                        # nobody pressed the button, so nobody expects flashes either
+                    self.tell(state="waiting" if self.link else "nolight", **self.blank())
             elif time.time() - self.beat > BEAT:
                 self.beam.volts()                   # no light: only asks whether the Pico is still there
             else:
@@ -191,7 +191,7 @@ def handler(receiver):
             if self.ours() and self.path == "/":
                 with open(PAGE, "rb") as f:
                     self.reply(200, f.read(), "text/html")
-            elif self.ours() and self.path != "/live":
+            elif self.ours() and self.path.split("?")[0] != "/live":
                 self.reply(404)
             else:
                 super().do_GET()

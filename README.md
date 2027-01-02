@@ -97,7 +97,7 @@ cd software
 
 python photo.py --demo --file ../docs/images/planet.png   # watch a picture arrive
 python talk.py --demo --drop 2                     # type messages, with 2% of flashes lost
-python compare_codes.py --demo                     # all three methods on the same beam
+python compare_codes.py --demo                     # every method on the same beam
 ```
 
 **Check our numbers:** open the notebook, then choose **Run all**. It takes about 20 minutes and holds all the code it needs.
@@ -133,7 +133,7 @@ Follow the **[picture build guide](docs/build-guide.md)**: one wire, then an LED
 
 | File | What it does |
 |---|---|
-| [`edgecode.py`](software/edgecode.py) | The edge code |
+| [`edgecode.py`](software/edgecode.py), [`finer.py`](software/finer.py) | The edge code, and a version with finer steps for very steady beams |
 | [`codec.py`](software/codec.py) | The gap code |
 | [`onoff.py`](software/onoff.py) | On-off keying, for comparison |
 | [`blocks.py`](software/blocks.py), [`finebit.py`](software/finebit.py) | Blocks and repair |
@@ -141,8 +141,10 @@ Follow the **[picture build guide](docs/build-guide.md)**: one wire, then an LED
 | [`link.py`](software/link.py) | Talks to the Pico and runs the link |
 | [`talk.py`](software/talk.py), [`photo.py`](software/photo.py) | Send messages, files and pictures |
 | [`oneway.py`](software/oneway.py) | Two Picos: one only sends, the other only listens. `python oneway.py listen` and `python oneway.py send hello` |
-| [`send_page.py`](software/send_page.py), [`listen_page.py`](software/listen_page.py) | The same two jobs as pages in the browser, on one or [two laptops](docs/two-laptops.md). Try both with `--demo` |
-| [`compare_codes.py`](software/compare_codes.py) | Runs every method on the same beam |
+| [`send_page.py`](software/send_page.py), [`listen_page.py`](software/listen_page.py) | The same two jobs as pages in the browser, on one or [two laptops](docs/two-laptops.md). They send text, pictures and files. Try both with `--demo` |
+| [`picture.py`](software/picture.py) | Cuts a picture up so that every part can be shown as soon as it arrives |
+| [`compare_codes.py`](software/compare_codes.py) | Runs every method on the same beam, with [PPM](software/ppm.py) too |
+| [`distance.py`](software/distance.py) | Measures at each [distance](docs/two-laptops.md#6-measure-the-distance) what arrives, the timing wobble and the signal, and draws the chart. Try `python distance.py listen --demo` |
 | [`check_parts.py`](software/check_parts.py) | Tests each build step |
 | [`dashboard.py`](software/dashboard.py) | Live voltage and flash readings from the Pico in the browser, with a button that holds the laser on for aiming. Try `python dashboard.py --demo` |
 | [`receiver_page.py`](software/receiver_page.py) | Shows a message in the browser as it arrives over the light. It has the same laser button. Try `python receiver_page.py --demo` |

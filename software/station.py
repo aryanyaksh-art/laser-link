@@ -6,7 +6,9 @@ import socket
 import sys
 import threading
 import time
+import traceback
 import webbrowser
+from urllib.parse import quote, unquote
 
 import numpy as np
 
@@ -14,7 +16,7 @@ import check_parts as cp
 import dashboard
 import receiver_page
 from link import DARK, find_picos
-from oneway import Air
+from oneway import SETTINGS, Air, bursts
 
 AIR = ("127.0.0.1", 8799)       # where the simulated light goes from one page to the other
 BEAT = 1.0                      # seconds between checks that the Pico is still there
@@ -29,12 +31,14 @@ def is_free(port):
     try:
         serial.serial_for_url(port, exclusive=True).close()
         return True
-    except (OSError, ValueError):
-        return False
+    except (OSError, ValueError) as e:
+        return cp.not_allowed(e)                        # nobody has it, and connecting to it explains what to do
 
 
 class Finder:
     """Connects to the right Pico. With two plugged in, somebody has to say which is which, once"""
+
+    wait = staticmethod(time.sleep)
 
     def __init__(self, port=None, opened=dashboard.real, listed=find_picos, free=is_free):
         self.port, self.opened, self.listed, self.free = port, opened, listed, free
@@ -42,31 +46,44 @@ class Finder:
         self.asked = False                              # asked to choose again, so do not choose by itself
 
     def __call__(self):
-        self.at = self.port or self._find()
+        number = None
+        if self.port:
+            self.at = self.port
+        else:
+            self.at, number = self._find()
         beam = self.opened(self.at)
         try:
             beam.check()
         except OSError as e:
             beam.close()
             raise cp.SetupProblem(str(e))
+        self.chosen = self.chosen or number             # after a cable comes out, only the same one will do
         return beam
 
     def _find(self):
+        """-> (port, the Pico's own number)"""
         picos = self.listed()
         if not picos:
             raise dashboard.Unplugged
         if self.chosen:
-            at = next((port for port, number in picos if number == self.chosen), None)
-            if not at:
+            same = [p for p in picos if p[1] == self.chosen]
+            if not same:
+                picos = [(*p, self.free(p[0])) for p in picos]
+                if any(p[2] for p in picos):            # perhaps it was swapped for another one: ask
+                    raise Choose(picos)
                 raise dashboard.Unplugged
-            return at
+            return same[0]
         if len(picos) > 1:
-            picos = [(*p, self.free(p[0])) for p in picos]
-            free = [p for p in picos if p[2]]                   # the other page has the other one
-            if len(free) != 1 or self.asked:
-                raise Choose(picos)
-            picos = free
-        return picos[0][0]
+            last = None
+            for _ in range(4):                          # the other page may only be looking, which takes it a moment too
+                picos = [(*p, self.free(p[0])) for p in picos]
+                free = [p[:2] for p in picos if p[2]]
+                if len(free) != 1 or self.asked or last not in (None, free):
+                    raise Choose(picos)
+                last, picos = free, [p[:2] for p in picos]
+                self.wait(random.uniform(0.03, 0.2))
+            return free[0]                              # the other page has the other one
+        return picos[0]
 
     def blink(self, number):
         port = next((p for p, n in self.listed() if n == number), None)
@@ -95,7 +112,7 @@ class DemoSender:
         self.s.sendto(b"", AIR)
 
     def transmit(self, pulses):
-        self.s.sendto(np.array(pulses, "<u2").tobytes(), AIR)
+        self.s.sendto(np.array(pulses, "<f4").tobytes(), AIR)
         time.sleep(0.05)
 
     def close(self):
@@ -103,7 +120,7 @@ class DemoSender:
 
 
 class DemoEar:
-    """A simulated listening Pico, 60 ppm away from the sender, with 20 ns of wobble and 1% of flashes lost"""
+    """A simulated listening Pico, 60 ppm away from the sender, with 6 ns of wobble and 0.5% of flashes lost"""
 
     def __init__(self):
         self.s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -119,15 +136,15 @@ class DemoEar:
             try:
                 got = self.s.recv(65536)
                 if got:
-                    air = Air(random.randrange(1 << 30), ppm=60, wobble=0.02, loss=0.01)
-                    air.send([("", np.frombuffer(got, "<u2").reshape(-1, 2).tolist(), 0)])
+                    air = Air(random.randrange(1 << 30), ppm=60, wobble=0.006, loss=0.005)
+                    air.send([("", np.frombuffer(got, "<f4").reshape(-1, 2).tolist(), 0)])
                     yield "runs", air.runs()
                     yield "quiet", None
                 else:
                     if time.time() - held > DARK:
                         lit = time.time()
                     held = time.time()
-            except TimeoutError:
+            except socket.timeout:                      # TimeoutError from Python 3.10 on
                 pass
             except ConnectionResetError:                # Windows says this when nobody was at the other end
                 pass
@@ -138,6 +155,12 @@ class DemoEar:
 
     def close(self):
         self.s.close()
+
+
+def warm_up():
+    """The fast setting works out some tables the first time, which takes a few seconds"""
+    for setting in SETTINGS:
+        bursts(b"", 0, setting, 1)
 
 
 class Station(dashboard.Meter):
@@ -151,7 +174,21 @@ class Station(dashboard.Meter):
         self.now = {"id": 0, "n": 0, "role": self.role, "demo": demo, "state": "connecting", "text": "", "busy": False, "beam": None,
                     "laser": False, "port": None, "picos": [], **self.blank()}
 
-    blank = staticmethod(receiver_page.Receiver.blank)
+    image = None                # the JPEG on the page now
+    saved = None                # (name, what is in it) of a file or picture that arrived whole
+
+    @staticmethod
+    def blank():
+        """kind: text, file or picture. picture: changes whenever there is a new one to get at /picture. map: how much of each
+        part of a file is there, 0 to 9. name, size: of the file. whole: it can be saved"""
+        return {**receiver_page.Receiver.blank(), "kind": "text", "picture": None, "map": "", "name": "", "size": None, "whole": False}
+
+    drawn = 0
+
+    def put(self, jpeg):
+        """Have this picture ready for the page -> its number"""
+        self.image, self.drawn = jpeg, self.drawn + 1
+        return self.drawn
 
     def let_go(self):
         """Stop using the Pico, before the port is closed"""
@@ -195,8 +232,6 @@ class Station(dashboard.Meter):
                         self.connect.blink(number)
                     except (cp.SetupProblem, OSError):
                         pass                            # the page shows which ones are in use
-            if not self.viewers:                        # the page just closed
-                self.lit = False
             if not self.beam:
                 self.beam = self.connect()
                 self.beat = time.time()
@@ -215,12 +250,39 @@ class Station(dashboard.Meter):
         except (OSError, ValueError) as e:
             # link.py explains what the Pico did wrong. Anything else means the cable came out
             self.drop("problem" if "Pico" in str(e) else "unplugged", str(e) if "Pico" in str(e) else "")
+        except Exception:                               # without this the page would stand still and say nothing
+            traceback.print_exc()
+            self.drop("problem", "Something went wrong in the program. It is starting over")
         return dashboard.RETRY
 
 
 def handler(station):
     class Handler(receiver_page.handler(station)):
         """The same page and checks as receiver_page.py, with these pages' own addresses"""
+
+        def do_GET(self):
+            path = self.path.split("?")[0]
+            if path not in ("/picture", "/save"):
+                super().do_GET()
+            elif not self.ours() or self.elsewhere():
+                self.reply(403)
+            elif path == "/picture":
+                self.reply(200, station.image, "image/jpeg") if station.image else self.reply(404)
+            elif station.saved:
+                name, data = station.saved
+                self.reply(200, data, "application/octet-stream", {"Content-Disposition": "attachment; filename*=UTF-8''" + quote(name, safe=""),
+                                                                   "X-Content-Type-Options": "nosniff"})
+            else:
+                self.reply(404)
+
+        def file(self):
+            """Answers /file?name, with the file as the body"""
+            size = self.headers.get("Content-Length", "")
+            if not size.isdecimal() or int(size) > station.BIGGEST:
+                self.close_connection = True
+                return self.reply(413, f"Too big. {station.BIGGEST // 1_000_000} MB is the most".encode())
+            problem = station.attach(unquote(self.path.partition("?")[2]), self.rfile.read(int(size)))
+            self.reply(400, problem.encode()) if problem else self.reply(204)
 
         def do_POST(self):
             # another website cannot add this header, so it cannot fire the laser
@@ -236,6 +298,11 @@ def handler(station):
                 self.reply(204)
             elif self.path == "/again" and self.path in station.addresses:
                 self.reply(204 if station.repeat() else 409)
+            elif self.path == "/stop" and self.path in station.addresses:
+                station.enough = True
+                self.reply(204)
+            elif self.path.split("?")[0] == "/file" and "/file" in station.addresses:
+                self.file()
             elif self.path in station.addresses:
                 super().do_POST()
             else:
@@ -246,6 +313,7 @@ def handler(station):
 def start(station, web_port=0):
     """-> the running server"""
     server = dashboard.Server(("127.0.0.1", web_port), handler(station))
+    threading.Thread(target=warm_up, daemon=True).start()
     station.start()
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server

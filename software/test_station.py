@@ -1,11 +1,21 @@
 """Checks the sending and listening pages with stand-in Picos. Never opens a real port. Run: python test_station.py"""
+import http.client
+import io
+import os
 import queue
+import sys
 import time
 import urllib.request
+from urllib.parse import quote
+
+import numpy as np
+from PIL import Image
 
 import check_parts as cp
 import dashboard as d
 import listen_page
+import oneway
+import picture
 import send_page
 import station
 from oneway import Air, bursts
@@ -152,12 +162,13 @@ def test_aiming():
         assert b.screen.wait(lambda s: s["state"] == "aiming")["aimed"]
         send(b.typing, "turns the laser off first")
         b.shown("turns the laser off first")
-        b.typing.ask("/laser/on")
+        until(lambda: not b.out.now["busy"])            # it is sent 3 times, and the laser button waits for the last one
+        assert b.typing.ask("/laser/on")[0] == 204
         b.typing.wait(lambda s: s["laser"])
         b.screen.wait(lambda s: s["state"] == "aiming")
         b.typing.close()                                # nobody watches the page, so nobody watches the laser
         until(lambda: b.mouth.closed and time.time() - b.ear.lit > 0.2)
-        b.screen.wait(lambda s: s["state"] == "waiting")
+        b.shown("turns the laser off first")
 
 
 def test_unplugging_either_side():
@@ -211,7 +222,7 @@ def test_which_pico():
         assert page.wait(lambda s: s["state"] == "ready")["port"] == "COM7"
         plugged[:] = [("COM4", "AAAA")]                 # the other one is never used instead
         picos["COM7"].plugged = False
-        page.wait(lambda s: s["state"] == "unplugged")
+        page.wait(lambda s: s["state"] == "choose")     # it asks, in case they were swapped
         time.sleep(0.1)
         assert not picos["COM4"].opened
         picos["COM9"] = Cable(Cable())                  # the same Pico in another socket
@@ -229,19 +240,169 @@ def test_which_pico():
     assert find() is picos["COM9"]
     busy.add("COM9")
     try:
-        find()
+        station.Finder(None, opened, lambda: list(plugged), lambda port: port not in busy)()
         raise AssertionError("took a Pico that is in use")
     except station.Choose as e:
         assert [p[2] for p in e.args[0]] == [False, False]
     assert station.Finder("COM7", lambda port: picos[port], None)().__class__ is Cable      # --port asks nothing
 
 
+def test_never_the_wrong_pico():
+    """Both pages look for their Pico at the same time. Each opens a port for a moment to see if it is free"""
+    plugged, looks = [("COM4", "AAAA"), ("COM7", "BBBB")], []
+
+    def finder(free):
+        f = station.Finder(None, lambda port: Cable(Cable()), lambda: list(plugged), free)
+        f.wait = lambda s: None
+        return f
+
+    def asks(f):
+        try:
+            f()
+        except station.Choose:
+            return True
+        return False
+    for busy_at in range(0, 8, 2):                      # the other page has COM4 open for one of the looks only
+        looks.clear()
+        assert asks(finder(lambda port: looks.append(port) or len(looks) - 1 != busy_at)), busy_at
+    taken = finder(lambda port: port != "COM4")         # this one really is in use, every time
+    assert not asks(taken) and (taken.at, taken.chosen) == ("COM7", "BBBB")
+    taken.free = lambda port: True
+    plugged[:] = [("COM4", "AAAA")]                     # both cables come out, and the other page's Pico is back first
+    assert asks(taken)
+    taken.free = lambda port: False
+    try:
+        taken()
+        raise AssertionError("took the other page's Pico")
+    except d.Unplugged:
+        pass
+    plugged.append(("COM8", "BBBB"))
+    assert not asks(taken) and taken.at == "COM8"
+
+
+def test_message_comes_back_after_aiming():
+    with Both() as b:
+        b.send("still here")
+        b.shown("still here")
+        b.typing.ask("/laser/on")
+        assert b.screen.wait(lambda s: s["state"] == "aiming")["parts"] == []
+        b.typing.ask("/laser/off")
+        b.shown("still here")
+
+
+def test_a_fault_in_the_program_is_shown():
+    with Both() as b:
+        sensor, b.inn.sensor = b.inn.sensor, lambda v: 1 / 0
+        err, sys.stderr = sys.stderr, io.StringIO()
+        try:
+            assert "went wrong" in b.screen.wait(lambda s: s["state"] == "problem")["text"]
+            b.inn.sensor = sensor
+            b.screen.wait(lambda s: s["state"] == "waiting")
+        finally:
+            sys.stderr = err
+        b.send("and on")
+        b.shown("and on")
+
+
+def attach(page, name, data):
+    """Drop a file on the sending page -> (status, what it says)"""
+    c = http.client.HTTPConnection(*page.at, timeout=20)
+    c.request("POST", "/file?" + quote(name), body=data, headers={"X-Dashboard": "1"})
+    r = c.getresponse()
+    got = r.status, r.read().decode()
+    c.close()
+    return got
+
+
+def photo(w=320, h=240):
+    f = io.BytesIO()
+    Image.fromarray(np.random.default_rng(1).integers(0, 256, (h // 16, w // 16, 3), np.uint8)).resize((w, h)).save(f, "PNG")
+    return f.getvalue()
+
+
+def test_a_picture_fills_in():
+    with Both() as b:
+        got = lambda: np.asarray(Image.open(io.BytesIO(b.screen.ask("/picture", "GET")[1])).convert("RGB")).astype(int)
+        assert b.screen.ask("/picture", "GET")[0] == b.screen.ask("/save", "GET")[0] == 404
+        n = oneway.count(len(picture.pack(photo(), oneway.room("safe"))), "safe", 1)
+        b.mouth.block = lambda i: (i - 1) % n % 4 == 1  # a quarter of it never gets through: the same bursts each time
+        assert attach(b.typing, "holiday.png", photo()) == (204, "")
+        b.typing.wait(lambda s: s["state"] == "sending" and s["picture"] and s["kind"] == "picture")
+        some = b.screen.wait(lambda s: s["state"] == "failed")
+        assert some["picture"] and not some["whole"] and 0.5 < some["share"] < 0.9 and b.screen.ask("/save", "GET")[0] == 404
+        want = np.asarray(Image.open(io.BytesIO(b.typing.ask("/picture", "GET")[1])).convert("RGB")).astype(int)
+        part = got()
+        middle = lambda x: x[8::16, 8::16]              # the edges of a tile blend with its neighbours
+        same = (np.abs(middle(part) - middle(want)) <= 2).all(2)
+        assert 0.3 < same.mean() < 0.95 and (np.abs(middle(part)[~same] - picture.DARK) < 6).all(), "a part was neither right nor dark"
+        b.mouth.block = lambda n: False
+        b.typing.wait(lambda s: s["state"] == "sent" and not s["busy"])
+        b.typing.ask("/again")
+        now = b.screen.wait(lambda s: s["state"] == "arrived")
+        assert now["kind"] == "picture" and now["whole"] and np.array_equal(got(), want)
+        status, saved = b.screen.ask("/save", "GET")
+        assert status == 200 and saved == b.typing.ask("/picture", "GET")[1]
+        b.send("words again")                           # and the picture goes away
+        now = b.screen.wait(lambda s: s["parts"] == ["words again"])
+        assert now["picture"] is None and not now["whole"] and now["kind"] == "text"
+
+
+def test_files_arrive_exactly():
+    with Both() as b:
+        for name, data, want in (("notes.txt", b"plain words", "notes.txt"), ("../../evil\\..\\x.bin", os.urandom(3000), "x.bin"), ("con.txt", b"\0" * 1000, "_con.txt"),
+                                 ("\u202egpj.exe", b"1", "_gpj.exe"), ("n" * 300 + ".pdf", b"2", "n" * 116 + ".pdf"), ("你好 🚀.zip", b"PK" + os.urandom(20000), "你好 🚀.zip")):
+            assert attach(b.typing, name, data) == (204, "")
+            now = b.screen.wait(lambda s: s["state"] == "arrived" and s["kind"] == "file" and s["parts"] == [want])
+            assert now["whole"] and now["size"] == len(data) and set(now["map"]) == {"9"} and len(now["map"]) <= listen_page.CELLS
+            c = http.client.HTTPConnection(*b.screen.at, timeout=5)
+            c.request("GET", "/save")
+            r = c.getresponse()
+            assert r.read() == data and r.getheader("Content-Disposition") == "attachment; filename*=UTF-8''" + quote(want, safe="")
+            assert r.getheader("Content-Type") == "application/octet-stream" and r.getheader("X-Content-Type-Options") == "nosniff"
+            c.close()
+            b.typing.wait(lambda s: s["state"] == "sent" and not s["busy"])
+
+
+def test_part_of_a_file_cannot_be_saved():
+    with Both() as b:
+        b.mouth.block = lambda n: n == 3
+        b.out.rounds = 1
+        assert attach(b.typing, "a.bin", os.urandom(5000))[0] == 204
+        now = b.screen.wait(lambda s: s["state"] == "failed")
+        assert not now["whole"] and now["parts"] == ["a.bin"] and "0" in now["map"] and "9" in now["map"]
+        assert b.screen.ask("/save", "GET")[0] == 404
+
+
+def test_what_cannot_be_sent():
+    with Both() as b:
+        before = b.mouth.bursts
+        assert attach(b.typing, "a.txt", b"") == (400, "That file is empty")
+        assert attach(b.typing, "a.bin", bytes(send_page.MOST_FILE + 1))[1].startswith("Too big")
+        assert "JPEG" in attach(b.typing, "IMG_1.HEIC", b"ftypheic")[1]
+        most, send_page.SendPage.BIGGEST = send_page.SendPage.BIGGEST, 10
+        assert attach(b.typing, "a.bin", b"12345678901")[0] == 413
+        send_page.SendPage.BIGGEST = most
+        assert b.screen.ask("/file?a")[0] == 404        # the listening page takes none
+        assert b.mouth.bursts == before
+        for path in ("/picture", "/save"):
+            assert b.screen.ask(path, "GET", **{"Sec-Fetch-Site": "cross-site"})[0] == 403
+        assert attach(b.typing, "long.bin", os.urandom(200_000))[0] == 204
+        assert attach(b.typing, "b.txt", b"too soon") == (400, "The Pico is not ready")
+        b.typing.wait(lambda s: s["state"] == "sending" and s["share"] > 0.01)
+        assert b.typing.ask("/stop")[0] == 204
+        b.typing.wait(lambda s: s["state"] == "cut" and not s["busy"])
+        assert b.mouth.bursts - before < 500
+        b.screen.wait(lambda s: s["state"] == "failed")
+        b.send("fine after that")
+        b.shown("fine after that")
+
+
 def test_only_our_page_is_answered():
     with Both() as b:
-        for path in ("/", "/send", "/again", "/laser/on", "/choose", "/blink"):
+        for path in ("/", "/send", "/again", "/stop", "/file?a", "/laser/on", "/choose", "/blink"):
             assert b.typing.ask(path, **{"X-Nothing": "1"})[0] == 403
             assert b.typing.ask(path, **{"X-Dashboard": "1", "Host": "evil.example"})[0] == 403
-        for path in ("/send", "/again", "/laser/on", "/laser/off", "/test"):
+        for path in ("/send", "/again", "/stop", "/laser/on", "/laser/off", "/test"):
             assert b.screen.ask(path)[0] == 404, path   # the listening page cannot fire anything
         assert b.typing.ask("/", "GET")[0] == 200 and b.screen.ask("/", "GET")[0] == 200
 

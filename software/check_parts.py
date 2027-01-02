@@ -152,6 +152,11 @@ def check_program(s):
                        "  - If it repeats, copy the files in software/pico/ to it again")
 
 
+def not_allowed(e):
+    """Linux keeps serial ports for one group of users. Windows says "denied" when another program has the port"""
+    return os.name != "nt" and getattr(e, "errno", None) == 13
+
+
 def connect(port):
     import serial
     port = port or find_pico()
@@ -168,6 +173,8 @@ def connect(port):
                 check_program(s)
             beam = Pico(port)
     except serial.SerialException as e:
+        if not_allowed(e):
+            raise SetupProblem(f"This user may not open {port}. Run this, then log out and in again: sudo usermod -aG dialout $USER")
         if any(w in str(e).lower() for w in ("denied", "busy", "lock")):
             raise SetupProblem(f"Another program is using the Pico on {port}. Close Thonny and run this again")
         raise SetupProblem(f"Could not open {port}. Check the port name and the cable")
@@ -413,7 +420,7 @@ class Pair:
     RATE = 25                                           # samples per us in the recording
 
     def __init__(self, out, ear):
-        self.out, self.ear, self.heard, self.level = out, ear, oneway.hear(self), 0.0
+        self.out, self.ear, self.heard, self.level = out, ear, oneway.hear(self, in_order=True), 0.0
 
     def listen(self):
         for kind, value in self.ear.listen():
@@ -492,7 +499,7 @@ def pair(beam, say=print):
     say(f"Voltage on the receiver's GP26: {beam.level:.2f} V")
     problem = judge(m, "pair")
     if problem == "pass":
-        best = next((s for s in ("fast", "quick", "safe") if beam.messages(s)), None)
+        best = next((s for s in ("fastest", "faster", "fast", "quick", "safe") if beam.messages(s)), None)
         if best:
             say(f"Messages arrive. Fastest setting that works here: {best}")
         else:

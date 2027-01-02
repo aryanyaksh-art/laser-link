@@ -22,6 +22,8 @@ ON_US = 10              # flash length: the laser is rated for 50 kHz
 OFF_US = 10             # shortest dark time
 
 TX_FIFO = 0x50200010    # PIO0 state machine 0
+TX_STALL = 0x50200008   # bit 24 is set while it waits for the next flash
+TX_SPEED = 0x502000C8   # how many chip cycles it takes for each of its own, times 65536
 RX_FIFO = 0x50300020    # PIO1 state machine 0
 REC_FIFO = 0x50300024   # PIO1 state machine 1
 RUNS_FIFO = 0x50300028  # PIO1 state machine 2
@@ -123,6 +125,8 @@ class Link:
         self.tx_dma = rp2.DMA()
         self.rx_dma = rp2.DMA()
         self.tx.active(1)
+        self.halvings = 0
+        self.sending = False        # transmit() started the last flashes
 
     def _word(self, period):
         on = self.on - 3            # setting the pin and leaving the loop cost 3 ticks
@@ -213,13 +217,42 @@ class Link:
         self.samples = array.array("I", bytearray(samples // 8))
         self.out, self.turn = (bytearray(4 * 800), bytearray(4 * 800)), 0
 
-    def record(self, count, microseconds, rate):
+    def wait(self):
+        """Until every flash has been handed to the laser's state machine"""
+        t0 = time.ticks_ms()
+        while self.tx_dma.active():
+            if time.ticks_diff(time.ticks_ms(), t0) > 1000:
+                raise OSError("the last burst did not finish")
+
+    def tick(self, halvings):
+        """Count in ticks of 0.2 us, halved this many times. Waits until the last flash is over before it changes."""
+        if halvings == self.halvings:
+            return
+        if not 0 <= halvings <= 2:
+            raise ValueError("ticks that short are not possible")
+        t0 = time.ticks_ms()
+        stalled = False
+        while self.tx_dma.active() or not stalled:
+            if not self.tx_dma.active():
+                machine.mem32[TX_STALL] = 1 << 24       # clears it. It comes straight back if there is nothing to send
+                time.sleep_us(5)
+                stalled = machine.mem32[TX_STALL] & 1 << 24
+            if time.ticks_diff(time.ticks_ms(), t0) > 1000:
+                raise OSError("the last burst did not finish")
+        machine.mem32[TX_SPEED] = (25 << 16) >> halvings
+        self.halvings = halvings
+
+    def record(self, count, microseconds, rate, halvings=0):
         """Send the first `count` pulses in self.words and record the receiver pin.
         rate: samples per second. -> bytes, 8 samples each"""
         n = microseconds * (rate // 1000) // 32000 + 1
         buf = self.samples
         if n > len(buf) or not 0 < count <= len(self.words):
             raise ValueError("burst too long, or empty")
+        self.tick(halvings)
+        if self.sending:            # new flashes would push out what is left of that burst
+            self.wait()
+            self.sending = False
         rec = rp2.StateMachine(5, _rec, freq=rate, in_base=self.rx_pin)
         d = self.rx_dma
         # treq 13 = PIO1 state machine 1 receive
@@ -240,19 +273,18 @@ class Link:
         return memoryview(buf)[:n]
 
     # ---- two Picos: one only sends, the other only listens
-    def transmit(self, pulses):
+    def transmit(self, pulses, halvings=0):
         """Send pulse words (bytes, 4 for each flash). Returns once they are on their way, so the next burst
         can be loaded while this one is in the air. End each burst with a long dark time to keep them apart."""
         if not 0 < len(pulses) <= 4 * 800:
             raise ValueError("burst too long, or empty")
+        self.tick(halvings)
         self.turn ^= 1
         buf = self.out[self.turn]
         buf[:len(pulses)] = pulses
+        self.wait()
+        self.sending = True
         d = self.tx_dma
-        t0 = time.ticks_ms()
-        while d.active():
-            if time.ticks_diff(time.ticks_ms(), t0) > 1000:
-                raise OSError("the last burst did not finish")
         d.config(read=buf, write=TX_FIFO, count=len(pulses) // 4, trigger=True,
                  ctrl=d.pack_ctrl(size=2, inc_read=True, inc_write=False, treq_sel=0))
 

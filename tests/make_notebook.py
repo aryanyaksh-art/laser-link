@@ -6,7 +6,7 @@ changing either. Nothing is uploaded.
 import json, os
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
-FILES = ["software/codec.py", "software/blocks.py", "software/finebit.py", "software/edgecode.py", "software/receive.py", "software/onoff.py", "software/link.py", "software/talk.py", "software/compare_codes.py",
+FILES = ["software/codec.py", "software/blocks.py", "software/finebit.py", "software/edgecode.py", "software/receive.py", "software/onoff.py", "software/ppm.py", "software/link.py", "software/talk.py", "software/compare_codes.py",
          "software/test_codec.py", "software/test_link.py", "software/test_edgecode.py", "tests/link/compare.py", "tests/link/with_repair.py",
          "tests/link/fair_repair.py", "tests/link/ppm_repair.py", "tests/link/edge_light.py", "tests/link/light_range.py", "tests/link/chart.py"]
 read = lambda p: open(os.path.join(ROOT, p), encoding="utf-8").read().replace("\r\n", "\n")
@@ -36,7 +36,7 @@ The gap code is our older version. It keeps its own smaller blocks, so its speed
 
 Everything here is simulated. Speeds count laser time only.
 """)
-add("markdown", "## 1. The code\n\nThese cells write our files to disk. `codec.py` holds the gap code, `blocks.py` holds the blocks and repair that the other codes share, `edgecode.py` holds the edge code, `finebit.py` repairs its finest bit, `receive.py` finds the flashes, and `onoff.py` is on-off keying.")
+add("markdown", "## 1. The code\n\nThese cells write our files to disk. `codec.py` holds the gap code, `blocks.py` holds the blocks and repair that the other codes share, `edgecode.py` holds the edge code, `finebit.py` repairs its finest bit, `receive.py` finds the flashes, `onoff.py` is on-off keying, and `ppm.py` is pulse-position modulation.")
 add("code", "import os\nTOP = os.getcwd()\nfor d in ('software', 'tests/link'):\n    os.makedirs(d, exist_ok=True)")
 for f in FILES:
     add("code", f"%%writefile {f}\n" + read(f), jupyter={"source_hidden": True}, cellView="form")
@@ -44,7 +44,7 @@ add("markdown", "## 2. Tests\n\nLost flashes, false flashes, blocked beams, timi
 add("code", "!cd software && python test_codec.py")
 add("code", "!cd software && python test_link.py")
 add("code", "!cd software && python test_edgecode.py")
-add("markdown", "## 3. All three methods on the same simulated beam\n\n1% of flashes lost and 60 ns of timing wobble. They take turns, burst by burst.")
+add("markdown", "## 3. Every method on the same simulated beam\n\n1% of flashes lost and 60 ns of timing wobble. They take turns, burst by burst.")
 add("code", "!cd software && python compare_codes.py --demo --rounds 25 --drop 1 --wobble 60 | tr '\\r' '\\n' | grep -v round")
 add("markdown", "## 4. How much light each needs\n\nThe least light at which 99% of blocks arrive, with a model of the sensor, the amplifier and their noise. This is the slow step, about 10 minutes on Colab.")
 add("code", "!cd tests/link && python fair_repair.py && python with_repair.py")

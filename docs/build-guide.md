@@ -262,7 +262,7 @@ python photo.py --file ../docs/images/planet.png --slow 0.1
 
 ## Measure it
 
-This sends the edge code, the gap code and on-off keying in turn, and saves the results in `measurements/`. These are the first real numbers, so put the distance, film and room light in the note.
+This sends the edge code, the gap code, on-off keying and PPM in turn, and saves the results in `measurements/`. These are the first real numbers, so put the distance, film and room light in the note.
 
 ```powershell
 python compare_codes.py --rounds 50 --note "distance, film, room light"
