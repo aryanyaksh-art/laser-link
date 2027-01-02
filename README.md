@@ -32,15 +32,12 @@ A cheap laser can only flash so many times a second. Laser Link gets more out of
 
 | Step | Status |
 |---|---|
-| Design, code and simulation | ✅ Done |
-| Fair comparison with on-off keying and PPM (simulated) | ✅ Done |
-| Real Pico running the code, checked over a wire | ✅ Done |
-| Light receiver | ✅ Done: 0.01 V in room light, 3.30 V under a flashlight |
-| First message by light, from a red LED | ✅ "HELLO EARTH" arrived: 193 flashes, 0 lost |
-| First message by laser | ✅ Beam test passed 3 out of 3, and a 34-letter message arrived with 0 lost |
-| The same comparison on the real laser | ✅ 334 kbit/s against 89 for on-off keying. Every block arrived |
-| Block the laser and check the message stops | ✅ Card in: 0 of 42 arrived. Card out: 20 of 20 |
-| Two Picos: one sends, one receives | 🔧 Next |
+| Design, code and simulation | ✅ |
+| Light receiver | ✅ |
+| First message by laser | ✅ 0 of 193 flashes lost |
+| Codes compared on the real laser | ✅ 334 kbit/s, against 89 for on-off keying |
+| Blocking the beam stops the message | ✅ Card in: 0 of 42 arrived. Card out: 20 of 20 |
+| Two Picos: one sends, one receives | 🔧 Now |
 
 ## The idea
 
@@ -68,7 +65,10 @@ The picture shows the word "photon" sent all three ways with 0.6 µs steps, befo
 
 No wrong data got through. This is one run in a bright, short beam, and PPM has not been run on the real laser yet. The numbers and some raw recordings are in [`measurements/`](measurements).
 
-### In simulation
+**Speed costs light.** In simulation, the top speed takes 7.3 times the light per bit of on-off keying. Gentler settings are 3 times as fast for 4.3 times the light, or 2.3 times as fast for 1.7 times the light.
+
+<details>
+<summary><b>In simulation, with light per bit and PPM</b></summary>
 
 These assume 60 ns of timing wobble. The real beam had about 14 ns, which is why the top setting runs faster there.
 
@@ -83,8 +83,6 @@ These assume 60 ns of timing wobble. The real beam had about 14 ns, which is why
 | Edge code, 0.4 µs steps | 270 kbit/s | 214 fJ |
 | **Edge code, 0.2 µs steps** | **288 kbit/s** | 365 fJ |
 
-**Speed costs light.** The top speed takes 7.3 times the light per bit of on-off keying. Gentler settings are 3 times as fast for 4.3 times the light, or 2.3 times as fast for 1.7 times the light.
-
 - **Faster than PPM too:** 1.8 to 2 times the best PPM that works on the same light or less.
 - **Repairs itself:** with 2% of flashes lost, every block in the test still arrived. If the beam loses more, it adds repair data.
 - **Rejects wrong data:** none got through in any test of the final code.
@@ -92,6 +90,8 @@ These assume 60 ns of timing wobble. The real beam had about 14 ns, which is why
 - **Picks its own speed** by testing the beam before it sends.
 
 These numbers come from the real Pico program on an emulated Pico, a circuit model, and a noise model of the light. Speeds count laser time only. Every test, and a claim we got wrong and corrected, is in [the results](tests/RESULTS.md).
+
+</details>
 
 ## Try it
 
