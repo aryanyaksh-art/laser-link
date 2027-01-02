@@ -156,7 +156,7 @@ def connect(port):
                 check_program(s)
             beam = Pico(port)
     except serial.SerialException as e:
-        if "denied" in str(e).lower() or "busy" in str(e).lower():
+        if any(w in str(e).lower() for w in ("denied", "busy", "lock")):
             raise SetupProblem(f"Another program is using the Pico on {port}. Close Thonny and run this again")
         raise SetupProblem(f"Could not open {port}. Check the port name and the cable")
     print("Connected to the Pico on", port)

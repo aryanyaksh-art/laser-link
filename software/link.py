@@ -89,7 +89,7 @@ def pulse_words(pulses):
 class Pico:
     def __init__(self, port):
         import serial
-        self.s = serial.serial_for_url(port, 115200, timeout=20, write_timeout=10)
+        self.s = serial.serial_for_url(port, 115200, timeout=20, write_timeout=10, exclusive=True)
         self.got = b""                          # read from the Pico but not used yet
         try:
             self._wake()
@@ -189,6 +189,11 @@ class Pico:
         except OSError:
             raise OSError("This Pico has old files. Copy software/pico/laser_link.py and software/pico/main.py to it again") from None
 
+    def blink(self):
+        """Blink the green light on the Pico for 1.5 seconds, to show which one it is"""
+        self.s.write(b"B\n")
+        self._reply(b"B", 3)
+
     def transmit(self, pulses):
         """Send a burst and do not listen. Returns when it is on its way"""
         words = np.array(pulse_words(pulses), "<u4").tobytes()
@@ -219,9 +224,14 @@ class Pico:
             self._reply(b"L", 3)
 
 
-def find_pico():
+def find_picos():
+    """Every Pico that is plugged in -> [(port, its own number, which stays the same in another socket)]"""
     from serial.tools import list_ports
-    return next((p.device for p in list_ports.comports() if p.vid == 0x2E8A), None)
+    return sorted((p.device, p.serial_number or p.device) for p in list_ports.comports() if p.vid == 0x2E8A)
+
+
+def find_pico():
+    return next((port for port, _ in find_picos()), None)
 
 
 def gap_pulses(gaps, step):

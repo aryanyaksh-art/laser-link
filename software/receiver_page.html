@@ -38,11 +38,20 @@ form:focus-within { outline: 1px solid #636366; }
 input { flex: 1; min-width: 0; font: inherit; color: var(--ink); background: none; border: 0; padding: 10px 6px 10px 20px; }
 input:focus-visible { outline: 0; }
 input::placeholder { color: var(--dim); opacity: 1; }
-#laser { flex: none; align-self: center; margin-top: 10px; min-height: 44px; color: var(--dim); font-size: 15px; }
+#laser { flex: none; min-height: 44px; color: var(--dim); font-size: 15px; }
 #laser::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 9px; vertical-align: 1px; box-shadow: inset 0 0 0 1.5px currentColor; }
 #laser.on { color: var(--ink); background: var(--fill); }
 #laser.on::before { background: #ff453a; box-shadow: none; }
 @media (hover: hover) { #laser:hover:not(:disabled) { color: var(--ink); } }
+#picos { flex: none; margin-top: 28px; width: 100%; max-width: 480px; display: grid; gap: 10px; }
+.pico { display: flex; align-items: center; gap: 4px; background: var(--fill); border-radius: 24px; padding: 4px 6px 4px 20px; }
+.pico span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pico small { display: block; color: var(--dim); font-size: 13px; }
+.pico .use { background: #3a3a3c; }
+#pico { flex: none; align-self: center; min-height: 44px; color: var(--dim); font-size: 15px; }
+@media (hover: hover) { #pico:hover { color: var(--ink); } }
+body.send #message.text { color: var(--dim); }
+#foot { flex: none; display: flex; flex-wrap: wrap; justify-content: center; margin-top: 10px; }
 #spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .in { animation: in .6s cubic-bezier(.2, 0, .2, 1) both; }
 .busy { animation: breathe 2.4s ease-in-out infinite; }
@@ -56,13 +65,14 @@ input::placeholder { color: var(--dim); opacity: 1; }
 <main id="stage">
   <div id="message" dir="auto" aria-hidden="true"></div>
   <p id="line"></p>
+  <div id="picos" hidden></div>
   <button id="again" hidden>Test the beam again</button>
 </main>
 <form autocomplete="off">
   <input id="typed" aria-label="Message to send by light" placeholder="Send a message by light" maxlength="1000" enterkeyhint="send" autofocus>
   <button id="send" disabled>Send</button>
 </form>
-<button id="laser" hidden>Turn laser on</button>
+<div id="foot"><button id="laser" hidden>Turn laser on</button><button id="pico" hidden></button></div>
 <div id="spoken" role="status"></div>
 <script>
 const $ = id => document.getElementById(id), box = $("message");
@@ -79,6 +89,24 @@ const STATE = {
   failed: ["It did not arrive", "Some light got through, but not enough to read the message."],
   stopped: ["Stopped", "The program is not running. Start it again:\npython receiver_page.py"],
 };
+// With two Picos, each page has one job, and some words differ. s.role is "send" or "listen" there, and missing with one Pico.
+const ROLE = {
+  send: {
+    choose: ["Which Pico is the sender?", "The one wired to the laser. Blink makes its green light flash."],
+    ready: ["Ready to send", ""],
+    sending: ["Sending", ""],
+    sent: ["Sent", ""],
+    aiming: ["Laser on", "Aim it at the sensor, and watch the voltage on the receiving page.\nTurn the laser off to send."],
+    stopped: ["Stopped", "The program is not running. Start it again:\npython send_page.py"],
+  },
+  listen: {
+    choose: ["Which Pico is the receiver?", "The one wired to the sensor. Blink makes its green light flash."],
+    waiting: ["Waiting for a message", ""],
+    failed: ["It did not arrive", "Part of the message is missing. Press Send again on the sending page."],
+    stopped: ["Stopped", "The program is not running. Start it again:\npython listen_page.py"],
+  },
+};
+const words = s => (ROLE[s.role] || {})[s.state] || STATE[s.state];
 let now = {state: "connecting", parts: [], demo: false}, shown = [], key = "", sent = null;
 const post = (path, body) => fetch(path, {method: "POST", headers: {"X-Dashboard": "1"}, body}).catch(() => ({ok: false}));
 
@@ -108,7 +136,7 @@ function decoded(parts) {
 }
 
 // The sensor's voltage while the laser is held on
-const AIM = {true: "Aimed. Turn the laser off to get ready to send.", false: "Not aimed yet. Move the laser until this is above 3 V."};
+const AIM = {true: "Aimed. Turn the laser off.", false: "Not aimed yet. Move the laser until this is above 3 V."};
 function aiming(s) {
   const text = s.volts === null ? "\u2013" : s.volts.toFixed(2) + " V";
   if (!box.classList.contains("volts")) quiet(text, 0);
@@ -136,7 +164,7 @@ function fit() {
   const rest = [$("line"), $("again")].reduce((h, e) => h + (e.hidden ? 0 : e.offsetHeight + parseFloat(getComputedStyle(e).marginTop)), 0);
   const all = height - 48 - rest, calm = Math.min(all, height * .6);
   const set = (size, whole) => {
-    box.className = long && size < 38 ? "prose" : "";
+    box.className = "text" + (long && size < 38 ? " prose" : "");
     box.style.cssText = `font-size:${size}px;letter-spacing:${size > 60 ? "-.012em" : "0"};overflow-wrap:${whole ? "normal" : "anywhere"}`;
   };
   box.removeAttribute("tabindex");
@@ -152,38 +180,82 @@ function fit() {
   box.tabIndex = 0;
 }
 
+const explain = s => s.state === "aiming" && s.role !== "send" ? AIM[s.aimed]
+  : s.state === "sent" ? "Only the receiving laptop can tell whether it arrived."
+  : s.state === "failed" && s.parts.length && !s.role ? "Part of the message did not arrive." : s.text || words(s)[1];
 const num = n => n.toLocaleString("en-US");
 function line(s) {
   const st = s.stats, bits = [];
-  if (st) {
+  if (s.role === "send" && st) {
+    bits.push("Sent " + (st.rounds === 1 ? "once" : st.rounds + " times"), num(st.flashes) + " flashes", Math.round(st.air) + " ms of laser time");
+  } else if (s.role === "listen" && st) {
+    bits.push("Message " + st.count, num(st.bytes) + (st.bytes === 1 ? " byte" : " bytes"), "clocks " + Math.abs(st.ppm).toFixed(0) + " millionths apart");
+  } else if (st) {
     bits.push(num(st.flashes) + " flashes", num(st.lost) + " lost");
     if (st.kbits != null) bits.push(Math.round(st.kbits) + " kbit/s in the air");
     bits.push(st.seconds.toFixed(st.seconds < 1 ? 2 : 1) + " s");
+  } else if (s.state === "sending") bits.push(Math.floor(s.share * 100) + "% sent");
+  else if (s.role === "listen" && s.state === "waiting" && s.volts !== null) {
+    bits.push("Sensor " + s.volts.toFixed(2) + " V");
+    if (s.unread) bits.push(s.unread + (s.unread === 1 ? " burst" : " bursts") + " of light could not be read");
   } else if (s.state === "arriving") bits.push(Math.floor(s.share * 100) + "% arrived");
   else if (s.state === "waiting" && s.beam && !s.busy) bits.push("Beam ready, about " + Math.round(s.beam.kbits) + " kbit/s");
-  const words = s.state === "aiming" ? AIM[s.aimed] : s.state === "failed" && s.parts.length ? "Part of the message did not arrive." : s.text || STATE[s.state][1];
-  $("line").replaceChildren(...(words ? [words + (bits.length ? "\n" : "")] : []),
+  const say = explain(s);
+  $("line").replaceChildren(...(say ? [say + (bits.length ? "\n" : "")] : []),
     ...bits.map(b => Object.assign(document.createElement("span"), {textContent: b})));
 }
 
+// Two Picos on one laptop: which one is this page's? The browser remembers the answer.
+const REMEMBER = () => "laserlink " + now.role;
+function picos(s) {
+  $("picos").hidden = s.state !== "choose";
+  $("pico").hidden = !s.role || !s.port || s.demo || s.state === "choose" || s.state === "stopped";
+  $("pico").textContent = "Pico on " + s.port;
+  $("pico").title = "Use another Pico";
+  const list = JSON.stringify(s.picos || []);
+  if (s.state !== "choose" || $("picos").dataset.list === list) return;
+  $("picos").dataset.list = list;
+  const use = p => { localStorage.setItem(REMEMBER(), p.number); post("/choose", p.number); };
+  const known = s.picos.find(p => p.free && p.number === localStorage.getItem(REMEMBER()));
+  if (known) return use(known);
+  $("picos").replaceChildren(...s.picos.map(p => {
+    const row = Object.assign(document.createElement("div"), {className: "pico"}), name = document.createElement("span");
+    name.append(p.port, Object.assign(document.createElement("small"), {textContent: p.free ? "Number ends in " + p.number.slice(-4) : "In use by another page or program"}));
+    const button = (text, label, click) => Object.assign(document.createElement("button"), {textContent: text, ariaLabel: label, onclick: click, disabled: !p.free});
+    const choose = button("Use this", "Use the Pico on " + p.port, () => use(p));
+    choose.className = "use";
+    row.append(name, button("Blink", "Blink the Pico on " + p.port, () => post("/blink", p.number)), choose);
+    return row;
+  }));
+}
+
+let drawn = "";
 function show(s) {
   now = s;
+  document.body.className = s.role || "";
+  if (s.role) document.title = "Laser Link " + (s.role === "send" ? "sender" : "receiver");
+  document.querySelector("form").hidden = s.role === "listen";
+  $("demo").textContent = s.role ? "Simulated light. No Pico is being used." : "Simulated beam. No Pico is being used.";
+  picos(s);
   $("demo").hidden = !s.demo;
   line(s);
-  $("again").hidden = s.busy || !["nolight", "failed"].includes(s.state);
+  $("again").hidden = s.busy || s.role === "listen" || !["nolight", "failed", "sent"].includes(s.state);
+  $("again").textContent = s.role ? "Send again" : "Test the beam again";
   const on = !!s.laser, next = s.state + s.n + (s.aimed || "");
-  $("laser").hidden = s.laser === undefined;      // a receiver_page.py from before the button is still running
-  $("laser").disabled = !on && (s.busy || ["connecting", "unplugged", "problem", "stopped"].includes(s.state));
+  $("laser").hidden = s.laser === undefined || s.role === "listen";      // a receiver_page.py from before the button is still running
+  $("laser").disabled = !on && (s.busy || ["connecting", "unplugged", "problem", "stopped", "choose"].includes(s.state));
   $("laser").textContent = on ? "Turn laser off" : "Turn laser on";
   $("laser").className = on ? "on" : "";
-  if (s.state === "aiming") aiming(s);
-  else if (s.parts.length) { decoded(s.parts); fit(); }
-  else if (next !== key) quiet(STATE[s.state][0], s.state === "waiting" ? 300 : 0, s.state === "testing");
+  const draw = JSON.stringify([next, s.parts, s.busy]);
+  if (s.state === "aiming" && s.role !== "send") aiming(s);
+  else if (s.parts.length) { if (draw !== drawn) { decoded(s.parts); fit(); } }
+  else if (next !== key) quiet(words(s)[0], s.state === "waiting" ? 300 : 0, s.state === "testing");
+  drawn = draw;
   if (next !== key) $("spoken").textContent = s.state === "arrived" ? "Message arrived: " + s.parts.join("")
-    : s.state === "failed" && s.parts.length ? "Part of the message did not arrive" : [STATE[s.state][0], s.state === "aiming" ? AIM[s.aimed] : s.text || STATE[s.state][1]].join(". ");
+    : s.state === "failed" && s.parts.length ? "Part of the message did not arrive" : [words(s)[0], explain(s)].filter(Boolean).join(". ");
   key = next;
   if (!s.busy && sent !== null) {                 // it is over: put the words back if they still need sending
-    if (s.state !== "arrived" && !$("typed").value) $("typed").value = sent;
+    if (!["arrived", "sent"].includes(s.state) && !$("typed").value) $("typed").value = sent;
     sent = null;
   }
   ready();
@@ -191,7 +263,8 @@ function show(s) {
 const ready = () => { $("send").disabled = !now.beam || now.busy || sent !== null || !$("typed").value.trim(); };
 
 $("typed").oninput = ready;
-$("again").onclick = () => post("/test");
+$("again").onclick = () => post(now.role ? "/again" : "/test");
+$("pico").onclick = () => { localStorage.removeItem(REMEMBER()); post("/choose"); };
 $("laser").onclick = () => post(now.laser ? "/laser/off" : "/laser/on");
 document.querySelector("form").onsubmit = async e => {
   e.preventDefault();

@@ -1,0 +1,98 @@
+# Two Picos, two laptops
+
+One laptop sends, the other receives, and only light goes between them. Each laptop has its own Pico and shows its own page.
+
+| | Sender | Receiver |
+|---|---|---|
+| Board | Pico, laser and its driver | Pico, sensor and amplifier |
+| Run in `software` | `python send_page.py` | `python listen_page.py` |
+| The page has | A text box and a laser button for aiming | The messages, and the sensor's voltage for aiming |
+
+**Never look into the beam or its reflection.**
+
+## 1. Put our program on both Picos
+
+Both Picos get the same two files: `software/pico/laser_link.py` and `software/pico/main.py`. Follow [Set up once](build-guide.md#set-up-once) for each of them, with only that Pico plugged in. **A Pico that had our program before needs both files copied again.**
+
+Put a piece of tape on each Pico: SENDER and RECEIVER.
+
+## 2. Try both on one laptop first
+
+Plug in both Picos. Open two terminals in the `software` folder, and run one page in each:
+
+```powershell
+python send_page.py
+```
+
+```powershell
+python listen_page.py
+```
+
+Each page asks which Pico it should use. Press **Blink** to make a Pico's green light flash, then press **Use this** on the right one. The browser remembers it. To change it later, press **Pico on COM…** at the bottom of the page.
+
+No hardware yet? Add `--demo` to both commands. They then send simulated light to each other.
+
+## 3. Set up the second laptop
+
+You do this once. It needs the internet only for this.
+
+### Windows
+
+1. Install [Python](https://www.python.org/downloads/). On its first screen, tick **Add python.exe to PATH**.
+2. Download [the project as a ZIP](https://github.com/aryanyaksh-art/laser-link/archive/refs/heads/main.zip). Right-click it and choose **Extract All**.
+3. Open the folder that holds `README.md`, right-click an empty spot and choose **Open in Terminal**. Then run:
+
+```powershell
+pip install -r requirements.txt
+```
+
+```powershell
+cd software
+```
+
+4. Plug in the Pico and start this laptop's page. For the receiver:
+
+```powershell
+python listen_page.py
+```
+
+### Mac
+
+1. Install [Python](https://www.python.org/downloads/).
+2. Download [the project as a ZIP](https://github.com/aryanyaksh-art/laser-link/archive/refs/heads/main.zip) and double-click it.
+3. Open **Terminal**, type `cd` and a space, drag the folder that holds `README.md` onto the window, and press Enter. Then run these one at a time:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cd software
+```
+
+4. Plug in the Pico and start this laptop's page. For the receiver:
+
+```bash
+python listen_page.py
+```
+
+Next time, open Terminal in the same folder and run only `source .venv/bin/activate`, `cd software` and the last command.
+
+## 4. Aim and send
+
+1. Put the test wire on the receiver board from GP26 (pin 31) to op-amp pin 1, as in [step 4 of the build guide](build-guide.md#4-laser).
+2. On the sending page, press **Turn laser on**.
+3. Move the laser until the receiving page shows more than 3 V and says `Aimed`. Press **Turn laser off**.
+4. Type a message and press Enter.
+
+The sender sends every message 3 times and can't know whether it arrived. If the receiving page says a part is missing, press **Send again**: the parts it already has are kept.
+
+## If something is wrong
+
+| You see | Try |
+|---|---|
+| `Plug the Pico in` | Another USB cable. Some only charge |
+| `Another program is using` | Close Thonny, or any other page or check that uses this Pico |
+| `This Pico has old files` | Copy both files to it again, as in part 1 |
+| The message does not arrive | Check the voltage: below 0.6 V in the dark, above 3 V with the laser on |
+| `bursts of light could not be read` | The light arrives, but too weak or too strong. Aim again |
+| The page says `Stopped` | The program was closed. Run the command again |
