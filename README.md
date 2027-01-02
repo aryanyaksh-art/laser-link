@@ -97,7 +97,7 @@ cd software
 
 python photo.py --demo --file ../docs/images/planet.png   # watch a picture arrive
 python talk.py --demo --drop 2                     # type messages, with 2% of flashes lost
-python compare_codes.py --demo                     # all three methods on the same beam
+python compare_codes.py --demo                     # every method on the same beam
 ```
 
 **Check our numbers:** open the notebook, then choose **Run all**. It takes about 20 minutes and holds all the code it needs.
@@ -141,7 +141,7 @@ Follow the **[picture build guide](docs/build-guide.md)**: one wire, then an LED
 | [`talk.py`](software/talk.py), [`photo.py`](software/photo.py) | Send messages, files and pictures |
 | [`oneway.py`](software/oneway.py) | Two Picos: one only sends, the other only listens. `python oneway.py listen` and `python oneway.py send hello` |
 | [`send_page.py`](software/send_page.py), [`listen_page.py`](software/listen_page.py) | The same two jobs as pages in the browser, on one or [two laptops](docs/two-laptops.md). Try both with `--demo` |
-| [`compare_codes.py`](software/compare_codes.py) | Runs every method on the same beam |
+| [`compare_codes.py`](software/compare_codes.py) | Runs every method on the same beam, with [PPM](software/ppm.py) too |
 | [`check_parts.py`](software/check_parts.py) | Tests each build step |
 | [`dashboard.py`](software/dashboard.py) | Live voltage and flash readings from the Pico in the browser, with a button that holds the laser on for aiming. Try `python dashboard.py --demo` |
 | [`receiver_page.py`](software/receiver_page.py) | Shows a message in the browser as it arrives over the light. It has the same laser button. Try `python receiver_page.py --demo` |

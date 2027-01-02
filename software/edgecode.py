@@ -333,6 +333,11 @@ class EdgeCodec:
         dark2 = np.clip(whole[2:, 0] - whole[:-2, 1], 0, self.top - 1)          # if the flash between is false
         long = lit > self.sync - self.margin // 2
         odd = ~long & ((lit < self.base - self.slack) | (lit > self.base + self.levels - 1 + self.slack))
+        # most bursts lose nothing. Then the long flashes are 48 apart, no wait is too long, and there is nothing to work out
+        every = np.arange(n) % FLASHES
+        if n % FLASHES == 1 and (long == (every == 0)).all() and not odd.any() \
+                and (np.abs(whole[1:, 0] - whole[:-1, 1] - self.base - (self.levels - 1) / 2) <= (self.levels - 1) / 2).all():
+            return every, np.zeros(n, int)
         best = np.empty((n, FLASHES))
         lost, came = np.zeros((n, FLASHES), int), np.zeros((n, FLASHES), int)
         first = np.arange(FLASHES) == 0

@@ -1,4 +1,4 @@
-"""Edge code and gap code against on-off keying on the same laser, sensor and recording.
+"""Edge code and gap code against on-off keying and pulse-position modulation (PPM) on the same laser, sensor and recording.
 
 python compare_codes.py --rounds 50 --note "30 cm, no film"
 python compare_codes.py --demo
@@ -16,10 +16,13 @@ import blocks
 import codec
 import edgecode
 import onoff
+import ppm
 from link import BURST, EdgeLink, GapLink, NoSignal, gap_pulses
 from receive import find_flashes
 from talk import connect, options
 
+# the two fastest kinds of PPM with 10 us flashes that start 20 us apart: one for a steady beam, one with more room for wobble
+PPMS = ppm.PPM(5, 1), ppm.PPM(5, 2)
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -30,42 +33,50 @@ def interval(good, n):
     return max(0.0, (mid - half) / (1 + z * z / n)), min(1.0, (mid + half) / (1 + z * z / n))
 
 
-def compare(link, rounds, steps, edge_steps=(), keep=3, progress=None, edge_fix=lambda on, off: (on, off)):
-    """steps: gap code speeds to test. edge_steps: edge code speeds to test. edge_fix: what the edge code's beam test learned."""
-    ways = [f"gap {s * codec.TICK_US:.1f} us" for s in steps] + ["on-off keying"] + [f"edge {edgecode.get(s).name}" for s in edge_steps]
+def compare(link, rounds, steps, edge_steps=(), ppms=(), keep=3, progress=None, edge_fix=lambda on, off: (on, off)):
+    """steps: gap code speeds to test. edge_steps: edge code speeds to test. ppms: kinds of PPM to test.
+    edge_fix: what the edge code's beam test learned. PPM gets it too."""
+    def gap(step):
+        def send(data, c=codec.get(step)):
+            return gap_pulses(c.burst(c.split(b"".join(data))), step), lambda x, rate: c.decode(np.diff(link.fix(*find_flashes(x, rate))) / c.step_us)[0]
+        return codec.PAYLOAD, BURST, send
+
+    def ook(data):
+        return onoff.pulses(onoff.burst(blocks.get().split(b"".join(data)))), lambda x, rate: onoff.decode(x, rate, len(data))
+
+    def edge(step):
+        def send(data, e=edgecode.get(step)):
+            return e.pulses(e.burst(e.split(b"".join(data)))), lambda x, rate: e.decode(*edge_fix(*edgecode.find_edges(x, rate)))[0]
+        return edgecode.get(step).payload, EdgeLink.per_burst, send
+
+    def position(p):
+        def send(data):
+            starts = p.burst(blocks.get().split(b"".join(data)))
+            return p.pulses(starts), lambda x, rate: p.decode(*edge_fix(*edgecode.find_edges(x, rate)), starts, len(data))
+        return blocks.get().payload, EdgeLink.per_burst, send
+
+    # the gap code has its own small blocks. The others share the same ones. -> data bytes per block, blocks per burst, how to send
+    ways = {**{f"gap {s * codec.TICK_US:.1f} us": gap(s) for s in steps}, "on-off keying": (blocks.get().payload, EdgeLink.per_burst, ook),
+            **{p.name: position(p) for p in ppms}, **{f"edge {edgecode.get(s).name}": edge(s) for s in edge_steps}}
     tally = {w: dict(sent=0, arrived=0, bits=0, wrong=0, air_us=0.0, lit_us=0.0) for w in ways}
     raw = {}
     for n in range(rounds):
-        for k in np.random.permutation(len(ways)):
-            # the gap code has its own small blocks. The edge code and on-off keying share the same ones.
-            size, count = (codec.PAYLOAD, BURST) if k < len(steps) else (edgecode.get(edge_steps[k - len(steps) - 1]).payload if k > len(steps) else blocks.get().payload, EdgeLink.per_burst)
+        for w in np.random.permutation(list(ways)).tolist():
+            size, count, send = ways[w]
             data = [os.urandom(size) for _ in range(count)]
-            if k < len(steps):
-                c = codec.get(steps[k])
-                pulses = gap_pulses(c.burst(c.split(b"".join(data))), steps[k])
-            elif k > len(steps):
-                e = edgecode.get(edge_steps[k - len(steps) - 1])
-                sent = e.burst(e.split(b"".join(data)))
-                pulses = e.pulses(sent)
-            else:
-                pulses = onoff.pulses(onoff.burst(blocks.get().split(b"".join(data))))
+            pulses, decode = send(data)
             x, rate = link.beam.record(pulses)
-            if k < len(steps):
-                got, _ = c.decode(np.diff(link.fix(*find_flashes(x, rate))) / c.step_us)
-            elif k > len(steps):
-                got, _ = e.decode(*edge_fix(*edgecode.find_edges(x, rate)))
-            else:
-                got = onoff.decode(x, rate, count)
-            t = tally[ways[k]]
+            got = decode(x, rate)
+            t = tally[w]
             good = sum(got.get(i, (0, None))[1] == d for i, d in enumerate(data))
             t["sent"] += count
             t["arrived"] += good
             t["bits"] += good * size * 8
             t["wrong"] += len(got) - good
-            t["air_us"] += sum(p for _, p in pulses[:-1]) * codec.TICK_US + (0 if k < len(steps) else pulses[-1][0] * codec.TICK_US)     # both ends of the light
+            t["air_us"] += sum(p for _, p in pulses[:-1]) * codec.TICK_US + (0 if w.startswith("gap") else pulses[-1][0] * codec.TICK_US)     # both ends of the light
             t["lit_us"] += sum(on for on, _ in pulses) * codec.TICK_US
             if n < keep:
-                raw[f"{ways[k]} {n}".replace(" ", "_")] = np.packbits(np.asarray(x, np.uint8))
+                raw[f"{w} {n}".replace(" ", "_")] = np.packbits(np.asarray(x, np.uint8))
         if progress:
             progress(n + 1)
     for t in tally.values():
@@ -77,7 +88,7 @@ def compare(link, rounds, steps, edge_steps=(), keep=3, progress=None, edge_fix=
 
 
 def main():
-    ap = options("Compare the edge code and the gap code with on-off keying")
+    ap = options("Compare the edge code and the gap code with on-off keying and PPM")
     ap.add_argument("--rounds", type=int, default=50, help="bursts sent each way (default 50)")
     ap.add_argument("--note", default="", help="what was set up: distance, film, room light")
     a = ap.parse_args()
@@ -89,7 +100,7 @@ def main():
         print("The gap code found no usable signal, so it runs at 1.0 us steps, untuned.")
         link.step = 5
     steps, edge_steps = sorted({link.step, 5}), sorted({edge.step, 5})
-    tally, raw = compare(link, a.rounds, steps, edge_steps, edge_fix=edge.edge_fix, progress=lambda n: print(f"\r   round {n} of {a.rounds}", end="", flush=True))
+    tally, raw = compare(link, a.rounds, steps, edge_steps, PPMS, edge_fix=edge.edge_fix, progress=lambda n: print(f"\r   round {n} of {a.rounds}", end="", flush=True))
     print(f"\n\n{'':14} {'speed':>12} {'blocks arriving (95% range)':>30} {'wrong':>6} {'laser on per bit':>17}")
     for w, t in tally.items():
         lit = "-" if t["lit_us_per_bit"] is None else f"{t['lit_us_per_bit']:.2f} us"
