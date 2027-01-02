@@ -6,6 +6,8 @@ python check_parts.py led       LED on GP15, light sensor on GP16
 python check_parts.py laser     laser and its driver on GP15, light sensor on GP16
 python check_parts.py block     as laser, then you block the beam with your hand
 python check_parts.py volts     show the voltage on GP26, like a meter
+python check_parts.py sender    the sender's own board with its laser. It asks what you see
+python check_parts.py pair      sender and receiver, each with its own Pico, both plugged into this laptop
 python check_parts.py laser --demo    see a good result with no hardware
 
 Close Thonny first: only one program can use the Pico at a time.
@@ -20,7 +22,8 @@ import time
 import numpy as np
 
 import codec
-from link import Demo, EdgeLink, NoSignal, Pico, find_pico
+import oneway
+from link import Demo, EdgeLink, NoSignal, Pico, find_pico, find_picos
 from receive import find_flashes
 
 FLASHES = 220
@@ -31,6 +34,7 @@ WOBBLE_LIGHT = 200                  # beyond this the fast speeds stop working
 WAIT = 25                           # seconds to block or clear the beam
 PAUSE = 0.25                        # seconds between voltage readings
 KNOB_V, PIN3_V, SHADE_V = (0.95, 1.05), (0.25, 0.35), (0.25, 0.60)     # volts, lowest and highest we accept
+ON_TIME = 4                         # seconds the sender check holds the laser on
 BRIGHT_V = 1.2                      # pin 1 goes above this in bright light
 
 TITLE = {
@@ -51,6 +55,8 @@ TITLE = {
     "pin3": "WRONG VOLTAGE ON PIN 3: it should be 0.30 V",
     "rest": "WRONG VOLTAGE ON PIN 1: it should be 0.25 to 0.60 V with no light on the sensor",
     "blind": "THE SENSOR DOES NOT SEE THE LIGHT: pin 1 did not rise",
+    "always_on": "THE LASER IS ON WHEN IT SHOULD BE OFF",
+    "never_on": "THE LASER DOES NOT COME ON",
     "stuck": "PIN 7 DOES NOT FOLLOW THE LIGHT: GP16 should be low in the shade and high in bright light",
 }
 KNOB = "Turn the potentiometer until its middle pin reads 1.0 V"
@@ -95,6 +101,12 @@ TRY = {
                   "Check pin 8 has 3V3 and pin 4 has GND"]),
     "blind": ([], ["Hold the phone light closer, pointing straight at the tip of the sensor", "Turn the sensor around. Its short leg goes to pin 2",
                    "Check the sensor's legs are in the rows for pin 2 and GND"]),
+    "always_on": ([], ["Check Q2's legs: E, B, C from left to right with the flat side towards you",
+                       "Check the 5k goes from VBUS to the row with Q1's C and Q2's B", "Check Q2's E goes to GND",
+                       "Check Q1's C and E are not in the same row"]),
+    "never_on": ([], ["Check the laser's red wire goes to VBUS (pin 40) and its black wire to GND",
+                      "Check the yellow wire is in the row with Q2's C, and the 1k goes from there to VBUS",
+                      "Check GP15 (pin 20) goes through the other 1k to Q1's B", "Check Q1's legs: E, B, C from left to right with the flat side towards you"]),
     "stuck": ([], ["Check pin 7 goes through the 100 ohm to GP16 (pin 21)", "Check the 1k from pin 1 to pin 5, and the 100k from pin 7 to pin 5",
                    KNOB, "Check the knob's middle pin goes to pin 6"]),
 }
@@ -365,6 +377,148 @@ def receiver(beam, say=print, ask=lambda text: input("\n" + text + ": ")):
     return problem
 
 
+def yes(text):
+    while True:
+        said = input(f"\n{text} (y or n): ").strip().lower()[:1]
+        if said in ("y", "n"):
+            return said == "y"
+
+
+def sender(beam, say=print, yes=yes):
+    """Checks the sender's board with your eyes as the sensor. -> name of the problem, or "pass" """
+    def on(seconds):
+        end = time.time() + seconds
+        while time.time() < end:
+            beam.hold()                                 # it goes off by itself soon after the last of these
+            time.sleep(0.02)
+    say("Point the laser at a piece of paper, away from faces. Look only at the paper, never into the beam")
+    problem = "pass"
+    if not yes("Is the laser off now?"):
+        problem = "always_on"
+    else:
+        say(f"Watch the paper. The laser comes on for {ON_TIME} seconds")
+        on(ON_TIME)
+        if not yes("Did a red dot appear?"):
+            problem = "never_on"
+        elif not yes("Is the dot gone again?"):
+            problem = "always_on"
+    say(explain(problem, "sender"))
+    if problem == "pass":
+        say("Next: plug in the receiver's Pico too, aim the laser at its sensor and run: python check_parts.py pair")
+    return problem
+
+
+class Pair:
+    """Two Picos that share no clock, used like one: the sender flashes, and the other one's times become a recording"""
+    RATE = 25                                           # samples per us in the recording
+
+    def __init__(self, out, ear):
+        self.out, self.ear, self.heard, self.level = out, ear, oneway.hear(self), 0.0
+
+    def listen(self):
+        for kind, value in self.ear.listen():
+            yield kind, (value, time.monotonic())
+
+    def _until_quiet(self, take):
+        """Wait until everything that was sent has come in: the voltage comes 10 times a second, behind the flashes"""
+        told, start = 0, time.monotonic()
+        while told < 3:
+            kind, (value, at) = next(self.heard)
+            if kind == "volts":                         # one from before the start may have waited here for a while
+                self.level, told = value, told + (at > start)
+            else:
+                take(kind, value)
+
+    def record(self, pulses):
+        got = []
+        self._until_quiet(lambda *a: None)
+        self.out.transmit(pulses)
+        self._until_quiet(lambda kind, value: got.append(value) if kind == "runs" else None)
+        words = np.concatenate(got).astype(int) if got else np.zeros(0, int)
+        # the burst is what lies between two long waits
+        cut = np.concatenate(([-1], np.flatnonzero((words & oneway.LONG) * 2 * oneway.CYCLE_US >= 500), [len(words)]))
+        i = int(np.argmax(np.diff(cut)))
+        burst = words[cut[i] + 1:cut[i + 1]]
+        if len(burst) < 2:                              # nothing changed, so only the voltage tells light from dark
+            return np.full(5000, float(self.level > 1)), self.RATE
+        lit = burst >> 15
+        us = (2 * (burst & oneway.LONG) + 4 - lit) * oneway.CYCLE_US
+        edge = np.cumsum(us)
+        edge = np.concatenate(([0], edge)) * self._clock(np.concatenate(([0], edge[:-1]))[lit == 1], pulses)
+        at = np.round((edge + 50) * self.RATE).astype(int)
+        x = np.full(at[-1] + 50 * self.RATE, float(1 - lit[0]))
+        for a, b, v in zip(at, at[1:], lit):
+            x[a:b] = v
+        x[at[-1]:] = 1 - lit[-1]
+        return x, self.RATE
+
+    @staticmethod
+    def _clock(seen, pulses):
+        """-> what to multiply the times with, so that the two Picos' clocks agree"""
+        sent = np.concatenate(([0], np.cumsum([p for _, p in pulses[:-1]]))) * codec.TICK_US
+        apart = (seen[:, None] - sent[None]).ravel()
+        count, edges = np.histogram(apart, np.arange(apart.min() - 4, apart.max() + 8, 4)) if len(apart) else ([0], [0])
+        if max(count) < 20:
+            return 1.0
+        off = seen - edges[int(np.argmax(count))] - 2
+        near = np.argmin(np.abs(off[:, None] - sent[None]), 1)
+        good = np.abs(off - sent[near]) < 6
+        slope = np.polyfit(seen[good], sent[near][good], 1)[0] if good.sum() > 20 else 1.0
+        return slope if abs(slope - 1) < 5e-4 else 1.0
+
+    def messages(self, setting, sizes=(8, 36, 200)):
+        """Do messages of all these sizes arrive?"""
+        got = []
+        ear, out = oneway.Listener(lambda data, st: got.append(data)), oneway.Sender(self.out)
+        sent = [os.urandom(n) for n in sizes]
+        for m in sent:
+            out.send(m, setting)
+        self._until_quiet(ear.take)
+        ear.take("quiet")
+        return got == sent
+
+    def close(self):
+        self.heard.close()
+        self.out.s.close()
+        self.ear.s.close()
+
+
+def pair(beam, say=print):
+    """Checks a sender and a receiver that share nothing but light. -> name of the problem, or "pass" """
+    m = measure(beam)
+    if "width" in m:
+        say(f"Flashes seen: {m['there']:.0%}. Length {m['width']:.1f} us (should be 10). "
+            f"False flashes {m['false']:.1%}. Wobble {m['wobble']:.0f} ns")
+    say(f"Voltage on the receiver's GP26: {beam.level:.2f} V")
+    problem = judge(m, "pair")
+    if problem == "pass":
+        best = next((s for s in ("fast", "quick", "safe") if beam.messages(s)), None)
+        if best:
+            say(f"Messages arrive. Fastest setting that works here: {best}")
+        else:
+            problem = "messages"
+    say(explain(problem, "pair"))
+    if problem == "pass":
+        say("Now open both pages: python send_page.py and python listen_page.py")
+    return problem
+
+
+def connect_pair(port, yes=yes):
+    """Finds out which Pico is the sender by blinking one. port: the sender's, if you already know"""
+    picos = [p for p, _ in find_picos()]
+    if len(picos) != 2:
+        raise SetupProblem(f"This check needs both Picos plugged into this laptop, and {len(picos) or 'none'} can be found.\n"
+                           "  - Use USB cables that carry data: some only charge")
+    both = {}
+    for p in picos:
+        both[p] = connect(p)
+        both[p].check()
+    if port not in picos:
+        both[picos[0]].blink()
+        port = picos[0] if yes("A green light is blinking on one Pico. Is that the one on the laser's board?") else picos[1]
+    return Pair(both.pop(port), both.popitem()[1])
+
+
 def volts(beam):
     print("Voltage on GP26 (pin 31). Never touch that wire to VBUS. Press Ctrl+C to stop")
     try:
@@ -377,13 +531,13 @@ def volts(beam):
 
 def main():
     ap = argparse.ArgumentParser(description="Check one step of the build")
-    ap.add_argument("stage", choices=("wire", "receiver", "led", "laser", "block", "volts"))
-    ap.add_argument("--port", help="serial port, found automatically if left out")
+    ap.add_argument("stage", choices=("wire", "receiver", "led", "laser", "block", "volts", "sender", "pair"))
+    ap.add_argument("--port", help="serial port, found automatically if left out. For pair: the sender's")
     ap.add_argument("--demo", action="store_true", help="simulate a good link, no hardware needed")
     a = ap.parse_args()
     say = print
-    if a.demo and a.stage in ("receiver", "volts"):
-        sys.exit("The simulated beam has no voltages to measure. Try: python check_parts.py led --demo")
+    if a.demo and a.stage in ("receiver", "volts", "sender", "pair"):
+        sys.exit("This check needs real parts. Try: python check_parts.py led --demo")
     try:
         if a.demo:
             print("Simulated beam, not real parts")
@@ -393,8 +547,12 @@ def main():
                 print(text)
                 if "BLOCK the" in text or "CLEAR the" in text:
                     beam.drop = float("BLOCK the" in text)
+        elif a.stage == "pair":
+            sys.exit(pair(connect_pair(a.port)) != "pass")
         else:
             beam = connect(a.port)
+        if a.stage == "sender":
+            sys.exit(sender(beam) != "pass")
         if a.stage == "volts":
             volts(beam)
             return

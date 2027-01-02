@@ -1,6 +1,6 @@
 # Build guide
 
-Build it in five steps. Each step adds one thing and ends with one check, so if a check fails, the problem is in what you just added.
+Build it in five steps, and a sixth for a link between two laptops. Each step adds one thing and ends with one check, so if a check fails, the problem is in what you just added.
 
 **Laser safety: never look into the beam or its reflection.**
 
@@ -19,7 +19,7 @@ Prices are in CAD before tax, checked on 2026-12-29. All of it was in stock.
 | 4 | [PN2222ABU](https://www.digikey.ca/en/products/detail/onsemi/PN2222ABU/6534) (two spare) | Laser driver, Q1 and Q2 | $0.51 |
 | 1 | [BOJACK electronics kit](https://www.amazon.ca/dp/B099MQV8ZW) | Breadboard, wires and small parts | $26.99 |
 
-With 13% tax, it comes to about $144. DigiKey shipping is free over $100. One of each part is enough to build the link, plus two PN2222ABU transistors.
+With 13% tax, it comes to about $144. DigiKey shipping is free over $100. One of each part is enough to build the link, plus two PN2222ABU transistors. The spares and a second breadboard make the sender board in step 6.
 
 The kit's USB cable has a full-size plug on both ends, so it does not fit the Pico.
 
@@ -199,6 +199,52 @@ python check_parts.py block
 **If not:**
 - `STILL ARRIVING`: block it again with something solid. If it still arrives, move GP15's wires away from GP16's.
 - `THE SIGNAL DID NOT COME BACK`: something was knocked. Aim again and repeat step 4.
+
+## 6. Sender board
+
+![Sender board wiring](images/wiring-sender.svg)
+
+Until now one Pico did both jobs. Here the laser gets its own Pico and its own breadboard, so the two ends share nothing but light and can sit on two laptops. The board you already built becomes the receiver. Leave it as it is: its Pico keeps its own laser off while it listens.
+
+You need a second breadboard and Pico H, the spare laser, two PN2222ABU, two 1k and one 5k.
+
+1. Put our program on the second Pico, as in [Set up once](#set-up-once). Copy both files to the first Pico again too: they have changed since the first five steps. Mark the Picos SENDER and RECEIVER with tape.
+2. Build the same driver as in step 4, in the same rows:
+
+| From | To |
+|---|---|
+| GP15 (pin 20) | 1k, then Q1 base |
+| Q1 collector | Q2 base, and 5k to VBUS |
+| Q2 collector | Laser yellow wire, and 1k to VBUS |
+| Q1 and Q2 emitters | GND |
+| Laser red wire | VBUS (pin 40) |
+| Laser black wire | GND |
+
+3. Check that no wire goes from one board to the other.
+4. Point the laser at paper, away from faces. Plug in only the sender's Pico and run:
+
+```powershell
+python check_parts.py sender
+```
+
+It turns the laser on for 4 seconds and asks what you see on the paper.
+
+5. Plug in the receiver's Pico too, with its test wire from GP26 to op-amp pin 1. Aim the new laser at the sensor with the two pages, as in [Two Picos, two laptops](two-laptops.md). Close both pages, then run:
+
+```powershell
+python check_parts.py pair
+```
+
+It blinks the green light on one Pico and asks whether that is the sender. Then it sends test flashes and messages from one Pico to the other.
+
+**You should see** nearly all flashes seen, a length between 8 and 13 us, `Messages arrive` and `PASS`.
+
+**If not:**
+- `THE LASER IS ON WHEN IT SHOULD BE OFF`: check Q2's legs first, then its 5k.
+- `THE LASER DOES NOT COME ON`: check the red and yellow wires, then Q1.
+- `NO SIGNAL`: aim again. Check you did not mix up the two Picos.
+
+To move the sender to another laptop, follow [Two Picos, two laptops](two-laptops.md).
 
 ## Send something
 

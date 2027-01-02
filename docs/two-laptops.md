@@ -12,7 +12,7 @@ One laptop sends, the other receives, and only light goes between them. Each lap
 
 ## 1. Put our program on both Picos
 
-Both Picos get the same two files: `software/pico/laser_link.py` and `software/pico/main.py`. Follow [Set up once](build-guide.md#set-up-once) for each of them, with only that Pico plugged in. **A Pico that had our program before needs both files copied again.**
+Both Picos get the same two files: `software/pico/laser_link.py` and `software/pico/main.py`. The sender's board is [step 6 of the build guide](build-guide.md#6-sender-board). Follow [Set up once](build-guide.md#set-up-once) for each of them, with only that Pico plugged in. **A Pico that had our program before needs both files copied again.**
 
 Put a piece of tape on each Pico: SENDER and RECEIVER.
 

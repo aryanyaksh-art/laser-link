@@ -1,7 +1,7 @@
 // Two emulated Picos with separate clocks. GP15 of the first shines on GP16 of the second, and nothing else joins them.
 // usage: npx tsx two.ts <uf2> ../../software/pico/laser_link.py ../../software/pico/main.py [--ppm=60] [--drift=0] [--jitter=ns] [--drop=prob] [--volts=3.28]
 // --ppm: how much slower the sender's clock runs, in parts per million. --drift: extra ppm per second
-// The sender's USB serial is on network port 8801 and the listener's on 8802:
+// The sender's USB serial is on network port 8801 and the listener's on 8802 (--port=9000 makes it 9000 and 9001):
 //   python oneway.py listen --port socket://127.0.0.1:8802
 //   python oneway.py send hello --port socket://127.0.0.1:8801
 import fs from 'fs';
@@ -72,7 +72,7 @@ class Pico {
   }
 }
 
-const sender = new Pico('sender', 8801), listener = new Pico('listener', 8802);
+const sender = new Pico('sender', opt('port', 8801)), listener = new Pico('listener', opt('port', 8801) + 1);
 const ppm = opt('ppm', 60), drift = opt('drift', 0), jitter = opt('jitter', 0), drop = opt('drop', 0);
 const there = (t: number) => t * (1 + ppm * 1e-6) + drift * 1e-6 * t * (t / 1e9) / 2;     // the same moment on the listener's clock
 const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
