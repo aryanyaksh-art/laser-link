@@ -1,6 +1,7 @@
 // Opens the page twice in Chrome, as a file on disk with no web server: one sends, the other listens. Needs Node 22+ and Chrome or Edge.
 // node test_page.mjs               with two pretend Picos
 // node test_page.mjs --emulated    with the two emulated Picos of tests/emulator/two.ts, which must be running. They are slow.
+//                                  --emulated=fine, when two.ts runs with --jitter=4, tries every setting instead
 //                                  --emulated=blocked when two.ts runs with --drop=1, as if a card were in the beam
 // --pictures=folder saves what the pages look like.  CHROME=path says where the browser is
 import assert from "assert/strict";
@@ -240,11 +241,11 @@ const tests = {
     },
     async "stopping a big file, unplugging in the middle of one, and sending them again"() {
       await sender.get("window.bytes = crypto.getRandomValues(new Uint8Array(50000)), attach([new File([bytes], 'big.bin')])");
-      await sender.until("$('line').textContent", x => / ([2-9]|1\d)% sent/.test(x)); await sender.picture("sending-file");
+      await sender.until("$('line').textContent", x => /KB([2-9]|1\d)% sent/.test(x)); await sender.picture("sending-file");
       assert.equal(await sender.get("$('again').textContent"), "Stop sending");
       await sender.press("again"); await sender.state("stopped");
       await listener.state("partly");
-      await sender.press("again"); await sender.until("$('line').textContent", x => / ([2-9]|1\d)% sent/.test(x));
+      await sender.press("again"); await sender.until("$('line').textContent", x => /KB([2-9]|1\d)% sent/.test(x));
       await sender.get("unplug()"); await sender.state("unplugged"); await sender.get("plug()"); await sender.state("ready");
       assert.match(await sender.get("$('line').textContent"), /The last file was cut off/);
       await sender.press("again"); await listener.until("now.state", x => x === "arrived", 60); await sender.until("now.state", x => x === "sent", 60);
@@ -503,8 +504,20 @@ if (emulated === "blocked") {
   for (const name of Object.keys(tests).slice(2)) delete tests[name];
   tests["no light gets through, so nothing is shown"] = async () => {
     await sender.send("HELLO EARTH"); await sender.state("sent");
+    await sender.get("attach([new File(['HELLO EARTH'], 'hello.txt')])"); await sender.until("now.state + now.kind", x => x === "sentfile");
+    await sender.get("(async () => { const c = document.createElement('canvas'); c.width = c.height = 64; c.getContext('2d').fillRect(0, 0, 40, 40); attach([new File([await new Promise(r => c.toBlob(r))], 'a.png')]); })()");
+    await sender.until("now.state + now.kind", x => x === "sentpicture");
     await sleep(8000);
     assert.deepEqual([await listener.text(), await listener.get("now.n")], ["Waiting for a message", undefined]);
+  };
+}
+if (emulated === "fine") {
+  for (const name of Object.keys(tests).slice(2)) delete tests[name];
+  tests["every setting, through the Pico's own program"] = async () => {
+    for (const s of ["safe", "quick", "fast", "faster", "fastest"]) {
+      await sender.get(`window.usual = window.usual || ow.plan, ow.plan = (m, n, _, ...more) => usual(m, n, "${s}", ...more), 0`);
+      await sender.send(s + " " + TEXT.slice(0, 200)); await listener.shows(s + " " + TEXT.slice(0, 200)); await sender.state("sent");
+    }
   };
 }
 let bad = 0;

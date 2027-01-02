@@ -122,7 +122,7 @@ Follow the **[picture build guide](docs/build-guide.md)**: one wire, then an LED
 |---|---|
 | [`software/`](software) | The link, the apps and the build checks |
 | [`software/pico/`](software/pico) | The MicroPython program for the Pico |
-| [`web/`](web) | A browser page that sends and receives with nothing installed. Not yet run on the real Picos |
+| [`web/`](web) | A browser page that sends and receives text, pictures and files with nothing installed. Not yet run on the real Picos |
 | [`tests/`](tests) | [Results](tests/RESULTS.md), the reviewer notebook, and the light, circuit and Pico simulations |
 | [`docs/`](docs) | [Build guide](docs/build-guide.md), [two laptops](docs/two-laptops.md), [paper summaries](docs/paper-summaries.md), article outline, video scripts and images |
 | [`ml/`](ml) | A neural network for timing errors. A straight line did as well, so the link uses the line |

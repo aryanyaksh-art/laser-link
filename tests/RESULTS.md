@@ -291,15 +291,20 @@ The straight-line fix is now in the laptop app (`software/link.py`). It learns f
 
 | Test | Result |
 |---|---|
-| Same bursts as the Python, flash for flash (`web/test_web.py`) | Pass. 264 of 264, at all three settings |
-| Same answer as the Python on damaged bursts: flashes lost, blocked, false, or cut off at the ends | Pass. 150 of 150, also when part or all of a burst could not be read |
-| Same messages heard as the Python, with 0, 2 and 5% of flashes lost and two clocks that disagree | Pass. 15 of 15 runs |
-| Typed text to shown text in two Chrome windows, with stand-in Picos (`web/test_page.mjs`) | Pass. Also with 5% of flashes lost, a card in the beam, light too shaky to read, a Pico pulled out in the middle of a message or not answering, old Pico files, two Picos and two pages on one computer, 5,000 letters, Arabic, Hindi and emoji, keyboard only, and no internet. In Chrome and Edge |
+| Same bursts as the Python, flash for flash (`web/test_web.py`) | Pass. 458 of 458, at all five settings |
+| Same answer as the Python on damaged bursts: flashes lost, blocked, false, or cut off at the ends | Pass. 250 of 250, also when part or all of a burst could not be read |
+| Same messages heard as the Python, with 0, 2 and 5% of flashes lost and two clocks that disagree | Pass. 21 of 21 runs |
+| Same picture message as the Python from the same pixels, and the same JPEG back, byte for byte, whole, with pieces missing and with nonsense in them | Pass. 30 pictures packed, 351 drawn |
+| Same file message and same safe file names as the Python | Pass. 12 files, and 217 messages made to cause trouble |
+| From one Chrome window to another, with stand-in Picos (`web/test_page.mjs`) | Pass. Text, pictures and files, also with 5% of flashes lost, a card in the beam, light too shaky to read, a Pico pulled out in the middle or not answering, old Pico files, two Picos and two pages on one computer, 5,000 letters, Arabic, Hindi and emoji, keyboard only, and no internet |
+| A picture with a card in the beam part of the time | Pass. Every 16 x 16 square was either the one that was sent or dark. Sending again filled in the rest |
 | Every state of the page at six window sizes, from a phone to a big screen, and zoomed to 400% | Pass. Nothing is cut off or overlaps |
-| The same with two emulated Picos running the real Pico program, 2% of flashes lost, 30 ns of wobble | Pass. 5 short messages and one of 1,000 characters |
-| The same with every flash blocked | Pass. Nothing was shown |
+| The same with two emulated Picos running the real Pico program, 2% of flashes lost, 30 ns of wobble | Pass. 7 short messages, one of 1,000 characters, a picture, and a file of 1,500 bytes |
+| All five settings with the emulated Picos, 2% of flashes lost, 4 ns of wobble | Pass |
+| Text, a picture and a file with every flash blocked | Pass. Nothing was shown |
 
-- **Speed:** at the safe setting, 1,000 letters sent 3 times take 0.15 s in the air, and show about 5 ms after the first round has landed. Reading takes about 0.4 of the time in the air, so it keeps up. It keeps up with a long stream too: 10,000 random bytes at 15 ns of wobble, with up to 2% of flashes lost, took 0.2 to 0.3 of the time in the air at the safe setting, 0.4 to 0.5 at quick and 0.6 to 0.7 at fast. The Python took 2.3 and 4.2 times the air time at safe and fast on the same busy laptop, with none lost. At the two faster settings the first message of a session shows 0.3 to 1.7 s late, because the page first learns how the laser switches. This is the decoding alone, in Node, with simulated light. The USB cable adds to it.
+- **Speed:** reading keeps up with the light at every setting. For 10,000 random bytes with up to 2% of flashes lost, it took this much of the time in the air: safe 0.1 to 0.2, quick 0.2 to 0.4, fast 0.3 to 0.4, faster 0.3 to 0.5, fastest 0.6 to 0.8. The wobble was 15 ns, 10 at faster and 4 at fastest. 1,000 bytes, the first message of a session, show about 2 ms after the first round has landed at the safe setting, and 50 to 100 ms after it at the others, because the page first learns how the laser switches. This is the decoding alone, in Node, with simulated light. The USB cable adds to it.
+- Getting a picture ready takes up to about 0.2 s, and drawing it from what has arrived 1 to 2 ms, also in Node.
 - The stand-in and emulated Picos replace the browser's USB connection too. The browser's own list of Picos has not been tried.
 
 ## Problems found and fixed
@@ -359,7 +364,7 @@ Follow the [build guide](../docs/build-guide.md). It has pictures and a check fo
 - Edge code: in `software/`, run `python test_edgecode.py`. In `link/`, run `python edge_limits.py`, `python edge_blocked.py`, `python repair_amount.py` and `python edge_wrong.py` (one to two minutes each)
 - Easiest: open `tests/check_our_results.ipynb` in Google Colab and choose Run all. It holds all the code it needs, runs the tests, and compares its numbers with ours. Run from an empty folder on 2026-12-30, 21 of 21 matched. It has not been run on Colab itself yet. After changing the code, rebuild it with `python tests/make_notebook.py`
 - Emulator: in `emulator/`, run `npm install`, download the v1.22.0 Pico firmware (.uf2) from micropython.org, then `npx tsx run.ts <firmware.uf2> ../../software/pico/laser_link.py test_edge.py`
-- Browser page: `python web/test_web.py` and `node web/test_page.mjs`. For emulated Picos, start `two.ts` in `emulator/` with `--ppm=60 --jitter=30 --drop=0.02`, wait until both say ready, then add `--emulated`. For a blocked beam use `--drop=1` and `--emulated=blocked`
+- Browser page: `python web/test_web.py` and `node web/test_page.mjs`. For emulated Picos, start `two.ts` in `emulator/` with `--ppm=60 --jitter=30 --drop=0.02`, wait until both say ready, then add `--emulated`. For every setting use `--jitter=4` and `--emulated=fine`. For a blocked beam use `--drop=1` and `--emulated=blocked`
 - Circuit: in `circuit/`, run `npm install`, then `node circuit.mjs driver` (or `power`, `light`, `laser`, `cap`)
 - Repair code: in `software/`, run `python test_codec.py`
 - Parts checker: in `software/`, run `python test_check_parts.py`

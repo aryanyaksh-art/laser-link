@@ -1,6 +1,6 @@
 # Laser Link in a browser
 
-One page that sends or receives messages with a Laser Link Pico. Nothing to install: no Python, no driver, no app.
+One page that sends or receives messages, pictures and files with a Laser Link Pico. Nothing to install: no Python, no driver, no app.
 
 <p align="center"><img src="../docs/images/web-page.png" alt="Two browser windows. One sent HELLO EARTH, the other shows HELLO EARTH, arrived by light" width="100%"></p>
 
@@ -15,6 +15,8 @@ One page that sends or receives messages with a Laser Link Pico. Nothing to inst
 5. Two Picos on one computer? Open the page twice, in two windows. Press **Blink** to see which Pico a page is using.
 6. To aim, press **Turn laser on** on the sending computer. Move the laser until the listening computer says it is aimed.
 7. Type a message and press Enter. Shift+Enter starts a new line.
+8. To send a picture or a file, press **+**, drop it on the page, or paste it. It is sent straight away, and **Stop sending** ends it.
+9. On the other computer a picture fills in as it arrives. Press **Save picture** or **Save file** to keep it.
 
 **Never look into the laser or its reflection.**
 
@@ -29,7 +31,9 @@ One page that sends or receives messages with a Laser Link Pico. Nothing to inst
 | The laser does not turn on | This page may have the listening Pico. Press **Blink** to check, and **Change** to pick again |
 | `This Pico has old Laser Link files` or `no Laser Link program` | Copy `laser_link.py` and `main.py` to it, as in the [build guide](../docs/build-guide.md#set-up-once) |
 | `Unplugged` | Plug it back in. The page carries on by itself. Your words are still there, and so is what had arrived |
-| Dots in the message, or nothing arrives | Something was in the beam. Press **Send again**: only the missing parts are filled in |
+| Dots in the message, dark parts in a picture, dark squares for a file, or nothing arrives | Something was in the beam. Press **Send again**: only the missing parts are filled in |
+| `Too big` | A file can be up to 1 MB. Pictures of any size are made to fit |
+| `This browser cannot open that kind of photo` | An iPhone photo (HEIC). Save it as a JPEG first |
 | `Light is arriving, but too weak or too shaky to read` | Aim again |
 
 ## Which browsers work
@@ -52,21 +56,24 @@ These are the published versions. We ran it in Chrome and Edge on Windows.
 | `index.html` | The page |
 | `pico.js` | Talks to the Pico. The only file that knows its commands |
 | `oneway.js` | Turns a message into bursts, and bursts back into a message. Same as `software/oneway.py` |
+| `picture.js` | Cuts pictures and files into pieces that each work alone, and puts them together. Same as `software/picture.py` |
 | `offline.js` | Keeps the page working without internet, if it was opened from a web address |
-| `edgecode.js` | The edge code and its repair. Same as `software/edgecode.py`, `blocks.py` and `finebit.py` |
+| `edgecode.js` | The edge code and its repair. Same as `software/edgecode.py`, `blocks.py`, `finebit.py` and `finer.py` |
 
 - It works with the [Python pages](../docs/two-laptops.md) too: either side can be this page or theirs.
-- Every message is sent 3 times, up to 5,000 letters. The listener needs each piece once.
-- It sends at the safe setting, 1.0 µs steps. Add `?setting=quick` or `?setting=fast` to the address for 0.4 or 0.2 µs. The listener reads all three without being told.
+- Everything is sent 3 times: text up to 5,000 letters, files up to 1 MB. The listener needs each piece once.
+- A picture becomes a JPEG of at most 800 x 608 pixels and 60 KB. Every 16 x 16 square is packed by itself, so one that is missing stays dark and spoils nothing around it.
+- A file that arrives is only offered to be saved, once all of it is there and checked. The page never opens it, and takes signs out of its name that could fool somebody.
+- It sends at the safe setting, 1.0 µs steps. Add `?setting=quick`, `fast`, `faster` or `fastest` to the address for 0.4, 0.2, 0.1 or 0.05 µs. The listener reads all five without being told.
 - The code is plain JavaScript. Python in the browser (Pyodide) would add about 14 MB before numpy.
 
 ## Check it
 
-Needs Python with numpy, Node 22 or newer, and Chrome.
+Needs Python with numpy and Pillow, Node 22 or newer, and Chrome.
 
 ```bash
-python tests/web/test_web.py        # the page against the Python code, number for number
-node tests/web/test_page.mjs        # typed text to shown text, in two real browser windows
+python tests/web/test_web.py        # the page against the Python code, number for number and byte for byte
+node tests/web/test_page.mjs        # from one real browser window to another
 ```
 
 What they found is in [the results](../tests/RESULTS.md#the-browser-page).
