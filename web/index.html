@@ -391,9 +391,10 @@ async function send(item) {             // item: {kind, message, parts, picture,
   const mine = turn, p = pico, {kind, message, parts, picture} = item, small = kind === "text";
   note = "";
   try {
+    const setting = SETTING === ow.AUTO && item.number !== undefined ? "safe" : SETTING;       // somebody asks for it again, so the fast try did not work
     item.number ??= number = (number + 1) % 65536;
     unsent = null;
-    const all = ow.howMany(message.length, SETTING), look = {item, kind, parts, picture, n: item.number};
+    const all = ow.howMany(message.length, setting), look = {item, kind, parts, picture, n: item.number};
     const going = part => show({...look, state: "sending", text: "Sending", ...!small && {bits: [...item.size ? [big(item.size)] : [], part + "% sent", ...left()], retry: "Stop sending"}});
     const from = performance.now(), left = () => {
       const s = (performance.now() - from) / 1000 * (all / sent - 1);
@@ -405,7 +406,7 @@ async function send(item) {             // item: {kind, message, parts, picture,
     if (lit || dimming) await dark();
     await sleep(0);
     if (mine !== turn) return;
-    for (const b of ow.plan(message, item.number, SETTING, ow.ROUNDS, kind)) {
+    for (const b of ow.plan(message, item.number, setting, ow.ROUNDS, kind)) {
       if (stopping) break;
       await p.transmit(b.pulses);
       if (mine !== turn) return;

@@ -284,6 +284,10 @@ const tests = {
       await t.state("sent"); await listener.until("now.state + now.kind", x => x === "arrivedfile", 30);
       air.card = () => false;
       assert.ok(await listener.get("[...now.save.data].join()") === await t.get("bytes.join()"), "the same bytes");
+      // whoever presses Send again did not get it, so then all of it goes at the safe setting
+      const again = air.sent;
+      await t.press("again"); await t.state("sending"); await t.state("sent");
+      assert.equal(air.sent - again, await t.get("ow.howMany(now.item.message.length, 'safe')"));
       await t.press("back"); await t.shows("Laser Link");
       await sender.press("sender"); await sender.state("ready");
     },

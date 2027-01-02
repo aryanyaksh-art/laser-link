@@ -236,26 +236,30 @@ function edgecodeModule() {
       this.rows.forEach((row, c) => { for (const v of row) if (v < this.data) acc ^= data[v]; out[this.data + c] = acc; });
       return out;
     }
-    decode(belief) {
-      const {at, starts} = this, news = new Float64Array(at.length), half = new Float64Array(at.length), total = Float64Array.from(belief), checks = starts.length - 1;
-      for (let round = 0; round < 60; round++) {
-        const next = Float64Array.from(belief);
+    decode(belief) {                                                // as in finebit.py, which also gives up early on what cannot be repaired
+      const f = Math.fround, SURE = f(1 - 2e-7), HOPELESS = {5: 0.3, 12: 0.25, 30: 0.2};
+      const {at, starts} = this, news = new Float32Array(at.length), half = new Float32Array(at.length), total = Float32Array.from(belief), checks = starts.length - 1;
+      let least = checks;
+      for (let done = 1; done <= 60; done++) {
+        const next = Float64Array.from(belief, Math.fround);
         for (let c = 0; c < checks; c++) {
           let all = 1;
           for (let k = starts[c]; k < starts[c + 1]; k++) {
-            let h = Math.tanh(clip((total[at[k]] - news[k]) / 2, -12, 12));
+            let h = f(Math.tanh(clip(f(total[at[k]] - news[k]) / 2, -8, 8)));
             if (Math.abs(h) < 1e-9) h = 1e-9;
-            all *= half[k] = h;
+            all = f(all * (half[k] = h));
           }
           for (let k = starts[c]; k < starts[c + 1]; k++) {
-            const t = clip(all / half[k], -1 + 1e-7, 1 - 1e-7);
-            next[at[k]] += news[k] = Math.log((1 + t) / (1 - t));
+            const t = clip(f(all / half[k]), -SURE, SURE);
+            next[at[k]] += news[k] = f(Math.log(f(f(1 + t) / f(1 - t))));
           }
         }
         total.set(next);
-        let wrong = false;
-        for (let c = 0; c < checks && !wrong; c++) { let odd = 0; for (let k = starts[c]; k < starts[c + 1]; k++) odd ^= total[at[k]] < 0 ? 1 : 0; wrong = odd === 1; }
+        let wrong = 0;
+        for (let c = 0; c < checks; c++) { let odd = 0; for (let k = starts[c]; k < starts[c + 1]; k++) odd ^= total[at[k]] < 0 ? 1 : 0; wrong += odd; }
         if (!wrong) return Uint8Array.from(total, x => x < 0 ? 1 : 0);
+        least = Math.min(least, wrong);
+        if (least > (HOPELESS[done] || 1) * checks) return null;
       }
       return null;
     }
@@ -267,7 +271,7 @@ function edgecodeModule() {
 
   // ---- edgecode.py
   const SHORTEST_US = 10, LEVELS = 16, PARTS = 95, FLASHES = 48, FRAMES = 4, PAIRS = 47, MARGIN = 4, MOVES = 40, MOST = 7, FEW = 5, FAR = 12, SIZE = 190;
-  const LOSS = -Math.log(0.02), FALSE = -Math.log(0.02), JUMP = 45, ODD = 7;
+  const LOSS = -Math.log(0.02), FALSE = 5, JUMP = 45, ODD = 7;
   const FINE = {0: 1008, 0.5: 816, 1: 312}, FINE_BLOCKS = 3;
   const GRAY = range(LEVELS).map(i => i ^ i >> 1), UNGRAY = range(LEVELS).map(i => GRAY.indexOf(i));
 

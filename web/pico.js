@@ -3,7 +3,8 @@ const PICO = {filters: [{usbVendorId: 0x2E8A}]};        // Raspberry Pi
 const sleep = ms => new Promise(done => setTimeout(done, ms));
 
 class PicoProblem extends Error {}                      // its message can be shown to people
-const COPY = "Copy laser_link.py and main.py to it from the folder software/pico, then choose it again.", REPLUG = "Unplug it, plug it back in, and choose it again.";
+// This page lets go of the port before it says this, so the command can use it straight away
+const COPY = "On a computer with Python and the Laser Link folder, open the folder software in a terminal and run: python put_program.py \u2013 then choose this Pico again.", REPLUG = "Unplug it, plug it back in, and choose it again.";
 
 class PicoBusy extends PicoProblem {}
 class NoProgram extends PicoProblem {}
@@ -150,7 +151,7 @@ class Pico {
   // pulses: [on, period] in ticks, also halves and quarters. Returns when the burst is on its way
   transmit(pulses) {
     const halvings = [0, 1, 2].find(h => pulses.every(p => p.every(x => Number.isInteger(x * 2 ** h))));
-    if (halvings && this.version < 4) throw new PicoProblem("The files on this Pico are too old for this speed setting. Open this page without ?setting= in its address, or copy the newest laser_link.py and main.py to the Pico.");
+    if (halvings && this.version < 4) throw new PicoProblem("The files on this Pico are too old for this speed setting. Open this page without ?setting= in its address, or put the newest ones on it with: python put_program.py");
     pulses = pulses.map(p => p.map(x => x * 2 ** halvings));          // the Pico's own ticks, halved that often
     const words = new Uint8Array(4 * pulses.length), view = new DataView(words.buffer);
     pulses.forEach(([on, period], i) => view.setUint32(4 * i, (period - on - 4) * 65536 + on - 3, true));       // as pulse_words() in link.py

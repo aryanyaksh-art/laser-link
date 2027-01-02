@@ -3,6 +3,7 @@
 Python makes the questions, answers them itself, and asks the page's own files the same. Only then does it compare."""
 import binascii
 import json
+import math
 import os
 import subprocess
 import sys
@@ -22,7 +23,7 @@ import oneway as ow
 import picture
 import send_page
 import spare
-from test_oneway import KINDS
+from test_oneway import KINDS, blocks_of
 
 LONG = "--long" in sys.argv
 
@@ -49,7 +50,7 @@ def page():
 def test_sends_the_same_pulses(setting):
     r, n = np.random.default_rng(1), 0
     for size in (0, 1, 2, 50, ow.room(setting), ow.room(setting) + 1, 3 * ow.room(setting), 1000, 4000, 90000):      # the last one is trained for again on the way
-            m, number, rounds, kind = r.bytes(size), int(r.integers(65536)), int(r.integers(1, 4)) if size < 9000 else 3, ow.KINDS[n % 3]
+            m, number, rounds, kind = r.bytes(size), int(r.integers(65536)), int(r.integers(1, 7)) if size < 9000 else 3, ow.KINDS[n % 3]
             random, real = [], os.urandom
             os.urandom = lambda k: random.append(real(k)) or random[-1]
             try:
@@ -60,6 +61,7 @@ def test_sends_the_same_pulses(setting):
             assert [g[:2] for g in got] == [[k, [list(x) for x in p]] for k, p, _ in plan] and many == len(plan), (setting, size)
             assert np.allclose([g[2] for g in got], [us for *_, us in plan], rtol=1e-12)
             n += len(plan)
+            assert setting == ow.AUTO or sum(g[0] == "message" for g in got) >= rounds * max(1, math.ceil(size / ow.room(setting))) / ow.per_burst(setting)
             assert size < 90000 or setting in ("safe", ow.AUTO) or sum(b[0] == "training" for b in plan) > ow.TRAINING
     return f"{n} bursts identical"
 
@@ -169,6 +171,35 @@ def test_fills_holes_the_same(setting):
             assert its == said, (total, ends)
             whole, n = whole + any(s[0] == "message" for s in said), n + 1
     return f"{n} messages, {whole} of them whole"
+
+
+def test_odd_messages_the_same():
+    """A last part whose length the check cannot tell, and a message sent again in parts of another size, in any order"""
+    r, whole, n = np.random.default_rng(21), 0, 0
+    def both(m, blocks):
+        nonlocal whole, n
+        ear, said = note_all()
+        for b in blocks:
+            ear._block(*b)
+        its = page().ask("hear", blocks=[(i, last, data.hex()) for i, last, data in blocks])
+        assert its["said"] == said and its["stats"] == ear.stats, n
+        for s in said:
+            assert s[0] != "message" or s[1] == m.hex()
+        whole, n = whole + any(s[0] == "message" for s in said), n + 1
+        return said
+    for zeros in (1, 20, 296, 600):
+        m = b"\xff" * 4 + bytes(zeros)                                       # leaves the check at 0, so any number of zeros after it fits
+        total = -(-len(m) // ow.room("safe"))
+        for _ in range(10):
+            both(m, blocks_of(m, "safe", r.permutation(3 * total).tolist()))
+    both(b"\xff" * 4 + bytes(296), blocks_of(b"\xff" * 4 + bytes(296), "safe", (0, 2, 3)))
+    assert whole == 40, whole                                               # all but the last, which never got its last part
+    for _ in range(150):
+        m = r.bytes(int(r.integers(1, 1200)))
+        a, b = (ow.NAMES[i] for i in r.permutation(5)[:2])
+        some = [blocks_of(m, s, r.integers(0, 3 * -(-len(m) // ow.room(s)), int(r.integers(1, 12))).tolist()) for s in (a, b, a)]
+        both(m, sum(some, []))
+    return f"{n} messages, {whole} of them whole, none wrong"
 
 
 def listen_both(words, seed):
@@ -341,6 +372,7 @@ CASES = {
     test_packs_pictures_the_same: [(name,) for name in PICTURES],
     test_draws_pictures_the_same: [()],
     test_files_are_the_same: [()],
+    test_odd_messages_the_same: [()],
 }
 
 

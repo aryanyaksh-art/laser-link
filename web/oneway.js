@@ -57,21 +57,20 @@ function onewayModule(edge) {
   // ---- sending
   const randomBytes = n => crypto.getRandomValues(new Uint8Array(n));
   const perBurst = setting => Math.max(PER_BURST, code(setting).group), trained = k => k.fine || k.step < 4;
-  function turns(total, times) {                                    // blocks in each round: first the message itself, then as many spares
-    const spares = Math.min((times - 1) * total, mostSpares(total), (1 << 15) - total), out = [total];
-    for (let n = 0; n < spares; n += total) out.push(Math.min(total, spares - n));
+  function turns(total, times) {                                    // -> [number of the first block, blocks] of each round: the message itself, then as many spares, and when those run out the message again
+    const all = Math.min(total + mostSpares(total), 1 << 15), out = [];
+    for (let left = times * total, at = 0; left > 0;) {
+      const n = Math.min(left, total, all - at);
+      out.push([at, n]);
+      left -= n; at = (at + n) % all;
+    }
     return out;
   }
   // -> [setting, number of the first block, blocks] of each round, for a message of this many blocks
   function rounds(total, setting, times) {
-    const auto = setting === AUTO, out = [];
-    let first = 0;
-    turns(total, times).forEach((n, i) => {
-      if (total === 1) first = 0;                                   // its spares would all be the same, so it is sent again
-      out.push([auto ? i === 0 && total >= SHORT && times > 1 ? FIRST : "safe" : setting, first, n]);
-      first += n;
-    });
-    if (out[0][0] !== out[out.length - 1][0]) out.push(["safe", 0, Math.max(0, Math.floor(0.4 * total) - 20)]);      // light that the fast try saved
+    const auto = setting === AUTO, out = turns(total, times).map(([first, n], i) =>
+      [auto ? i === 0 && total >= SHORT && times > 1 ? FIRST : "safe" : setting, total === 1 ? 0 : first, n]);       // the spares of a single part would all be the same, so it is sent again
+    if (out[0][0] !== out[out.length - 1][0]) out.push(["safe", 0, Math.max(0, Math.floor(0.42 * total) - 10)]);      // light that the fast try saved
     return out;
   }
   function howMany(size, setting = "safe", times = ROUNDS) {        // bursts that a message of this many bytes takes
@@ -151,7 +150,7 @@ function onewayModule(edge) {
     constructor(onMessage, onBlock = () => {}) {
       Object.assign(this, {onMessage, onBlock, runs: [], open: new Map(), done: [], known: [], new: 0, taught: false, failed: 0, told: null, like: "safe", clock: null, share: 0});      // share: how much of what the whole message takes is there, 0 to 1
       this.fix = new edge.EdgeFix();
-      this.stats = {bursts: 0, unread: 0, blocks: 0, flashes: 0};
+      this.stats = {bursts: 0, unread: 0, blocks: 0, flashes: 0, messages: 0};
     }
     take(kind, value) {
       if (kind === "runs") this.add(value);
@@ -182,9 +181,9 @@ function onewayModule(edge) {
       if (count(lit, x => x > 26.5 && x < 32) >= 3) return this.attempt("safe", on, off);       // only the safe setting has flashes this long
       let others = NAMES.slice(1);
       others = [...others.filter(s => s === this.like), ...others.filter(s => s !== this.like)];
-      if (this.failed >= PATIENCE) {                                // a lamp, or a laser that was bumped for a moment: only every 5th burst is tried
-        const turn = Math.floor((this.failed - PATIENCE) / 5), odd = turn % 2;       // every other time another setting, as the sender may have changed it
-        return (this.failed - PATIENCE) % 5 === 4 && this.attempt(odd ? others[(turn - 1) / 2 % others.length] : this.told || others[0], on, off);
+      if (this.failed >= PATIENCE) {                                // a lamp, or a laser that was bumped for a moment: only the likely setting is tried, and every 3rd time another one
+        const n = this.failed - PATIENCE, likely = this.told || others[0];
+        return this.attempt(likely, on, off) || n % 3 === 2 && this.attempt(others.filter(s => s !== likely)[Math.floor(n / 3) % 3], on, off);
       }
       if (this.told && this.failed < 2) others = [this.told];       // the training said what was coming. Trying everything takes long
       if (!this.taught && this.new >= 4) this.learn();
@@ -225,31 +224,41 @@ function onewayModule(edge) {
       this.stats.blocks++;
       const key = [number, total, check, kind].join();
       if (this.done.includes(key)) return;
-      if (!this.open.has(key)) this.open.set(key, {parts: new Map(), holes: new Holes(total), end: null, since: performance.now()});
-      const m = this.open.get(key), {parts, holes} = m;
-      if (parts.has(index) || index === total - 1 && m.end) return;
       data = data.slice(HEAD);
-      if (index < total) { parts.set(index, data); holes.have(index); } else holes.add(index - total, data);
-      const filled = holes.fill((index < total ? index : index - total) % holes.n, parts);
+      let m = this.open.get(key);
+      const size = index === total - 1 ? null : data.length;        // parts are as long as each other, only the last may be shorter
+      if (m && ((m.size || size) !== (size || m.size) || Math.max(m.most, data.length) > (m.size || size || data.length + m.most))) m = null;      // sent again with another setting, so the old parts do not fit
+      if (!m) this.open.set(key, m = {parts: new Map(), holes: new Holes(total), end: null, since: performance.now(), size: null, most: 0});
+      m.size ||= size; m.most = Math.max(m.most, data.length);
+      const {parts, holes} = m;
+      let filled = [];
+      if (parts.has(index)) return;
+      if (index === total - 1 && m.end) { parts.set(index, data); m.end = null; }       // worked out from spares before, but this one shows its length
+      else {
+        if (index < total) { parts.set(index, data); holes.have(index); } else holes.add(index - total, data);
+        filled = holes.fill((index < total ? index : index - total) % holes.n, parts);
+      }
       this.share = holes.share();
       for (const [i, part] of filled) if (i === total - 1) m.end = part; else parts.set(i, part);       // the length of the last one is only known once everything is there
-      if (parts.size + (m.end ? 1 : 0) === total) {
-        if (m.end) parts.set(total - 1, this.cut(parts, m.end, check));
-        const whole = join(Array.from({length: total}, (_, i) => m.parts.get(i)));
+      const ends = m.end && parts.size === total - 1 ? this.ends(parts, m.end, check) : [parts.get(total - 1)];
+      if (parts.size + (m.end ? 1 : 0) === total && ends.length < 2) {      // if more than one length fits, it waits for the last part itself
         this.open.delete(key);
+        const whole = join([...Array.from({length: total - 1}, (_, i) => parts.get(i)), ...ends]);
         if (edge.crc32(whole) !== check) return;
+        parts.set(total - 1, ends[0]);
         this.done = [...this.done, key].slice(-FORGET);
-        this.onBlock(number, total, m.parts, kind);
+        this.stats.messages++;
+        this.onBlock(number, total, parts, kind);
         this.onMessage(whole, {number, kind, blocks: total, clock: this.clock, seconds: (performance.now() - m.since) / 1000});
       } else {
-        this.onBlock(number, total, m.parts, kind);
+        this.onBlock(number, total, parts, kind);
         while (this.open.size > 4) this.open.delete(this.open.keys().next().value);
       }
     }
-    cut(parts, end, check) {                                        // a last part that came out of spares has zeros after it. The check of the whole message shows how many
-      const before = edge.crc32(join(Array.from({length: parts.size}, (_, i) => parts.get(i))));
-      for (let size = end.findLastIndex(x => x) + 1; size <= end.length; size++) if (edge.crc32(end.subarray(0, size), before) === check) return end.slice(0, size);
-      return end;
+    ends(parts, end, check) {                                       // a last part that came out of spares has zeros after it -> what it can be without them. The check of the whole message tells
+      const before = edge.crc32(join(Array.from({length: parts.size}, (_, i) => parts.get(i)))), out = [];
+      for (let size = end.findLastIndex(x => x) + 1; size <= end.length; size++) if (edge.crc32(end.subarray(0, size), before) === check) out.push(end.slice(0, size));
+      return out;
     }
   }
 
