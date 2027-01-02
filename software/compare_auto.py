@@ -1,18 +1,17 @@
 """Simulation: the auto setting (oneway.py) against the safe one, with about the same light.
 
 auto sends the message once at a fast setting and its spare parts at the safe one. Every burst goes through the real decoder.
-Prints how many messages of 18 KB arrive, and how much light it took until they were whole. Takes about 2 and a half minutes.
+Prints how many of 30 messages of 18 KB arrive in each case, and how much light it took until those were whole. Takes about one and a half minutes.
 Run: python compare_auto.py
 """
 import os
-import time
 from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 
 import oneway as ow
 
-SECONDS, PARTS = 26, 120
+MESSAGES, PARTS, AT_ONCE = 30, 120, 5
 # wobble in us, share of bursts lost, and how the laser switches (see oneway.Air)
 CASES = {
     "steady beam, 14 ns of wobble": (0.014, 0, None),
@@ -27,11 +26,11 @@ CASES = {
 
 
 def trial(job):
-    """-> (arrived, something wrong arrived, ms of light until then) for as many messages as fit in the time"""
+    """-> (arrived, something wrong arrived, ms of light until then) for a few messages"""
     name, setting, seed = job
     wobble, lost, slow = CASES[name]
-    r, out, end = np.random.default_rng(seed), [], time.time() + SECONDS
-    while time.time() < end:
+    r, out = np.random.default_rng([seed, list(CASES).index(name)]), []
+    for _ in range(AT_ONCE):
         message, got, light = r.bytes(ow.room(setting) * PARTS - 5), [], 0
         ear = ow.Listener(lambda data, stats: got.append(data))
         air = ow.Air(int(r.integers(1 << 30)), ppm=r.uniform(-60, 60), wobble=wobble, loss=0.001, slow=slow)
@@ -49,7 +48,7 @@ def trial(job):
 
 
 def main():
-    jobs = [(name, setting, seed) for seed in (1, 2) for name in CASES for setting in ("safe", ow.AUTO)]
+    jobs = [(name, setting, seed) for seed in range(MESSAGES // AT_ONCE) for name in CASES for setting in ("safe", ow.AUTO)]
     with ProcessPoolExecutor(max(1, min(6, (os.cpu_count() or 2) - 2))) as ex:
         results = list(ex.map(trial, jobs))
     print(f"{'':38}{'safe: arrive, after':>24}{'auto: arrive, after':>24}   wrong")
@@ -60,6 +59,7 @@ def main():
             row += f"{f'{got[:, 0].sum():.0f} of {len(got)}':>14}{np.nanmean(got[:, 2]):7.0f} ms"
             wrong += int(got[:, 1].sum())
         print(f"{name:38}{row}{wrong:8}")
+    print("The times are averages of the messages that arrived.")
 
 
 if __name__ == "__main__":

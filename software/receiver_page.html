@@ -249,7 +249,7 @@ const num = n => n.toLocaleString("en-US");
 function line(s) {
   const st = s.stats, bits = [];
   if (s.role === "send" && st) {
-    bits.push(st.rounds === 1 ? "Sent once" : "Sent, with " + (st.rounds - 1) + "× spare parts", num(st.flashes) + " flashes", (st.air < 1000 ? Math.round(st.air) + " ms" : (st.air / 1000).toFixed(1) + " s") + " of laser time");
+    bits.push(st.rounds === null ? "Sent in part" : st.rounds === 1 ? "Sent once" : "Sent, with " + (st.rounds - 1) + "× spare parts", num(st.flashes) + " flashes", (st.air < 1000 ? Math.round(st.air) + " ms" : (st.air / 1000).toFixed(1) + " s") + " of laser time");
   } else if (s.role === "listen" && st) {
     bits.push("Message " + st.count, big(s.size ?? st.bytes), "clocks " + Math.abs(st.ppm).toFixed(0) + " millionths apart");
   } else if (st) {

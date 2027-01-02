@@ -1,6 +1,7 @@
 """Checks the edge code with steps of 0.1 and 0.05 us, and how the Pico is told about them. Run: python test_finer.py"""
 import base64
 import os
+import time
 from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
@@ -8,6 +9,7 @@ import numpy as np
 import blocks
 import codec
 import edgecode
+import finebit
 import finer
 import link
 from test_edgecode import channel
@@ -100,6 +102,31 @@ CASES = [  # halvings of 0.2 us, what happens to the burst, share of blocks that
     (1, dict(wobble=0.01, clock=5e-5), 0.97), (1, dict(wobble=0.01, clock=-5e-5, loss=0.005), 0.97),
     (2, dict(), 0.98), (2, dict(wobble=0.003, loss=0.01), 0.95), (2, dict(wobble=0.003, long=-0.2), 0.95), (2, dict(wobble=0.003, blocked=15), 0.95),
 ]
+
+def test_giving_up_early():
+    """The repair of the finest bits stops when there is no hope, and goes on as long as there is some"""
+    k, r = finebit.get(finer.GROUP * finer.EACH * finer.PARTS, finer.DATA), np.random.default_rng(5)
+    usual, good, tried = finebit.HOPELESS, 0, 0
+    try:
+        for spread in (0.205, 0.215, 0.225) * 40:
+            sent = k.encode(r.integers(0, 2, k.data))
+            belief = finebit.beliefs(sent + r.normal(0, spread, len(sent)), spread)
+            finebit.HOPELESS = {}
+            slow = k.decode(belief)
+            finebit.HOPELESS = usual
+            fast = k.decode(belief)
+            tried, good = tried + 1, good + (slow is not None)
+            assert (slow is None) == (fast is None) and (slow is None or (slow == fast).all())
+        assert 0.2 * tried < good < tried, (good, tried)
+        noise, took = r.normal(0, 1, (20, k.bits)), []
+        for rule in (usual, {}):
+            finebit.HOPELESS, t = rule, time.perf_counter()
+            assert all(k.decode(x) is None for x in noise)
+            took.append(time.perf_counter() - t)
+        assert took[0] < 0.4 * took[1], took
+    finally:
+        finebit.HOPELESS = usual
+
 
 if __name__ == "__main__":
     for name, test in list(globals().items()):

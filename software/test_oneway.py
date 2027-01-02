@@ -1,4 +1,5 @@
 """Checks sending from one Pico to another that shares no clock with it. No hardware needed. Run: python test_oneway.py"""
+import binascii
 import os
 import sys
 import time
@@ -309,6 +310,99 @@ def trial(a):
     assert all(g in sent for g in got), "wrong data accepted"
     assert len(got) == len({sent.index(g) for g in got}), "a repeat was shown"
     return sum(s in got for s in sent), ear.stats["bursts"], ear.stats["unread"]
+
+
+class Coin(ow.Listener):
+    """The listener with only the decoding replaced: it can read the good bursts, if it tries the right setting"""
+    sent, good = "fast", True
+
+    def _try(self, setting, on, off):
+        if self.good and setting == self.sent:
+            self.like = setting
+            return True
+        return False
+
+
+def test_a_poor_beam_is_never_given_up():
+    """It used to skip 4 of 5 bursts after 6 bad ones, and lost messages that the light did carry"""
+    r, on = np.random.default_rng(16), np.arange(100) * 20.0
+    def read(ear, good):
+        ear.good = good
+        ok = ear._read(on, on + 12)
+        ear.failed = 0 if ok else ear.failed + 1
+        return ok
+    ear = Coin(lambda *a: None)
+    ear.told = ear.like = "fast"
+    bursts = r.random(2000) < 0.1
+    assert sum(read(ear, x) for x in bursts) == bursts.sum()
+    for then in ("quick", "faster", "fastest"):                             # the sender changed it, and its training was missed
+        ear.failed, ear.told, ear.like, ear.sent = ow.PATIENCE + 1, "fast", "fast", then
+        assert any(read(ear, True) for _ in range(9)), then
+
+
+def test_rounds_are_really_sent():
+    """There are only so many different spares. After those it starts again, and does not stop early"""
+    for total in (1, 2, 85, 86, 400):
+        for rounds in (1, 2, 3, 5, 10):
+            assert sum(n for _, _, n in ow._steps(total, "safe", rounds)) == rounds * total, (total, rounds)
+    m = os.urandom(153 * 4)
+    assert ow.bursts(m, 1, "safe", 5)[:6] == ow.bursts(m, 1, "safe", 3)[:6]
+
+
+def blocks_of(m, setting, which):
+    """Blocks of this message as the listener gets them, without light: [(number, is it the last, data)]"""
+    size = ow.room(setting)
+    parts = [m[i:i + size] for i in range(0, len(m), size)]
+    head, more = (7).to_bytes(2, "big") + len(parts).to_bytes(2, "big") + binascii.crc32(m).to_bytes(4, "big"), ow.spare.make(parts)
+    return [(i, i == len(parts) - 1, head + (parts[i] if i < len(parts) else more(i - len(parts)))) for i in which]
+
+
+def test_a_length_that_cannot_be_known():
+    """These bytes leave the check at 0, so it fits any number of zeros after them. Then nothing is shown until the last part itself comes"""
+    m, got = b"\xff" * 4 + bytes(296), []
+    ear = ow.Listener(lambda data, st: got.append(data))
+    for b in blocks_of(m, "safe", (0, 2, 3)):
+        ear._block(*b)
+    assert not got
+    ear._block(*blocks_of(m, "safe", (1,))[0])
+    assert got == [m]
+
+
+def test_sent_again_with_another_setting():
+    """Parts of two sizes never make a wrong message, and never stop the listener"""
+    m = np.random.default_rng(17).bytes(300)
+    for first, then in (((2,), (3, 0)), ((0,), (2, 3)), ((1,), (0, 2, 3)), ((2,), (1, 0, 1))):
+        got, ear = [], ow.Listener(lambda data, st: got.append(data))
+        for b in blocks_of(m, "safe", first) + blocks_of(m, "fast", then):
+            ear._block(*b)
+        assert got == [m], (first, then)
+
+
+def test_many_messages_are_all_counted():
+    ear = ow.Listener(lambda *a: None)
+    for n in range(100):
+        number, last, data = blocks_of(b"hello", "safe", (0,))[0]
+        ear._block(number, last, n.to_bytes(2, "big") + data[2:])
+    assert ear.stats["messages"] == 100
+
+
+def test_send_again_after_auto_is_all_safe():
+    """Somebody asks for it because it did not arrive, so the fast try did not work"""
+    class Beam:
+        def transmit(self, pulses):
+            self.sent.append(pulses)
+    beam, message = Beam(), os.urandom(5000)
+    sender = ow.Sender(beam)
+    usual, time.sleep = time.sleep, lambda s: None
+    try:
+        beam.sent = []
+        sender.send(message, ow.AUTO)
+        assert len(beam.sent) == ow.count(len(message), ow.AUTO) != ow.count(len(message), "safe")
+        beam.sent = []
+        sender.send(message, ow.AUTO, again=True)
+        assert beam.sent == [b[1] for b in ow.bursts(message, sender.number, "safe")]
+    finally:
+        time.sleep = usual
 
 
 def test_auto():

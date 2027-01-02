@@ -33,7 +33,7 @@ import codec
 import edgecode
 import finer
 import spare
-from link import Pico, find_picos
+from link import OldFiles
 
 # step sizes in edgecode.STEPS, or below 0 how often finer.py halves 0.2 us. In simulation, good up to about 200, 60, 35, 20 and 9 ns of wobble
 SETTINGS = {"safe": 5, "quick": 2, "fast": 0, "faster": -1, "fastest": -2}
@@ -56,7 +56,7 @@ LONG = 0x7FFF               # the longest time it reports
 MOST_RUNS = 6000            # more light and dark times than this in one burst is noise
 MOST_FLASHES = 850          # a burst has at most 800
 VARIED = 5                  # us. The flashes of a burst differ by 7 or more, even if every byte is the same. A dimmed lamp's do not
-PATIENCE = 6                # unreadable bursts in a row, after which only every 5th one is tried, as one setting. It may be a lamp
+PATIENCE = 6                # unreadable bursts in a row, after which only the likely setting is tried, and every 3rd time another one. It may be a lamp
 BEHIND = 20000              # lines from the Pico that may wait to be worked out, about 20 MB
 FORGET = 64                 # messages to remember, so that their repeats are ignored
 
@@ -77,9 +77,14 @@ def room(setting):
 
 # --- sending ---
 def _rounds(total, rounds):
-    """Blocks in each round: first the message itself, then as many spares"""
-    spares = min(math.ceil((rounds - 1) * total - 1e-9), spare.most(total), (1 << 15) - total)
-    return [total] + [min(total, spares - n) for n in range(0, spares, total)]
+    """-> [(number of the first block, blocks)] for each round: first the message itself, then as many spares. When there are no new
+    spares left, it starts again with the message"""
+    left, all_, at, out = math.ceil(rounds * total - 1e-9), min(total + spare.most(total), 1 << 15), 0, []
+    while left > 0:
+        n = min(left, total, all_ - at)
+        out.append((at, n))
+        left, at = left - n, (at + n) % all_
+    return out
 
 
 def _trained(k):
@@ -89,14 +94,13 @@ def _trained(k):
 
 def _steps(total, setting, rounds):
     """-> [(setting, number of the first block, blocks)] for a message of this many blocks"""
-    auto, out, first = setting == AUTO, [], 0
-    for i, n in enumerate(_rounds(total, rounds)):
+    auto, out = setting == AUTO, []
+    for i, (first, n) in enumerate(_rounds(total, rounds)):
         if total == 1:                                      # its spares would all be the same. This way programs from before spare.py read it too
             first = 0
         out.append(((FIRST if i == 0 and total >= SHORT and rounds > 1 else "safe") if auto else setting, first, n))
-        first += n
     if out[0][0] != out[-1][0]:                             # the fast try saved this much light. It goes into sending some parts once more
-        out.append(("safe", 0, max(0, int(0.4 * total) - 20)))
+        out.append(("safe", 0, max(0, int(0.42 * total) - 10)))
     return out
 
 
@@ -150,6 +154,8 @@ class Sender:
         """-> what was sent. Whether it arrived, only the other side knows.
         again: the same message as the last one, so a receiver that has it ignores this, and one that missed a part gets it
         stop: asked before every burst. slow: 0.1 takes ten times as long, to watch it arrive"""
+        if again and setting == AUTO:                       # somebody asks because it did not arrive, so the fast try did not work
+            setting = "safe"
         if not again:
             self.number = (self.number + 1) % 65536
         t, air, flashes, us, whole = time.time(), 0.0, 0, 0, count(len(message), setting, rounds)
@@ -254,7 +260,7 @@ class Listener:
         self.failed, self.told = 0, None                    # told: the setting that the last training announced
         self.share = 0
         self.like, self.clock = "safe", None                # the setting that worked last, and the clock ratio seen last
-        self.stats = {"bursts": 0, "unread": 0, "blocks": 0, "flashes": 0}
+        self.stats = {"bursts": 0, "unread": 0, "blocks": 0, "flashes": 0, "messages": 0}
 
     def take(self, kind, value=None):
         if kind == "runs":
@@ -302,9 +308,9 @@ class Listener:
         others = [s for s in SETTINGS if s != "safe"]
         others.sort(key=lambda s: s != self.like)
         if self.failed >= PATIENCE:                         # a lamp, or a laser that was bumped for a moment
-            turn, rest = divmod(self.failed - PATIENCE, 5)
-            likely = self.told or others[0]                 # every other time another one, as the sender may have changed it
-            return rest == 4 and self._try(others[turn // 2 % len(others)] if turn % 2 else likely, on, off)
+            turn, rest = divmod(self.failed - PATIENCE, 3)
+            likely = self.told or others[0]                 # always, as a poor beam may still let a few bursts through
+            return self._try(likely, on, off) or rest == 2 and self._try([s for s in others if s != likely][turn % 3], on, off)
         if self.told and self.failed < 2:                   # the training said what was coming. Trying everything takes long
             others = [self.told]
         if not self.taught and self.new >= 4:
@@ -363,11 +369,19 @@ class Listener:
         key = number, total, check, kind
         if key in self.done:
             return
-        m = self.open.setdefault(key, {"parts": {}, "holes": spare.Holes(total), "end": None, "since": time.time()})
-        parts, holes, data = m["parts"], m["holes"], data[HEAD:]
-        if index in parts or (index == total - 1 and m["end"] is not None):
+        data = data[HEAD:]
+        m, size = self.open.get(key), None if index == total - 1 else len(data)     # parts are as long as each other, only the last may be shorter
+        if m and ((m["size"] or size) != (size or m["size"]) or max(m["most"], len(data)) > (m["size"] or size or len(data) + m["most"])):
+            m = None                                                        # sent again with another setting, so the old parts do not fit
+        if not m:
+            m = self.open[key] = {"parts": {}, "holes": spare.Holes(total), "end": None, "since": time.time(), "size": None, "most": 0}
+        m["size"], m["most"] = m["size"] or size, max(m["most"], len(data))
+        parts, holes, filled = m["parts"], m["holes"], {}
+        if index in parts:
             return
-        if index < total:
+        if index == total - 1 and m["end"] is not None:                     # worked out from spares before, but this one shows its length
+            parts[index], m["end"] = data, None
+        elif index < total:
             parts[index] = data
             holes.have(index)
             filled = holes.fill(index % holes.n, parts)
@@ -377,30 +391,29 @@ class Listener:
         self.share = holes.share()
         m["end"] = filled.pop(total - 1, m["end"])                          # its length is only known once everything is there
         parts.update(filled)
-        if len(parts) + (m["end"] is not None) == total:
+        ends = [parts.get(total - 1)]
+        if len(parts) == total - 1 and m["end"] is not None:
+            ends = self._ends(parts, m["end"], check)
+        if len(parts) + (m["end"] is not None) == total and len(ends) < 2:  # if more than one length fits, it waits for the last part itself
             del self.open[key]
-            if m["end"] is not None:
-                parts[total - 1] = self._cut(parts, m["end"], check)
-            whole = b"".join(parts[i] for i in range(total))
+            whole = b"".join([*(parts[i] for i in range(total - 1)), *ends])
             if binascii.crc32(whole) != check:                              # never seen, but never shown either
                 return
+            parts[total - 1] = ends[0]
             self.done = (self.done + [key])[-FORGET:]
-            self.on_block(number, total, m["parts"], kind)
+            self.stats["messages"] += 1
+            self.on_block(number, total, parts, kind)
             self.on_message(whole, {"number": number, "kind": kind, "blocks": total, "clock": self.clock, "seconds": time.time() - m["since"]})
         else:
-            self.on_block(number, total, m["parts"], kind)
+            self.on_block(number, total, parts, kind)
             while len(self.open) > 4:                                       # a message that never got finished
                 del self.open[next(iter(self.open))]
 
-
     @staticmethod
-    def _cut(parts, end, check):
-        """A last part that came out of spares has zeros after it -> without them. The check of the whole message shows how many"""
+    def _ends(parts, end, check):
+        """A last part that came out of spares has zeros after it -> what it can be without them. The check of the whole message tells"""
         before = binascii.crc32(b"".join(parts[i] for i in range(len(parts))))
-        for size in range(len(end.rstrip(b"\0")), len(end) + 1):
-            if binascii.crc32(end[:size], before) == check:
-                return end[:size]
-        return end
+        return [end[:n] for n in range(len(end.rstrip(b"\0")), len(end) + 1) if binascii.crc32(end[:n], before) == check]
 
 
 class Air:
@@ -456,15 +469,9 @@ def main():
     ap.add_argument("--setting", choices=[*SETTINGS, AUTO], default="safe")
     ap.add_argument("--rounds", type=int, default=ROUNDS, help=f"light for the message, in times what it takes to send it once. The rest is spare parts (default {ROUNDS})")
     a = ap.parse_args()
-    port = a.port
-    if not port:
-        ports = [p for p, _ in find_picos()]
-        if len(ports) != 1:
-            sys.exit(f"There are {len(ports)} Picos here: {', '.join(ports)}. Say which one: --port {ports[0]}" if ports
-                     else "No Pico found. Plug it in with a data USB cable")
-        port = ports[0]
+    import check_parts                                      # not at the top, because it needs this file
     try:
-        pico = Pico(port)
+        pico = check_parts.connect(a.port or check_parts.only_pico())
         pico.check()
         if a.job == "send":
             s = Sender(pico).send(" ".join(a.message).encode(), a.setting, max(1, a.rounds))
@@ -478,8 +485,10 @@ def main():
             show(pico)
     except KeyboardInterrupt:
         print("\nStopped")
+    except (OldFiles, check_parts.SetupProblem) as e:
+        sys.exit(str(e))
     except (OSError, ValueError) as e:
-        sys.exit(f"{e}\nClose Thonny and the other Laser Link programs, and check the cable")
+        sys.exit(f"{e}\nCheck the cable, unplug the Pico, plug it back in, and run this again")
 
 
 def show(pico):
