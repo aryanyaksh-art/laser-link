@@ -15,7 +15,7 @@ class Pico {
   }
   static choose() { return navigator.serial.requestPort(PICO); }      // the browser asks. Only works right after a click
 
-  constructor(port) { Object.assign(this, {port, text: "", waiting: null, hear: null, heard: 0, gone: false, restarting: false, restarted: false, writer: null, reader: null}); }
+  constructor(port) { Object.assign(this, {port, text: "", waiting: null, hear: null, heard: 0, gone: false, before: Promise.resolve(), restarting: false, restarted: false, writer: null, reader: null}); }
 
   async open() {
     const {port} = this;
@@ -98,8 +98,13 @@ class Pico {
     if (this.hear && !this.gone) this.item(line);
   }
 
-  // Send something and wait for the line that starts with what we expect
-  async ask(text, start, wait) {
+  // Send something and wait for the line that starts with what we expect. One at a time: the next waits until the one before has its answer
+  ask(text, start, wait) {
+    const mine = this.before.then(() => this.exchange(text, start, wait));
+    this.before = mine.catch(() => {});
+    return mine;
+  }
+  async exchange(text, start, wait) {
     const answer = new Promise(done => { this.waiting = {start, done}; });
     const timer = setTimeout(() => { const w = this.waiting; this.waiting = null; if (w) w.done(new PicoProblem("The Pico does not answer. " + REPLUG)); }, wait);
     try {

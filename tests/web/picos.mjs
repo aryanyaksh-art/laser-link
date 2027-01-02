@@ -35,9 +35,12 @@ class Air {
 }
 // mode: "" works, "silent" says nothing, "bare" is MicroPython with no program on it
 function pretend(air, say, w) {
-  let text = "", timer = null;
+  let text = "", timer = null, held = null;
   const stop = () => { if (timer) { clearInterval(timer); timer = air.listening = null; say("L"); } };
-  return data => {
+  return function take(data) {
+    const left = (w.blinking || 0) - performance.now();          // it reads nothing while it blinks
+    if (held !== null) { held += data; return; }
+    if (left > 0) { held = data + ""; setTimeout(() => { const all = held; held = null; take(all); }, left + 1); return; }
     text += data;
     const lines = text.split("\n");
     text = lines.pop();
@@ -47,15 +50,19 @@ function pretend(air, say, w) {
       stop();
       if (line === "?") say("READY");
       else if (line === "N") { if (w.version !== 1) say("N" + (w.version || 4)); }
-      else if (line === "B") { w.blinks = (w.blinks || 0) + 1; say("B"); }
+      else if (line === "B") { w.blinks = (w.blinks || 0) + 1; say("B"); w.blinking = performance.now() + 1440; }
       else if (line[0] === "T") {
         const b = Buffer.from(line.slice(5), "base64");
         if (!(w.version === 3 ? "0" : "012").includes(line[1]) || b.length !== 4 * parseInt(line.slice(2, 5), 16)) { say("E part of the burst is missing"); continue; }
         setTimeout(() => say("T"), air.shine(Array.from({length: b.length / 4}, (_, i) => b.readUInt32LE(4 * i)), 0.2 / 2 ** line[1]));
-      } else if (line[0] === "S") { air.lit = performance.now() + 220; setTimeout(() => say("RAAAAAA=="), 15); }
+      } else if (line[0] === "S") {           // 12 flashes of 13 ms, and the answer comes after them
+        const from = Math.max(performance.now(), w.busy || 0);
+        air.lit = w.busy = from + 157;
+        setTimeout(() => say("RAAAAAA=="), w.busy - performance.now());
+      }
       else if (line === "L") {
         air.listening = say; air.runs = [];
-        timer = setInterval(() => say("V" + air.volts()), 100);
+        timer = setInterval(() => { if (w.mode !== "silent") say("V" + air.volts()); }, 100);
       }
     }
   };

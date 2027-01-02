@@ -159,7 +159,7 @@ function pictureModule() {
         if (piece[5] === NONE) continue;
         left = piece.subarray(HEAD + piece[5]);
         t = piece[3] << 8 | piece[4];
-      } else left = join([left, piece.subarray(HEAD)]);
+      } else if (t < w * h) left = join([left, piece.subarray(HEAD)]);
       last = c;
       for (; left.length > left[0] && t < w * h; t++) { have.set(t, left.subarray(1, 1 + left[0])); left = left.subarray(1 + left[0]); }
     }

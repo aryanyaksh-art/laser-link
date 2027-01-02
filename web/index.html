@@ -125,6 +125,7 @@ const STATE = {
 const NAMES = {text: "message", picture: "picture", file: "file"};
 const AIMED = 3, LIT = 0.5;             // volts: aimed well enough, and light that is held on
 const MOST = 5000;                      // letters in one message
+const LONG = 10000;                     // letters, from which a text that comes in is shown plainly: the Python sender has no limit
 const GIVE_UP = 3000;                   // ms without a new piece before a message counts as over
 const setting = new URLSearchParams(location.search).get("setting"), edge = edgecodeModule(), ow = onewayModule(edge), pic = pictureModule();
 const SETTING = setting === ow.AUTO || Object.hasOwn(ow.SETTINGS, setting) ? setting : "safe";
@@ -136,8 +137,10 @@ let job = null, pico = null, lit = false, turn = 0;        // turn: goes up when
 // Whole letters and emoji, or whole words when there are very many or when letters join up, as in Arabic and Hindi. null stands for a piece that is missing.
 const JOINED = /[\u0600-\u0dff\u0e00-\u109f\u1780-\u18af]/;
 const letters = new Intl.Segmenter(undefined, {granularity: "grapheme"});
+const size_of = parts => parts.reduce((n, p) => n + (p || "").length, 0);
 function split(parts) {
-  const many = parts.reduce((n, p) => n + (p || "").length, 0) > 400 || parts.some(p => JOINED.test(p || ""));
+  if (size_of(parts) > LONG) return parts;
+  const many = size_of(parts) > 400 || parts.some(p => JOINED.test(p || ""));
   return parts.flatMap(p => p === null ? [null] : many ? p.match(/\s+|\S+/g) || [] : Array.from(letters.segment(p), s => s.segment));
 }
 
@@ -185,7 +188,7 @@ function fit() {
     box.style.cssText = `font-size:${size}px;letter-spacing:${size > 60 && !joined ? "-.012em" : "0"};${joined ? "line-height:1.6;" : ""}overflow-wrap:${whole ? "normal" : "anywhere"}`;
   };
   readable(false);
-  for (const [room, least, whole] of [[calm, 28, true], [calm, 28, false], [all, 20, true], [all, 20, false]]) {
+  if (box.textContent.length <= LONG) for (const [room, least, whole] of [[calm, 28, true], [calm, 28, false], [all, 20, true], [all, 20, false]]) {
     const fits = size => { set(size, whole); return box.offsetHeight <= room && box.scrollWidth <= box.clientWidth + 1; };
     if (!fits(least)) continue;
     let from = least, to = now.kind === "file" ? 57 : 169;
@@ -254,13 +257,14 @@ function save(s) {
   a.download = saving.name;
   a.href = URL.createObjectURL(new Blob([saving.data], {type: "application/octet-stream"}));
 }
+const missing = kind => `Part of the ${NAMES[kind]} did not arrive. Send it again from the other computer.`;
 const can_send = () => ["ready", "sent", "lit", "stopped"].includes(now.state);
 
 // s: {state, text, parts, bits, volts, retry, kind, picture, map, save}. bits: small facts under the message. retry: what the button under it does
 function show(s) {
   const last = now, focus = document.activeElement;
   now = s;
-  const [title, usual] = STATE[s.state], words = s.text || usual || (s.state === "partly" ? `Part of the ${NAMES[s.kind]} did not arrive. Send it again from the other computer.` : ""), parts = s.parts || [], bits = s.bits || [];
+  const [title, usual] = STATE[s.state], words = s.text || usual || (s.state === "partly" ? missing(s.kind) : ""), parts = s.parts || [], bits = s.bits || [], huge = size_of(parts) > LONG;
   $("line").replaceChildren(...(words ? [words + (bits.length ? "\n" : "")] : []), ...bits.map(b => Object.assign(document.createElement("span"), {textContent: b})));
   document.title = (job ? (job === "send" ? "Send" : "Listen") + " \u00b7 " : "") + "Laser Link";
   $("job").textContent = !job || ["home", "unable"].includes(s.state) ? "" : job === "send" ? "This computer sends" : "This computer listens";
@@ -280,8 +284,8 @@ function show(s) {
   else if (parts.length) { if (s.n && s.n !== drawn) { shown = []; drawn = s.n; } if (decoded(parts)) fit(); }
   else if (s.picture) shown = [];
   else if (next !== key || last.state !== s.state || last.picture) quiet(title || "A " + NAMES[s.kind], s.state === "home" ? "home" : "quiet", ["connecting", "sending"].includes(s.state));
-  if (next !== key) $("spoken").textContent = s.state === "arrived" ? (s.kind === "picture" ? "A picture arrived" : s.kind === "file" ? "A file arrived: " : "Message arrived: ") + parts.join("") : [...new Set([title, words])].filter(Boolean).join(". ");
-  const plain = parts.length ? parts.map(p => p === null ? " (missing) " : p).join("") : s.picture ? "" : title;
+  if (next !== key) $("spoken").textContent = s.state === "arrived" ? huge ? "A very long message arrived" : (s.kind === "picture" ? "A picture arrived" : s.kind === "file" ? "A file arrived: " : "Message arrived: ") + parts.join("") : [...new Set([title, words])].filter(Boolean).join(". ");
+  const plain = huge ? "" : parts.length ? parts.map(p => p === null ? " (missing) " : p).join("") : s.picture ? "" : title;
   if ($("plain").textContent !== plain) $("plain").textContent = plain;
   key = next;
   ready();
@@ -315,7 +319,9 @@ function plugged(port) {                // a Pico was plugged in, maybe another 
 }
 async function start(port) {
   const mine = ++turn;
+  if (now.state === "problem") show({state: "connecting"});             // a Pico that is stuck takes a few seconds to let go of
   await let_go();
+  if (mine !== turn) return;
   try {
     const known = port ? [] : await Pico.allowed(), only = known.length === 1;
     if (only) port = known[0];
@@ -335,7 +341,7 @@ async function start(port) {
     several ||= (await Pico.allowed()).length > 1;
     if (mine !== turn) return;
     if (job === "send") {
-      show(unsent === null ? {state: "ready"} : {state: "ready", text: `The last ${NAMES[unsent.kind]} was cut off.`, retry: "Send it again"});
+      rest();
       $("typed").focus();
     } else await listen(mine);
   } catch (e) {
@@ -344,17 +350,22 @@ async function start(port) {
     else trouble(e);
   }
 }
+const rest = () => show(unsent === null ? {state: "ready"} : {state: "ready", text: `The last ${NAMES[unsent.kind]} was cut off.`, retry: "Send it again"});
 let awake = null;
+const busy = () => (job === "listen" || now.state === "sending") && pico && !document.hidden;
 async function stay_awake() {                                          // a screen that goes dark would stop the listening, or a long file
-  if (!(job === "listen" || now.state === "sending") || !pico || document.hidden || (awake && !awake.released)) return;
+  if (!busy() || (awake && !awake.released)) return;
   try { awake = await navigator.wakeLock.request("screen"); } catch {}  // not every browser can, and it works without
+  if (!busy()) may_sleep();                                            // it ended meanwhile
 }
 function may_sleep() { if (awake) { awake.release(); awake = null; } }
-async function let_go() {
+let closing = Promise.resolve();
+function let_go() {                                                    // -> once the port is free again
   const p = pico;
   may_sleep();
-  pico = null; lit = false;
-  if (p) await p.close();
+  pico = null; lit = stopping = false;
+  if (p) closing = Promise.all([closing, p.close()]);
+  return closing;
 }
 function trouble(e) {
   if (!(e instanceof PicoProblem)) console.warn(e);
@@ -363,12 +374,13 @@ function trouble(e) {
   if (now.state === "sending") {                                       // it still needs sending
     if (now.item.kind !== "text" || $("typed").value) unsent = now.item; else $("typed").value = now.parts[0];
   }
-  const before = job === "listen" && kept ? still() : {};
-  if (e instanceof PicoProblem) show({...before, state: "problem", text: e.message, retry: "Choose the Pico"});
-  else show({...before, state: "unplugged", text: (before.kind ? "Unplugged. " : "") + STATE.unplugged[1], retry: "Choose the Pico"});
+  const before = job === "listen" && kept ? still() : {}, part = before.kind && kept.state === "partly" ? missing(kept.kind) + " " : "";
+  if (e instanceof PicoProblem) show({...before, state: "problem", text: part + e.message, retry: "Choose the Pico"});
+  else show({...before, state: "unplugged", text: (before.kind ? "Unplugged. " : "") + part + STATE.unplugged[1], retry: "Choose the Pico"});
 }
 const still = () => { const {kind, parts, picture, map, save} = kept; return {kind, parts, picture, map, save}; };       // what came in stays on screen
-function choose(what) { job = what; start(); }
+let visit = 0;                          // goes up when somebody picks Send or Listen, or goes back
+function choose(what) { visit++; job = what; start(); }
 
 // ---- sending
 let number = crypto.getRandomValues(new Uint16Array(1))[0];            // random, so that a restart is not taken for a repeat
@@ -379,8 +391,6 @@ async function send(item) {             // item: {kind, message, parts, picture,
   const mine = turn, p = pico, {kind, message, parts, picture} = item, small = kind === "text";
   note = "";
   try {
-    if (lit) await dark();
-    if (mine !== turn) return;
     item.number ??= number = (number + 1) % 65536;
     unsent = null;
     const all = ow.howMany(message.length, SETTING), look = {item, kind, parts, picture, n: item.number};
@@ -390,8 +400,9 @@ async function send(item) {             // item: {kind, message, parts, picture,
       return performance.now() - from < 2000 || s < 10 ? [] : [s < 90 ? "about " + 10 * Math.round(s / 10) + " s left" : "about " + Math.round(s / 60) + " min left"];
     };
     let sent = 0, us = 0, flashes = 0, last = 0, part = 0;
-    going(part);
+    going(part);                                                        // from here on nothing else can be started
     stay_awake();
+    if (lit || dimming) await dark();
     await sleep(0);
     if (mine !== turn) return;
     for (const b of ow.plan(message, item.number, SETTING, ow.ROUNDS, kind)) {
@@ -411,7 +422,7 @@ async function send(item) {             // item: {kind, message, parts, picture,
   } catch (e) {
     if (mine === turn) trouble(e);
   } finally {
-    stopping = false;
+    if (mine === turn) stopping = false;
     ready();
   }
 }
@@ -441,18 +452,21 @@ async function attach(files) {
   if (!files.length || job !== "send") return;
   if (packing || !can_send()) { say("Wait until this can send again."); return; }
   if (files.length > 1) { say("One at a time, please."); return; }
+  const mine = visit;
   packing = true;
   say("Getting it ready");
   let item = null, wrong = "";
   await sleep(20);                                                      // so that the words above are on the screen
   try { item = await pack(files[0]); } catch (e) { wrong = e instanceof PicoProblem ? e.message : "That file could not be read. Choose it again, or another one."; }
   packing = false;
+  if (mine !== visit) { ready(); return; }                              // they left: it must not be sent by itself later
   say(wrong);
-  if (!item || job !== "send") return;
+  if (!item) return;
   if (can_send()) send(item); else unsent = item;                       // unplugged meanwhile
 }
-let holding = Promise.resolve();
+let holding = Promise.resolve(), dimming = null;       // dimming: while it is being turned off
 function light() {
+  if (lit || dimming) return;
   const mine = turn, p = pico;
   lit = true;
   show({state: "lit"});
@@ -460,10 +474,9 @@ function light() {
     try { while (lit && mine === turn) await p.hold(); } catch (e) { if (mine === turn) trouble(e); }
   })();
 }
-async function dark() {                                                // it goes off by itself once it is not kept on
+function dark() {                                                      // it goes off by itself once it is not kept on
   lit = false;
-  await holding;
-  await sleep(250);
+  return dimming ||= holding.then(() => sleep(250)).then(() => { dimming = null; });
 }
 
 // ---- listening
@@ -481,6 +494,7 @@ function background() {
   }
   const ear = new ow.Listener((data, s) => {
     const m = {done: true, s, kind: s.kind, number: s.number, parts: []}, size = data.length / s.blocks;
+    clearTimeout(later);
     if (s.kind === "text") m.parts = [new TextDecoder("utf-8", {ignoreBOM: true}).decode(data) || " "];
     else if (s.kind === "picture") {
       const got = Number.isInteger(size) && pic.draw(new Map(Array.from({length: s.blocks}, (_, i) => [i, data.subarray(i * size, (i + 1) * size)])), s.blocks);
@@ -491,8 +505,9 @@ function background() {
     const [, total, parts, kind] = now;
     clearTimeout(later);
     later = 0;
-    if (kind !== "text" && parts.size === total) return;               // all there, so the whole of it comes next
-    const wait = kind === "text" ? 0 : drawn + OFTEN - performance.now();
+    const short = kind === "text" && total < OFTEN;
+    if (!short && parts.size === total) return;                        // all there, so the whole of it comes next
+    const wait = short ? 0 : drawn + (kind === "text" ? total : OFTEN) - performance.now();        // a longer text takes longer to show
     if (wait > 0) later = setTimeout(look, wait, ...now); else look(...now);
   });
   let bursts = 0, read = 0;
@@ -511,7 +526,7 @@ async function listen(mine) {
   ear.postMessage(["lost"]);
   let volts = 0, bright = 0, heard = -1e9, bad = 0;       // bad: bursts in a row that could not be read
   const waiting = () => show({...kept && still(), state: "waiting", bits: ["Sensor " + volts.toFixed(2) + " V"],
-    text: bad >= 3 ? "Light is arriving, but too weak or too shaky to read. Aim again." : kept ? "Waiting for the next message" : ""});
+    text: bad >= 3 ? "Light is arriving, but too weak or too shaky to read. Aim again." : !kept ? "" : kept.state === "partly" ? missing(kept.kind) : "Waiting for the next message"});
   ear.onerror = e => { if (mine === turn) trouble(new PicoProblem("This page could not start reading. Reload it, then press Listen again. (" + e.message + ")")); };
   ear.onmessage = ({data: m}) => {
     if (mine !== turn) return;
@@ -535,6 +550,7 @@ async function listen(mine) {
   await pico.listen((kind, value) => {
     if (kind !== "volts") { ear.postMessage([kind, value]); return; }
     volts = value;
+    if (performance.now() - heard > 5000) bad = 0;                     // that light is gone
     bright = volts >= LIT && performance.now() - heard > 1000 ? bright + 1 : 0;       // light that is no message
     if (bright >= 3) show({state: "aiming", volts, text: volts >= AIMED ? "Aimed. Turn the laser off on the other computer, then send." : "Not aimed yet. Move the laser until this is above 3 V."});
     else if (["waiting", "aiming"].includes(now.state)) waiting();
@@ -550,25 +566,34 @@ async function listen(mine) {
 // ---- buttons
 $("sender").onclick = () => choose("send");
 $("listener").onclick = () => choose("listen");
-$("again").onclick = async () => {
+// The second click of a double click is not meant for what the button has become after the first
+$("again").onclick = async e => {
+  if (e.detail > 1) return;
   if (now.state === "sending") { stopping = true; ready(); return; }
   if (["sent", "stopped"].includes(now.state) || unsent !== null && now.state === "ready") { send(unsent ?? now.item); return; }
   try { await start(await Pico.choose()); } catch (e) { if (e.name !== "NotFoundError") trouble(e); }
 };
-$("back").onclick = async () => { turn++; job = kept = null; await let_go(); if (ear) ear.terminate(); ear = last = unsent = null; note = ""; show({state: "home"}); };
+$("back").onclick = async () => {
+  const mine = ++turn;
+  visit++;
+  if (ear) ear.terminate();
+  job = kept = ear = last = unsent = null; note = "";
+  await let_go();
+  if (mine === turn) show({state: "home"});
+};
 let blinking = false;
 $("blink").onclick = async () => {
   const mine = turn;
   if (blinking) return;
   blinking = true;
-  try { await pico.blink(); } catch (e) { if (mine === turn) trouble(e); }
-  blinking = false;
+  try { await pico.blink(); } catch (e) { if (mine === turn) trouble(e); } finally { blinking = false; }
 };
-$("laser").onclick = async () => {
+$("laser").onclick = async e => {
+  if (e?.detail > 1 || dimming) return;
   if (!lit) { light(); return; }
   const mine = turn;
   await dark();
-  if (mine === turn) show({state: "ready"});
+  if (mine === turn && now.state === "lit") rest();
 };
 $("typed").oninput = () => { if (!packing) note = ""; ready(); };
 $("typed").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); document.forms[0].requestSubmit(); } };

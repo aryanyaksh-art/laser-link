@@ -68,6 +68,14 @@ class Tab {
   shows(words) { return this.until("$('message').textContent", eval(`x => x === ${JSON.stringify(words)}`)); }
   state(s) { return this.until("now.state", eval(`x => x === ${JSON.stringify(s)}`)); }
   press(id) { return this.get(`$(${JSON.stringify(id)}).click()`); }
+  // a real mouse, so that the browser itself decides what a double click is
+  async click(id, times = 1, gap = 100) {
+    const [x, y] = await this.get(`(r => [r.x + r.width / 2, r.y + r.height / 2])($(${JSON.stringify(id)}).getBoundingClientRect())`);
+    for (let n = 1; n <= times; n++) {
+      for (const type of ["mousePressed", "mouseReleased"]) await this.call("Input.dispatchMouseEvent", {type, x, y, button: "left", clickCount: n});
+      if (n < times) await sleep(gap);
+    }
+  }
   async send(words) {
     await this.until("now.state", x => ["ready", "sent", "lit"].includes(x));
     await this.get(`$("typed").value = ${JSON.stringify(words)}; $("typed").oninput(); $("send").click()`);
@@ -167,6 +175,88 @@ const tests = {
       await sender.press("laser"); await sender.state("lit");
       await sender.send("sent with the laser still on"); await listener.shows("sent with the laser still on"); await sender.state("sent");
     },
+    async "a double click never leaves the laser on, and never undoes what the first click did"() {
+      for (const gap of [0, 60, 200]) {
+        await sender.press("laser"); await sender.state("lit"); await sleep(300);
+        await sender.click("laser", 2, gap);
+        await sender.state("ready"); await sleep(600);
+        assert.deepEqual([await sender.get("[now.state, lit, $('laser').textContent]"), air.volts()], [["ready", false, "Turn laser on"], 10], `${gap} ms apart`);
+      }
+      await sender.get("attach([new File([new Uint8Array(60000)], 'big.bin')])"); await sender.until("$('line').textContent", x => /KB[2-9]% sent/.test(x));
+      await sender.click("again", 2, 150); await sleep(500);
+      assert.equal(await sender.get("now.state"), "stopped");
+      await sender.click("again", 2, 150); await sleep(500);
+      assert.equal(await sender.get("now.state"), "sending");
+      await sender.press("again"); await sender.state("stopped");
+      await sender.press("back"); await sender.press("sender"); await sender.state("ready");
+      await listener.press("back"); await listener.press("listener"); await listener.state("waiting");
+    },
+    async "sending with the laser still on: nothing done meanwhile gets in the way"() {
+      for (const after of [0, 50, 200]) {
+        await sender.press("laser"); await sender.state("lit"); await sleep(300);
+        await sender.send("first " + after); await sleep(after);
+        await sender.press("laser");
+        await sender.get("$('typed').value = 'too soon', $('typed').oninput(), $('send').click()");
+        await listener.shows("first " + after); await sender.state("sent"); await sleep(400);
+        assert.deepEqual([await sender.get("[lit, $('typed').value]"), air.volts()], [[false, "too soon"], 10]);
+        await sender.send("second " + after); await listener.shows("second " + after); await sender.state("sent");
+      }
+      await sender.press("laser"); await sender.state("lit"); await sleep(300);
+      await sender.send("pulled out at once"); await sender.get("unplug()"); await sender.state("unplugged");
+      assert.equal(await sender.get("$('typed').value"), "pulled out at once");
+      await sender.get("$('typed').value = '', plug()"); await sender.state("ready");
+    },
+    async "blinking again and again does not stop what comes after it"() {
+      await sender.press("blink"); await sleep(300); await sender.press("blink"); await sleep(300);
+      await sender.get("attach([new File([new Uint8Array(60000)], 'big.bin')])");
+      await sleep(5500);
+      assert.equal(await sender.get("now.state"), "sending");
+      await sender.press("again"); await sender.state("stopped");
+      await sender.press("blink"); await sleep(200); await sender.press("laser"); await sleep(4500);
+      assert.equal(await sender.get("now.state"), "lit");
+      await sender.press("laser"); await sender.state("ready");
+      await listener.press("back"); await listener.press("listener"); await listener.state("waiting");
+    },
+    async "what is not complete stays marked, whatever happens next"() {
+      const from = air.sent;
+      air.card = n => n - from > 20;
+      await sender.get("photo(900, 700).then(f => attach([f]))"); await listener.until("now.state + now.kind", x => x === "partlypicture", 30); await sender.state("sent");
+      air.card = () => false;
+      const part = async state => { await listener.state(state); assert.match(await listener.get("$('line').textContent"), /[Pp]art of the picture/, state); };
+      await sender.press("laser"); await listener.state("aiming"); await sender.press("laser"); await part("waiting");
+      await listener.get("unplug()"); await part("unplugged"); await listener.get("plug()"); await part("waiting");
+      await sender.get("unsent = now.item ?? null, 0");
+    },
+    async "what was cut off is still offered after aiming, and a picked file is dropped with Change"() {
+      await sender.get("window.item = {kind: 'file', message: pic.fileMessage('a.bin', new Uint8Array(40000)), parts: ['a.bin'], size: 40000}, send(item), 0"); await sender.until("$('line').textContent", x => /KB[2-9]% sent/.test(x));
+      await sender.get("unplug()"); await sender.state("unplugged"); await sender.get("plug()"); await sender.state("ready");
+      await sender.press("laser"); await sender.state("lit"); await sleep(200); await sender.press("laser"); await sender.state("ready");
+      assert.equal(await sender.get("$('again').textContent"), "Send it again");
+      await sender.get("window.usual_pack = pack, pack = async f => { await sleep(700); return usual_pack(f); }, attach([new File(['x'], 'left.txt')]), 0");
+      await sender.press("back"); await sender.press("sender"); await sender.state("ready");
+      const from = air.sent;
+      await sleep(1200);
+      assert.deepEqual([await sender.get("[now.state, packing, $('over').textContent]"), air.sent], [["ready", false, ""], from]);
+      await sender.get("pack = usual_pack, 0");
+      await listener.press("back"); await listener.press("listener"); await listener.state("waiting");
+    },
+    async "a Pico that stopped answering can be chosen again at once"() {
+      wires.listener.mode = "silent"; await sleep(100);
+      await listener.until("now.state", x => x === "problem", 15);
+      wires.listener.mode = ""; await listener.press("again"); await listener.until("now.state", x => x === "waiting", 20);
+      assert.equal(await listener.get("now.state"), "waiting");
+    },
+    async "light that cannot be read is forgotten once it is gone"() {
+      await listener.get("ear.onmessage({data: {read: false}}), ear.onmessage({data: {read: false}}), ear.onmessage({data: {read: false}}), 0");
+      await listener.until("$('line').textContent", x => /too weak/.test(x));
+      await listener.until("$('line').textContent", x => !/too weak/.test(x), 10);
+    },
+    async "a very long text does not stop the page"() {
+      const took = await listener.get("(() => { const t = performance.now(); show({state: 'arrived', n: 999, kind: 'text', parts: ['many words '.repeat(50000)], text: 'x'}); return performance.now() - t; })()");
+      assert.ok(took < 1500, took + " ms");
+      assert.equal(await listener.get("$('message').textContent.length"), 550000);
+      await listener.press("back"); await listener.press("listener"); await listener.state("waiting");
+    },
     async "5% of flashes lost, in a shakier beam"() {
       Object.assign(air, {loss: 0.05, wobble: 0.08});
       for (const words of [TEXT, "short", TEXT.slice(5, 700)]) { await sender.send(words); await listener.shows(words); await sender.state("sent"); }
@@ -180,6 +270,22 @@ const tests = {
       }
       air.wobble = 0.03;
       await sender.get("ow.plan = usual, 0");
+    },
+    async "auto, chosen in the address: the fast try is lost, and the spare parts at the safe setting bring all of it"() {
+      const t = await Tab.open("sender", "", PAGE);
+      await t.call("Page.navigate", {url: pathToFileURL(PAGE).href + "?setting=auto"});
+      await t.until("location.search + (typeof SETTING === 'undefined' ? '' : SETTING)", x => x === "?setting=autoauto");
+      await sender.press("back"); await sender.shows("Laser Link");
+      await t.press("sender"); await t.state("ready");
+      const from = air.sent, [fast, all] = await t.get("(b => [b.findLastIndex(x => x.pulses.some(p => p.some(y => y % 1))) + 1, b.length])([...ow.plan(pic.fileMessage('auto.bin', new Uint8Array(12000)), 0, SETTING, ow.ROUNDS, 'file')])");
+      assert.ok(fast > 8 && all > 2 * fast, `${fast} of ${all} are fast`);
+      air.card = n => n - from < fast;
+      await t.get("window.bytes = crypto.getRandomValues(new Uint8Array(12000)), attach([new File([bytes], 'auto.bin')])");
+      await t.state("sent"); await listener.until("now.state + now.kind", x => x === "arrivedfile", 30);
+      air.card = () => false;
+      assert.ok(await listener.get("[...now.save.data].join()") === await t.get("bytes.join()"), "the same bytes");
+      await t.press("back"); await t.shows("Laser Link");
+      await sender.press("sender"); await sender.state("ready");
     },
     async "a card in the beam part of the time: the gaps show, and sending again fills them"() {
       const from = air.sent, all = (await sender.get(`ow.howMany(new TextEncoder().encode(${JSON.stringify(TEXT)}).length)`)) / 3;
@@ -476,6 +582,10 @@ const tests = {
       server = await serve(port);
       await t.call("Page.navigate", {url: `http://127.0.0.1:${port}/`});
       await t.until("!!document.getElementById('newer')", x => x);
+      // one file of the next version cannot be had: then all of them stay as they were
+      fs.appendFileSync(path.join(site, "index.html"), "<i id=newest></i>"); fs.renameSync(path.join(site, "pico.js"), path.join(site, "gone.js"));
+      await t.call("Page.navigate", {url: `http://127.0.0.1:${port}/?half`});
+      await t.until("location.search + !!document.getElementById('newest') + now.state", x => x === "?halffalsehome");
       await stop();
       await t.call("Page.navigate", {url: `http://127.0.0.1:${port}/?again`});
       await t.until("location.search + !!document.getElementById('newer') + now.state", x => x === "?againtruehome");

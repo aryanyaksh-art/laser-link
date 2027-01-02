@@ -113,5 +113,8 @@ One more message failed just as the card was coming out. So the message travels 
 - If a Pico is unplugged, the page carries on when it is back, and no words are lost. If more was lost than the spare parts can fill, **Send again** fills in only what is missing.
 - It sends pictures and files too. A picture fills in as it arrives, and what is missing stays dark. A file can only be saved, and only once all of it is there.
 - It makes the same bursts as the Python at all five settings, and reads 250 damaged ones the same way. Messages, a picture and a file went from one browser window to another through two emulated Picos with 2% of flashes lost. [Details](tests/RESULTS.md#the-browser-page).
+- Added `auto`, and made reading faster: it keeps up with the light at every setting.
+- A separate AI agent reviewed the page and found 11 faults. The worst: a double click on "Turn laser off" left the laser on. All are fixed and tested.
+- Every error now says what to do next. Closing the page turns the laser off.
 - Not yet run on the real Picos.
 - Looked into the Pico carrying the page itself, as a USB drive. That needs specially built firmware and wipes the Pico, so the page stays a folder.
