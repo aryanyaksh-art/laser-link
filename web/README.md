@@ -30,6 +30,7 @@ One page that sends or receives messages, pictures and files with a Laser Link P
 | `This computer has more than one Pico` | After a replug the browser can't tell them apart. Press **Choose the Pico** |
 | The laser does not turn on | This page may have the listening Pico. Press **Blink** to check, and **Change** to pick again |
 | `This Pico has old Laser Link files` or `no Laser Link program` | Copy `laser_link.py` and `main.py` to it, as in the [build guide](../docs/build-guide.md#set-up-once) |
+| `too old for this speed setting` | `faster` and `fastest` need the newest two files on the Pico. Copy them, or take `?setting=` out of the address |
 | `Unplugged` | Plug it back in. The page carries on by itself. Your words are still there, and so is what had arrived |
 | Dots in the message, dark parts in a picture, dark squares for a file, or nothing arrives | Something was in the beam. Press **Send again**: only the missing parts are filled in |
 | `Too big` | A file can be up to 1 MB. Pictures of any size are made to fit |
@@ -54,7 +55,7 @@ These are the published versions. We ran it in Chrome and Edge on Windows.
 | File | What it does |
 |---|---|
 | `index.html` | The page |
-| `pico.js` | Talks to the Pico. The only file that knows its commands |
+| `pico.js` | Talks to the Pico. The only file that knows [its commands](../docs/pico-protocol.md) |
 | `oneway.js` | Turns a message into bursts, and bursts back into a message. Same as `software/oneway.py` |
 | `picture.js` | Cuts pictures and files into pieces that each work alone, and puts them together. Same as `software/picture.py` |
 | `offline.js` | Keeps the page working without internet, if it was opened from a web address |

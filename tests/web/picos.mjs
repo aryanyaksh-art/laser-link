@@ -50,7 +50,7 @@ function pretend(air, say, w) {
       else if (line === "B") { w.blinks = (w.blinks || 0) + 1; say("B"); }
       else if (line[0] === "T") {
         const b = Buffer.from(line.slice(5), "base64");
-        if (!"012".includes(line[1]) || b.length !== 4 * parseInt(line.slice(2, 5), 16)) { say("E part of the burst is missing"); continue; }
+        if (!(w.version === 3 ? "0" : "012").includes(line[1]) || b.length !== 4 * parseInt(line.slice(2, 5), 16)) { say("E part of the burst is missing"); continue; }
         setTimeout(() => say("T"), air.shine(Array.from({length: b.length / 4}, (_, i) => b.readUInt32LE(4 * i)), 0.2 / 2 ** line[1]));
       } else if (line[0] === "S") { air.lit = performance.now() + 220; setTimeout(() => say("RAAAAAA=="), 15); }
       else if (line === "L") {
@@ -74,8 +74,11 @@ export async function picos(tcp) {
   }
   const server = http.createServer(async (q, r) => {
     r.setHeader("Access-Control-Allow-Origin", "*");
-    const w = wires[q.url.slice(1)];
-    if (!w) { r.statusCode = 404; r.end(); } else if (q.method === "POST") {
+    const [name, id] = q.url.slice(1).split("?"), w = wires[name];
+    if (!w) { r.statusCode = 404; r.end(); } else if (q.method === "POST" && id) {
+      if (w.page && w.id === id) { w.page.end(); w.page = null; }       // closed. The browser can take 5 s to let go of the connection by itself
+      r.end();
+    } else if (q.method === "POST") {
       const all = [];
       for await (const b of q) all.push(b);
       w.type(Buffer.concat(all).toString("latin1"));
@@ -83,7 +86,7 @@ export async function picos(tcp) {
     } else if (w.page) {
       r.statusCode = 409; r.end();                      // one program at a time, as on a real port
     } else {
-      w.page = r;
+      w.page = r; w.id = id;
       r.flushHeaders();
       q.on("close", () => { if (w.page === r) w.page = null; });
     }
@@ -111,13 +114,14 @@ export function webSerial(url, own, known, slow) {
       setSignals: async () => {},
       async open({baudRate}) {
         if (!baudRate || port.readable) throw new DOMException("open", "InvalidStateError");
-        const stop = new AbortController(), r = await fetch(url + name, {signal: stop.signal});
+        const stop = new AbortController(), mine = url + name + "?" + Math.random(), r = await fetch(mine, {signal: stop.signal});
+        const shut = () => { stop.abort(); fetch(mine, {method: "POST"}).catch(() => {}); };
         if (!r.ok || !port.plugged) throw new DOMException("Failed to open serial port.", "NetworkError");
         const body = r.body.getReader();
         port.readable = new ReadableStream({
-          start(c) { cut = () => { port.readable = port.writable = null; stop.abort(); c.error(lost()); }; },
+          start(c) { cut = () => { port.readable = port.writable = null; shut(); c.error(lost()); }; },
           async pull(c) { try { const {value, done} = await body.read(); if (done) c.close(); else c.enqueue(value); } catch {} },
-          cancel() { stop.abort(); },
+          cancel() { shut(); },
         });
         port.writable = new WritableStream({async write(b) { if (!port.plugged) throw lost(); if (window.stuck) await new Promise(() => {}); await fetch(url + name, {method: "POST", body: b}); }});
       },

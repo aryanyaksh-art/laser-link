@@ -1,4 +1,4 @@
-// The only file that knows how to talk to the Pico. What it sends and gets back is written down in software/pico/main.py.
+// The only file that knows how to talk to the Pico. What it sends and gets back is written down in docs/pico-protocol.md.
 const PICO = {filters: [{usbVendorId: 0x2E8A}]};        // Raspberry Pi
 const sleep = ms => new Promise(done => setTimeout(done, ms));
 
@@ -32,8 +32,8 @@ class Pico {
     this.reading = this.read();
     try {
       await this.wake();
-      const version = +await this.ask("N\n", "N", 3000).catch(e => { if (e instanceof PicoProblem) return 0; throw e; });
-      if (!(version >= 4)) throw new PicoProblem("This Pico has old Laser Link files. Copy the two newest ones to it.");
+      this.version = +await this.ask("N\n", "N", 3000).catch(e => { if (e instanceof PicoProblem) return 0; throw e; });
+      if (!(this.version >= 3)) throw new PicoProblem("This Pico has old Laser Link files. Copy the two newest ones to it.");
     } catch (e) {
       await this.close();
       throw e;
@@ -144,6 +144,7 @@ class Pico {
   // pulses: [on, period] in ticks, also halves and quarters. Returns when the burst is on its way
   transmit(pulses) {
     const halvings = [0, 1, 2].find(h => pulses.every(p => p.every(x => Number.isInteger(x * 2 ** h))));
+    if (halvings && this.version < 4) throw new PicoProblem("The files on this Pico are too old for this speed setting. Copy the two newest ones to it, or open the page without ?setting in its address.");
     pulses = pulses.map(p => p.map(x => x * 2 ** halvings));          // the Pico's own ticks, halved that often
     const words = new Uint8Array(4 * pulses.length), view = new DataView(words.buffer);
     pulses.forEach(([on, period], i) => view.setUint32(4 * i, (period - on - 4) * 65536 + on - 3, true));       // as pulse_words() in link.py

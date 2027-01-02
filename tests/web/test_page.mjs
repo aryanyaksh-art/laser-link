@@ -402,11 +402,23 @@ const tests = {
       await sender.send("still the right way round"); await t.shows("still the right way round"); await sender.state("sent");
       await t.press("back"); await t.shows("Laser Link"); await listener.press("listener"); await listener.state("waiting");
     },
-    async "a Pico with old files: the page says so"() {
+    async "a Pico with old files: the page says so, and one from before the finest settings still does the others"() {
       await sender.press("back"); wires.sender.version = 1; await sender.press("sender");
       await sender.until("$('line').textContent", x => /old Laser Link files/.test(x));
-      wires.sender.version = 3; await sender.get("plug()"); await sender.state("connecting");
+      wires.sender.version = 2; await sender.get("plug()"); await sender.state("connecting");
       await sender.until("now.state + $('line').textContent", x => /^problem.*old Laser Link files/.test(x));
+      wires.sender.version = wires.listener.version = 3;
+      await listener.get("unplug(), plug()"); await listener.state("waiting");
+      await sender.get("unplug(), plug()"); await sender.shows("Ready to send");
+      for (const s of ["safe", "quick", "fast", "faster"]) {
+        await sender.get(`window.usual = window.usual || ow.plan, ow.plan = (m, n, _, ...more) => usual(m, n, "${s}", ...more), 0`);
+        await sender.send("older files, " + s);
+        if (s !== "faster") { await listener.shows("older files, " + s); await sender.state("sent"); }
+      }
+      await sender.until("$('line').textContent", x => /too old for this speed setting/.test(x));
+      assert.equal(await sender.get("$('typed').value"), "older files, faster");
+      await sender.get("ow.plan = usual, $('typed').value = '', 0");
+      wires.listener.version = 4;
       wires.sender.version = 4; await sender.get("unplug(), plug()"); await sender.shows("Ready to send");
     },
     async "swapping jobs"() {
