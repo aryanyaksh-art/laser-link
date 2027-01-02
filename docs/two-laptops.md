@@ -168,7 +168,7 @@ python distance.py listen --note "room light, no film"
 
 With both Picos on one laptop, run only `python distance.py both`.
 
-Each distance is saved in `measurements/` with its raw recording, and the chart is `measurements/distance.png`. `python distance.py again` works everything out again from the raw recordings, so anyone can check it.
+Each distance is saved in `measurements/` with its raw recording, and the chart is `measurements/distance.png`. Ctrl+C halfway keeps what was recorded, and a later run adds to the chart. `python distance.py again` works everything out again from the raw recordings, so anyone can check it.
 
 ## If something is wrong
 
