@@ -4,6 +4,7 @@ import os
 import tempfile
 import types
 from concurrent.futures import ProcessPoolExecutor
+from unittest import mock
 
 import numpy as np
 
@@ -196,7 +197,7 @@ def test_shorter_flashes():
     """compare_codes.py --shortest: both codes work with flashes shorter than the laser is rated for, and 10 us comes back afterwards.
     5 us is recorded at 12.5 MHz, so a bit of on-off keying lasts 62.5 samples. Flashes of 2.4 us were once too short to be seen"""
     a = types.SimpleNamespace(shortest=[5, 2.4], rounds=3, demo=True, port=None, note="")
-    with tempfile.TemporaryDirectory() as folder:
+    with tempfile.TemporaryDirectory() as folder, mock.patch("time.strftime", return_value="2027-01-02_120000"):        # both end in the same second
         for us, tally in compare_codes.shorter(Demo(0, 0.014, seed=1), a, folder):
             assert all(t["share"] == 1 and not t["wrong"] for t in tally.values()), (us, tally)
             assert abs(tally["on-off keying"]["kbps"] * us / 887 - 1) < 0.01, (us, tally)

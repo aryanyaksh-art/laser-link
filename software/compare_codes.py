@@ -8,6 +8,7 @@ They take turns, so a drifting beam affects both. Results go to a new file in
 ../measurements, with a few raw recordings, so anyone can check them later.
 """
 import argparse
+import itertools
 import json
 import os
 import time
@@ -106,7 +107,8 @@ def show(tally):
 def save(a, tally, raw, extra, folder=None):
     folder = folder or os.path.join(HERE, "..", "measurements")
     os.makedirs(folder, exist_ok=True)
-    name = os.path.join(folder, time.strftime("%Y-%m-%d_%H%M%S") + ("_demo" if a.demo else ""))
+    start = os.path.join(folder, time.strftime("%Y-%m-%d_%H%M%S") + ("_demo" if a.demo else ""))
+    name = next(n for n in itertools.chain([start], (f"{start}_{i}" for i in itertools.count(2))) if not os.path.exists(n + ".json"))    # two can end in the same second
     with open(name + ".json", "x") as f:
         json.dump(dict(when=time.strftime("%Y-%m-%d %H:%M"), simulated=a.demo or "://" in (a.port or ""), note=a.note, rounds=a.rounds, **extra, results=tally), f, indent=1)
     np.savez_compressed(name + ".npz", **raw)
