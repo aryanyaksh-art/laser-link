@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [test_codec.py, test_link.py, test_edgecode.py, test_finer.py, test_check_parts.py, test_dashboard.py, test_receiver_page.py, test_oneway.py, test_spare.py, test_picture.py, test_station.py, test_distance.py]
+        suite: [test_codec.py, test_link.py, test_edgecode.py, test_finer.py, test_check_parts.py, test_dashboard.py, test_receiver_page.py, test_oneway.py, test_spare.py, test_picture.py, test_station.py, test_distance.py, test_light_format.py, test_put_program.py]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

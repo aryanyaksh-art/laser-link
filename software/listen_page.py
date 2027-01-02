@@ -89,7 +89,7 @@ class ListenPage(station.Station):
         kind, self.number, self.behind = st["kind"], None, None
         photo = None
         new = {"state": "arrived", "share": 1, "kind": kind, "whole": kind != "text",
-               "stats": {"bytes": len(data), "blocks": st["blocks"], "ppm": st["clock"] * 1e6, "count": len(self.ear.done)}}
+               "stats": {"bytes": len(data), "blocks": st["blocks"], "ppm": st["clock"] * 1e6, "count": self.ear.stats["messages"]}}
         if kind == "text":
             new["parts"] = [data.decode("utf-8", "replace")]
         elif kind == "picture":

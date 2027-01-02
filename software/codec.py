@@ -164,7 +164,8 @@ def second_choice(open_with, doubts):
 
 
 _LOSS = -log(0.02)                  # cost of believing a flash was lost
-_FALSE = -log(0.02)                 # cost of believing a flash was false
+_FALSE = 5.0                        # cost of believing a flash was false. It must be more than log(64), what a gap costs,
+                                    # or a whole block of short gaps looks like false flashes
 _JUMP = 45.0                        # cost of losing our place completely
 MOST = 8                            # most sent gaps one seen gap can cover (7 flashes lost in a row)
 SPLIT = 3                           # most seen gaps one sent gap can be split into

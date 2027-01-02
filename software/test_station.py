@@ -380,6 +380,15 @@ def test_closing_the_page_stops_the_light():
         assert b.mouth.bursts < 0.7 * oneway.count(60000)
 
 
+def test_stopping_is_not_called_sent():
+    with Both() as b:
+        attach(b.typing, "a.bin", os.urandom(60000))
+        b.typing.wait(lambda s: s["state"] == "sending" and s["share"] > 0.02)
+        assert b.typing.ask("/stop")[0] == 204
+        s = b.typing.wait(lambda s: s["state"] == "cut")
+        assert s["stats"]["rounds"] is None, "the page would say that all the spare parts were sent"
+
+
 def test_files_arrive_exactly():
     with Both() as b:
         for name, data, want in (("notes.txt", b"plain words", "notes.txt"), ("../../evil\\..\\x.bin", os.urandom(3000), "x.bin"), ("con.txt", b"\0" * 1000, "_con.txt"),

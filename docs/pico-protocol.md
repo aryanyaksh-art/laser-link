@@ -6,7 +6,7 @@ Over the Pico's USB serial port, in lines of text. The Pico's side is [`main.py`
 
 - The laptop ends each line with `\n`. The Pico ends its lines with `\r\n`.
 - Send one command, then wait for its reply. The reply starts with the same letter as the command, except `S`, which answers `R`.
-- `E <reason>` instead means it could not do it. Nothing was sent.
+- `E <reason>` instead means it could not do it. Nothing was sent, except with `E recording did not finish`, where the light did go out.
 - On opening the port, send `\n?\n` and wait for `READY`. Throw away everything before it. Any line that ends in `?` gets this answer, even one that starts with half an old command.
 - Numbers inside commands are hexadecimal, with a fixed number of digits.
 

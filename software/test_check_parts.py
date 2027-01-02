@@ -3,6 +3,7 @@ import contextlib
 import io
 import queue
 import sys
+import time
 import types
 
 import numpy as np
@@ -139,6 +140,9 @@ class Ear:
             except queue.Empty:
                 yield "volts", self.v
 
+    def transmit(self, pulses):
+        """This board has no laser"""
+
 
 class Mouth:
     def __init__(self, ear):
@@ -146,6 +150,12 @@ class Mouth:
 
     def transmit(self, pulses):
         self.ear.light.put(pulses)
+
+    def listen(self):
+        """This board has no sensor"""
+        while True:
+            time.sleep(0.003)
+            yield "volts", 0.0
 
 
 def test_two_picos():
@@ -163,6 +173,9 @@ def test_two_picos():
         got = cp.pair(cp.Pair(Mouth(ear), ear), said.append)
         assert got == want, (want, got, said)
         assert cp.TITLE[want] in said[-1] or want == "pass" and "works here" in " ".join(said), said
+        assert "mixed up" not in " ".join(said)
+    ear, said = Ear(ppm=60, wobble=0.02), []
+    assert cp.pair(cp.Pair(ear, Mouth(ear)), said.append) == "pass" and "mixed up" in said[0], said
 
 
 def test_sender_board():

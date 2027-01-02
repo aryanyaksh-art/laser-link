@@ -1,6 +1,6 @@
 # Two Picos, two laptops
 
-One laptop sends, the other receives, and only light goes between them. Each laptop has its own Pico and shows its own page.
+One laptop sends, the other receives, and only light goes between them. Each laptop has its own Pico and shows its own page. Doing it for the first time? Follow the [hardware day checklist](hardware-day.md).
 
 | | Sender | Receiver |
 |---|---|---|
@@ -12,7 +12,13 @@ One laptop sends, the other receives, and only light goes between them. Each lap
 
 ## 1. Put our program on both Picos
 
-Both Picos get the same two files: `software/pico/laser_link.py` and `software/pico/main.py`. The sender's board is [step 6 of the build guide](build-guide.md#6-sender-board). Follow [Set up once](build-guide.md#set-up-once) for each of them, with only that Pico plugged in. **A Pico that had our program before needs both files copied again.**
+The sender's board is [step 6 of the build guide](build-guide.md#6-sender-board). A new Pico needs MicroPython first, as in [Set up once](build-guide.md#set-up-once). Then plug in both and run this in the `software` folder:
+
+```powershell
+python put_program.py
+```
+
+Both Picos get the same two files. **A Pico that had our program before needs this again.** It should end with `Every Pico is ready`.
 
 Put a piece of tape on each Pico: SENDER and RECEIVER.
 
@@ -84,7 +90,7 @@ Next time, open Terminal in the same folder and run only `source .venv/bin/activ
 3. Move the laser until the receiving page shows more than 3 V and says `Aimed`. Press **Turn laser off**.
 4. Type a message and press Enter.
 
-The sender can't know whether a message arrived. So after each one it sends twice as many spare parts, and any spare can stand in for any part that is missing. If the receiving page still says a part is missing, press **Send again**: the parts it already has are kept.
+The sender can't know whether a message arrived. So after each one it sends twice as many spare parts, and any spare can stand in for any part that is missing. If the receiving page still says a part is missing, press **Send again**: the parts it already has are kept. With `--setting auto`, all of it goes out at `safe` then.
 
 Spare parts use the same light as sending everything 3 times, and work far better. **Simulated, not measured**, 1,000 pictures of 60 KB each:
 
@@ -116,7 +122,7 @@ The sender uses the `safe` speed unless you choose another. The receiver notices
 
 These numbers are **simulated, not measured**. With the spare parts, the laser works 3 times as long, but a message is there as soon as enough of it has arrived. The distance test below shows which settings your beam can take.
 
-The laptop reads each burst faster than the light brings it, so the page keeps up at every setting. Timed on our laptop with simulated bursts, at the wobble limit of each setting: 15 of 21 ms at `safe`, 7 to 10 of 14 ms at `quick`, `fast` and `faster`, and 13 of 13 ms at `fastest`. With 2% of the flashes lost, only `fastest` falls behind (22 of 14 ms). Then it catches up afterwards and nothing is lost.
+The laptop reads each burst faster than the light brings it, so the page keeps up at every setting. Timed on our laptop with simulated bursts, at the wobble limit of each setting: 9 of 21 ms at `safe`, and 5 to 8 of 16 ms at the others. With 2% of the flashes lost, `faster` and `fastest` fall a little behind (17 to 18 of 16 ms). Then they catch up afterwards and nothing is lost. The first burst after the training takes about 120 ms, because the laptop then works out how the laser switches.
 
 ```powershell
 python send_page.py --setting fast
@@ -127,9 +133,11 @@ python send_page.py --setting fast
 | Beam | `safe` is done after | `auto` is done after |
 |---|---|---|
 | Steady, 14 to 18 ns of wobble, as on our short test link | 850 ms | 546 ms |
-| The same, 1 in 3 bursts lost | 1,341 ms | 1,026 ms |
+| The same, 1 in 3 bursts lost | 1,337 ms | 1,032 ms |
 | Unsteady, 60 to 150 ns | 850 ms | 1,398 ms |
-| 150 ns, and half of the bursts lost | 1,742 ms, all 76 arrive | 2,215 ms, 14 of 18 arrive |
+| 150 ns, and half of the bursts lost | 1,735 ms, 30 of 30 arrive | 2,242 ms, 25 of 30 arrive |
+
+Every row is 30 messages. In the others all of them arrived.
 
 So `safe` stays the normal setting. To run this yourself: `python compare_auto.py`.
 
@@ -168,7 +176,8 @@ Each distance is saved in `measurements/` with its raw recording, and the chart 
 |---|---|
 | `Plug the Pico in` | Another USB cable. Some only charge |
 | `Another program is using` | Close Thonny, or any other page or check that uses this Pico |
-| `This Pico has old files` | Copy both files to it again, as in part 1 |
+| `This Pico has old files` | Run `python put_program.py`, as in part 1 |
+| `There are 2 Picos on this laptop` | That check needs only one. Unplug the other, or add `--port` and the name it shows |
 | `This user may not open` (Linux) | Run `sudo usermod -aG dialout $USER`, then log out and in again |
 | The laser went off by itself | It does that after 5 minutes, when the laptop slept, and when the page that turned it on is closed. Turn it on again |
 | The message does not arrive | Check the voltage: below 0.6 V in the dark, above 3 V with the laser on |

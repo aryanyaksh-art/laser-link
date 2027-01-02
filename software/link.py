@@ -95,6 +95,10 @@ def pulse_words(pulses):
     return [(p - on - 4) << 16 | on - 3 for on, p in pulses]
 
 
+class OldFiles(OSError):
+    """The Pico answers, but its program is from before this one"""
+
+
 class Pico:
     def __init__(self, port):
         import serial
@@ -136,7 +140,7 @@ class Pico:
                         break
         finally:
             self.s.timeout = usual
-        raise OSError("No answer from the Pico. Is main.py saved on it?")
+        raise OSError("No answer from the Pico. Is main.py saved on it? To put it there: python put_program.py")
 
     def _line(self):
         """One line, read in big pieces: byte-by-byte reading is so slow that Windows drops some of a long reply"""
@@ -156,7 +160,7 @@ class Pico:
                 return line[len(start):]
             if line.startswith(b"E"):
                 raise OSError("The Pico could not run that burst: " + line[1:].decode(errors="replace"))
-        raise OSError("No answer from the Pico. Is main.py saved on it?")
+        raise OSError("No answer from the Pico. Is main.py saved on it? To put it there: python put_program.py")
 
     def record(self, pulses):
         us, rate = recording(pulses)
@@ -202,7 +206,7 @@ class Pico:
     def check(self):
         """Does this Pico have the files for two Picos?"""
         if self.version() < 4:
-            raise OSError("This Pico has old files. Copy software/pico/laser_link.py and software/pico/main.py to it again")
+            raise OldFiles("This Pico has old files. Run this, then try again: python put_program.py")
 
     def blink(self):
         """Blink the green light on the Pico for 1.5 seconds, to show which one it is"""

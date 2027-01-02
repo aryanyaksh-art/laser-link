@@ -80,6 +80,9 @@ def test_nothing_arrives():
             yield "volts", 0.3
     d = dt.analyse(dt.measure(dark(), 2, lambda *a, **k: None, 0.01), 2)
     assert not d["complete"] and d["wobble_ns"] is None and all(s["arrived"] == 0 and s["sent"] == 120 for s in d["settings"].values())
+    said = []
+    dt.report(d, said.append)
+    assert "No light reached the sensor" in said[-1]
 
 
 def test_wrong_blocks_are_counted():

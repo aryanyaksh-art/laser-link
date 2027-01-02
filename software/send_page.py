@@ -86,7 +86,7 @@ class SendPage(station.Station):
         st = self.sender.send(message, self.setting, self.rounds, again, lambda share: self.tell(share=share), kind,
                               lambda: self.enough or self.stopped or not self.watched(), self.slow)
         self.tell(state="cut" if self.enough else "sent", busy=False,
-                  stats={"flashes": st["flashes"], "air": st["air_us"] / 1000, "rounds": self.rounds, "seconds": st["seconds"]})
+                  stats={"flashes": st["flashes"], "air": st["air_us"] / 1000, "rounds": None if self.enough else self.rounds, "seconds": st["seconds"]})
 
     def work(self):
         if self.typed is not None:

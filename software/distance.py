@@ -29,7 +29,7 @@ import check_parts
 import edgecode
 import oneway
 from compare_codes import interval
-from link import DARK
+from link import DARK, OldFiles
 from oneway import HEAD, KINDS, NAMES, code, room
 
 BLOCKS, PASSES = 60, 5
@@ -118,6 +118,8 @@ class Tester(oneway.Listener):
 
     def _block(self, index, last, data):
         number, total, check = (int.from_bytes(data[a:b], "big") for a, b in ((0, 2), (2, 4), (4, 8)))
+        if not total:                                       # training: it says which setting comes next
+            super()._block(index, last, data)
         if total != (KINDS.index("text") << 14 | BLOCKS) or index >= BLOCKS:
             return
         setting, whole, right = truth(number)
@@ -228,8 +230,10 @@ def report(d, say=print):
     say(f"  Signal {number(d['lit_v'], 'V', '.2f')} with the laser on, {number(d['dark_v'], 'V', '.2f')} off. "
         f"Wobble {number(d['wobble_ns'], 'ns')}, before correction {number(d['uncorrected_ns'], 'ns')}")
     for name, s in d["settings"].items():
-        say(f"  {name:6} {s['arrived']:4} of {s['sent']} blocks arrived ({s['share']:.1%}), {s['wrong']} wrong, {s['kbps']:.0f} kbit/s")
-    if not d["complete"]:
+        say(f"  {name:7} {s['arrived']:4} of {s['sent']} blocks arrived ({s['share']:.1%}), {s['wrong']} wrong, {s['kbps']:.0f} kbit/s")
+    if not any(s["arrived"] for s in d["settings"].values()) and (d["lit_v"] or 0) < (d["dark_v"] or 0) + 0.2:
+        say("  No light reached the sensor. Aim until the signal is above 3 V, then measure again. With two laptops, check that the sending one runs: python distance.py send")
+    elif not d["complete"]:
         say("  The end of the test was not seen, so some of these shares may be too low. Is the other program still sending?")
 
 
@@ -390,7 +394,7 @@ def session(ear, a, ask=input, pressed=enter, say=print, failed=lambda: None):
 
 
 def connect(port):
-    beam = check_parts.connect(port)
+    beam = check_parts.connect(port or check_parts.only_pico())
     beam.check()
     return beam
 
@@ -433,6 +437,8 @@ def main():
             session(pair.ear, a, failed=failed)
     except check_parts.SetupProblem as e:
         sys.exit("\nPICO NOT READY: " + str(e))
+    except OldFiles as e:
+        sys.exit(f"\nPICO NOT READY: {e}")
     except OSError as e:
         sys.exit(f"\nLOST THE PICO: {e}\n  - Check the USB cable, unplug the Pico, plug it back in, and run this again")
     except KeyboardInterrupt:

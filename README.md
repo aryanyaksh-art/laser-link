@@ -124,7 +124,7 @@ Follow the **[picture build guide](docs/build-guide.md)**: one wire, then an LED
 | [`software/pico/`](software/pico) | The MicroPython program for the Pico |
 | [`web/`](web) | A browser page that sends and receives text, pictures and files with nothing installed. Not yet run on the real Picos |
 | [`tests/`](tests) | [Results](tests/RESULTS.md), the reviewer notebook, and the light, circuit and Pico simulations |
-| [`docs/`](docs) | [Build guide](docs/build-guide.md), [two laptops](docs/two-laptops.md), [paper summaries](docs/paper-summaries.md), article outline, video scripts and images |
+| [`docs/`](docs) | [Build guide](docs/build-guide.md), [two laptops](docs/two-laptops.md), [hardware day checklist](docs/hardware-day.md), [paper summaries](docs/paper-summaries.md), article outline, video scripts and images |
 | [`ml/`](ml) | A neural network for timing errors. A straight line did as well, so the link uses the line |
 | [`PROJECT_LOG.md`](PROJECT_LOG.md) | What was done, learned and decided, day by day |
 
@@ -146,7 +146,8 @@ Follow the **[picture build guide](docs/build-guide.md)**: one wire, then an LED
 | [`picture.py`](software/picture.py) | Cuts a picture up so that every part can be shown as soon as it arrives |
 | [`compare_codes.py`](software/compare_codes.py) | Runs every method on the same beam, with [PPM](software/ppm.py) too |
 | [`distance.py`](software/distance.py) | Measures at each [distance](docs/two-laptops.md#6-measure-the-distance) what arrives, the timing wobble and the signal, and draws the chart. Try `python distance.py listen --demo` |
-| [`check_parts.py`](software/check_parts.py) | Tests each build step |
+| [`put_program.py`](software/put_program.py) | Puts our program on every Pico that is plugged in, and checks it |
+| [`check_parts.py`](software/check_parts.py) | Tests each build step, and the two Picos together |
 | [`dashboard.py`](software/dashboard.py) | Live voltage and flash readings from the Pico in the browser, with a button that holds the laser on for aiming. Try `python dashboard.py --demo` |
 | [`receiver_page.py`](software/receiver_page.py) | Shows a message in the browser as it arrives over the light. It has the same laser button. Try `python receiver_page.py --demo` |
 
