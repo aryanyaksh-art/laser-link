@@ -122,7 +122,7 @@ def main():
     name = os.path.join(folder, time.strftime("%Y-%m-%d_%H%M%S") + ("_demo" if a.demo else ""))
     with open(name + ".json", "x") as f:
         json.dump(dict(when=time.strftime("%Y-%m-%d %H:%M"), simulated=a.demo or "://" in (a.port or ""), note=a.note, rounds=a.rounds,
-                       wobble_ns=link.wobble_ns, timing_fix=list(link.fix.w), beam_test=link.log, edge_beam_test=edge.log, results=tally), f, indent=1)
+                       gap_wobble_ns=link.wobble_ns, edge_wobble_ns=edge.wobble_ns, timing_fix=list(link.fix.w), beam_test=link.log, edge_beam_test=edge.log, results=tally), f, indent=1)
     np.savez_compressed(name + ".npz", **raw)
     print("\nSaved", os.path.relpath(name + ".json"))
 
