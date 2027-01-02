@@ -23,7 +23,7 @@ import numpy as np
 
 import codec
 import oneway
-from link import Demo, EdgeLink, NoSignal, Pico, find_pico, find_picos
+from link import Demo, EdgeLink, NoSignal, OldFiles, Pico, find_pico, find_picos
 from receive import find_flashes
 
 FLASHES = 220
@@ -112,6 +112,11 @@ TRY = {
 }
 
 
+PAIR_LOW = ["No light from either Pico reached the other one. Try these in order:",
+            "  1. Aim again: open send_page.py and listen_page.py, turn the laser on, and move it until the other page says Aimed. Then close both",
+            "  2. Check each board by itself, with only its own Pico plugged in: python check_parts.py sender, then python check_parts.py receiver"]
+
+
 class SetupProblem(Exception):
     """The Pico itself is not ready."""
 
@@ -146,10 +151,10 @@ def check_program(s):
         missing = [f for f in ("laser_link.py", "main.py") if f"'{f}'" not in has[3]]
         if missing:
             raise SetupProblem(f"MicroPython is working, but the Pico is missing {' and '.join(missing)}.\n"
-                               "  - Copy the files in software/pico/ to it with Thonny, close Thonny, then replug the Pico")
+                               "  - Run this, then try again: python put_program.py")
     raise SetupProblem("Our files are on the Pico, but the program is not running.\n"
                        "  - Unplug the Pico, plug it back in, and run this again\n"
-                       "  - If it repeats, copy the files in software/pico/ to it again")
+                       "  - If it repeats, run: python put_program.py")
 
 
 def not_allowed(e):
@@ -157,12 +162,38 @@ def not_allowed(e):
     return os.name != "nt" and getattr(e, "errno", None) == 13
 
 
+NO_PICO = ("No Pico found on USB.\n  - Use a USB cable that carries data: some only charge\n"
+           "  - A new Pico needs MicroPython first. Hold BOOTSEL while plugging it in, then drop the .uf2 file on it")
+
+
+def port_problem(e, port):
+    """Why this port would not open, in plain words"""
+    if not_allowed(e):
+        return SetupProblem(f"This user may not open {port}. Run this, then log out and in again: sudo usermod -aG dialout $USER")
+    if any(w in str(e).lower() for w in ("denied", "busy", "lock")):
+        return SetupProblem(f"Another program is using the Pico on {port}. Close Thonny, our pages and any check that is running, then run this again")
+    try:
+        here = [p for p, _ in find_picos()]
+    except ImportError:
+        here = []
+    return SetupProblem(f"Could not open {port}. " + (f"The Picos on this laptop: {', '.join(here)}" if here else "Check the port name and the cable"))
+
+
+def only_pico():
+    """The port of the one Pico on this laptop. With two, taking the first could mean the wrong one"""
+    here = [p for p, _ in find_picos()]
+    if len(here) > 1:
+        raise SetupProblem(f"There are {len(here)} Picos on this laptop: {', '.join(here)}. Unplug the ones you don't need, or say which one: --port {here[0]}")
+    if not here:
+        raise SetupProblem(NO_PICO)
+    return here[0]
+
+
 def connect(port):
     import serial
     port = port or find_pico()
     if not port:
-        raise SetupProblem("No Pico found on USB.\n  - Use a USB cable that carries data: some only charge\n"
-                           "  - A new Pico needs MicroPython first. Hold BOOTSEL while plugging it in, then drop the .uf2 file on it")
+        raise SetupProblem(NO_PICO)
     try:
         try:
             beam = Pico(port)
@@ -173,11 +204,7 @@ def connect(port):
                 check_program(s)
             beam = Pico(port)
     except serial.SerialException as e:
-        if not_allowed(e):
-            raise SetupProblem(f"This user may not open {port}. Run this, then log out and in again: sudo usermod -aG dialout $USER")
-        if any(w in str(e).lower() for w in ("denied", "busy", "lock")):
-            raise SetupProblem(f"Another program is using the Pico on {port}. Close Thonny and run this again")
-        raise SetupProblem(f"Could not open {port}. Check the port name and the cable")
+        raise port_problem(e, port)
     print("Connected to the Pico on", port)
     return beam
 
@@ -484,6 +511,11 @@ class Pair:
         ear.take("quiet")
         return got == sent
 
+    def swapped(self):
+        """The same two Picos, each doing the other's job"""
+        self.heard.close()                              # the one that listened must stop before it can send
+        return Pair(self.ear, self.out)
+
     def close(self):
         self.heard.close()
         self.out.s.close()
@@ -493,6 +525,14 @@ class Pair:
 def pair(beam, say=print):
     """Checks a sender and a receiver that share nothing but light. -> name of the problem, or "pass" """
     m = measure(beam)
+    if m["there"] < 0.2:                                # no light got across. Perhaps it is the other Pico that has the laser
+        other = beam.swapped()
+        m2 = measure(other)
+        if m2["there"] > 0.5:
+            say("The two Picos were mixed up: the laser is on the other one's board. Checked the right way round instead")
+            beam, m = other, m2
+        else:
+            beam = other.swapped()
     if "width" in m:
         say(f"Flashes seen: {m['there']:.0%}. Length {m['width']:.1f} us (should be 10). "
             f"False flashes {m['false']:.1%}. Wobble {m['wobble']:.0f} ns")
@@ -504,7 +544,10 @@ def pair(beam, say=print):
             say(f"Messages arrive. Fastest setting that works here: {best}")
         else:
             problem = "messages"
-    say(explain(problem, "pair"))
+    if problem == "low":
+        say("\n".join(["", TITLE["low"], *PAIR_LOW]))
+    else:
+        say(explain(problem, "pair"))
     if problem == "pass":
         say("Now open both pages: python send_page.py and python listen_page.py")
     return problem
@@ -557,7 +600,7 @@ def main():
         elif a.stage == "pair":
             sys.exit(pair(connect_pair(a.port)) != "pass")
         else:
-            beam = connect(a.port)
+            beam = connect(a.port or only_pico())
         if a.stage == "sender":
             sys.exit(sender(beam) != "pass")
         if a.stage == "volts":
@@ -568,6 +611,8 @@ def main():
         sys.exit(check(beam, a.stage, say) != "pass")
     except SetupProblem as e:
         sys.exit("\nPICO NOT READY: " + str(e))
+    except OldFiles as e:
+        sys.exit(f"\nPICO NOT READY: {e}")
     except OSError as e:
         sys.exit(f"\nLOST THE PICO: {e}\n  - Check the USB cable, unplug the Pico, plug it back in, and run this again")
     except KeyboardInterrupt:

@@ -13,7 +13,8 @@ import os
 import sys
 
 import codec
-from link import Demo, EdgeLink, NoSignal, Pico, find_pico
+import check_parts
+from link import Demo, EdgeLink, NoSignal
 
 
 def connect(a):
@@ -22,20 +23,16 @@ def connect(a):
         beam = Demo(a.drop / 100, a.wobble / 1000, a.false)
         print(f"Simulated beam: {a.drop:g}% of flashes lost, {a.wobble:g} ns wobble, {a.false:g} false flashes per 100")
     else:
-        port = a.port or find_pico()
-        if not port:
-            sys.exit("No Pico found on USB. Plug it in, or try: python talk.py --demo")
-        import serial
         try:
-            beam = Pico(port)
-        except serial.SerialException as e:
-            sys.exit(f"Could not open the Pico on {port}. Close Thonny, or any other program using it, and try again.\n({e})")
-        print("Connected to the Pico on", port)
+            beam = check_parts.connect(a.port or check_parts.only_pico())
+        except check_parts.SetupProblem as e:
+            sys.exit(f"\nPICO NOT READY: {e}\nNo hardware here? Add --demo")
     link = EdgeLink(beam)
     try:
         link.tune()
     except NoSignal:
-        sys.exit("No usable signal. Check the aim, the threshold knob, the room light and the wiring.")
+        sys.exit("No usable signal. Check the aim, the threshold knob, the room light and the wiring.\n"
+                 "This program needs the laser and the sensor on the same Pico. With two Picos, use send_page.py and listen_page.py")
     wobble = "unknown" if link.wobble_ns is None else f"{link.wobble_ns:.0f} ns"
     print(f"Beam test: wobble {wobble}, using {link.code(link.step).step_us:.1f} us steps, about {link.speed:.0f} kbit/s")
     return link
