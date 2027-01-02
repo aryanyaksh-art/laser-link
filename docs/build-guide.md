@@ -2,7 +2,7 @@
 
 Build it in five steps, and a sixth for a link between two laptops. Each step adds one thing and ends with one check, so if a check fails, the problem is in what you just added.
 
-**Laser safety: never look into the beam or its reflection.**
+**Laser safety: never look into the beam or its reflection.** It is Class IIIa, 5 mW: looking into it can hurt your eyes.
 
 ## Parts
 

@@ -57,10 +57,10 @@ def find_edges(x, rate_mhz):
     Counts lit samples up and dark samples down. The count turns around at each
     edge, so its lowest and highest points use every sample near the edge."""
     x = np.asarray(x, np.float32) * 2 - 1
-    half = max(1, int(2 * rate_mhz))
+    half = max(1, int(min(2, SHORTEST_US / 2) * rate_mhz))      # a flash must last 1.2 times this to be seen
     pad = 4 * half
     total = np.concatenate(([0], np.cumsum(np.concatenate((-np.ones(pad), x, -np.ones(pad))), dtype=np.float64)))
-    near = total[2 * half:] - total[:-2 * half]                 # lit minus dark within 2 us either side
+    near = total[2 * half:] - total[:-2 * half]                 # lit minus dark within 2 us either side (less if flashes are short)
     lit = np.zeros(len(near), np.int8)
     lit[near > 0.4 * half], lit[near < -0.4 * half] = 1, -1     # must be clear before it counts as a change
     k = np.flatnonzero(lit)

@@ -1,11 +1,13 @@
 """Edge code and gap code against on-off keying and pulse-position modulation (PPM) on the same laser, sensor and recording.
 
 python compare_codes.py --rounds 50 --note "30 cm, no film"
+python compare_codes.py --shortest 10 8 5 4 3 2.4 --rounds 50     flashes shorter than the laser is rated for
 python compare_codes.py --demo
 
 They take turns, so a drifting beam affects both. Results go to a new file in
 ../measurements, with a few raw recordings, so anyone can check them later.
 """
+import argparse
 import json
 import os
 import time
@@ -93,12 +95,75 @@ def compare(link, rounds, steps, edge_steps=(), ppms=(), keep=3, progress=None, 
     return tally, raw
 
 
+def show(tally):
+    print(f"\n\n{'':14} {'speed':>12} {'blocks arriving (95% range)':>30} {'wrong':>6} {'laser on per bit':>17}")
+    for w, t in tally.items():
+        lit = "-" if t["lit_us_per_bit"] is None else f"{t['lit_us_per_bit']:.2f} us"
+        lo, hi = t["range"]
+        print(f"{w:14} {t['kbps']:7.1f} kbit/s {t['share']:12.1%} ({lo:.1%} to {hi:.1%}) {t['wrong']:6d} {lit:>17}")
+
+
+def save(a, tally, raw, extra, folder=None):
+    folder = folder or os.path.join(HERE, "..", "measurements")
+    os.makedirs(folder, exist_ok=True)
+    name = os.path.join(folder, time.strftime("%Y-%m-%d_%H%M%S") + ("_demo" if a.demo else ""))
+    with open(name + ".json", "x") as f:
+        json.dump(dict(when=time.strftime("%Y-%m-%d %H:%M"), simulated=a.demo or "://" in (a.port or ""), note=a.note, rounds=a.rounds, **extra, results=tally), f, indent=1)
+    np.savez_compressed(name + ".npz", **raw)
+    print("\nSaved", os.path.relpath(name + ".json"))
+
+
+def set_shortest(us):
+    """Nothing is on or off for less than this, in on-off keying and in the edge code"""
+    onoff.SLOT_US = edgecode.SHORTEST_US = us
+    edgecode.get.cache_clear()
+    finer.get.cache_clear()
+
+
+def shorter(beam, a, folder=None):
+    """On-off keying against the edge code, with flashes as short as each of a.shortest. 10 us is what the laser is rated for.
+    The edge code sends most of its time in the steps, so on-off keying gains more from a laser that can go faster."""
+    try:
+        for us in a.shortest:
+            set_shortest(us)
+            edge = EdgeLink(beam)
+            try:
+                edge.tune()
+            except NoSignal:
+                print(f"\n{us:g} us: the edge code found no usable signal, so it runs at 1.0 us steps, untuned")
+                edge = EdgeLink(beam)
+                edge.step = 5
+            print(f"\nNothing shorter than {us:g} us")
+            tally, raw = compare(edge, a.rounds, (), sorted({edge.step, 5}), edge_fix=edge.edge_fix, progress=lambda n: print(f"\r   round {n} of {a.rounds}", end="", flush=True))
+            show(tally)
+            save(a, tally, raw, dict(shortest_us=us, edge_wobble_ns=edge.wobble_ns, edge_beam_test=edge.log), folder)
+            yield us, tally
+    finally:
+        set_shortest(10)
+
+
+def whole_ticks_us(text):
+    us = float(text)
+    if not 1 <= us <= 10 or abs(us / codec.TICK_US - round(us / codec.TICK_US)) > 1e-6:
+        raise argparse.ArgumentTypeError("use 1 to 10 us, in steps of 0.2 us")
+    return us
+
+
 def main():
     ap = options("Compare the edge code and the gap code with on-off keying and PPM")
     ap.add_argument("--rounds", type=int, default=50, help="bursts sent each way (default 50)")
     ap.add_argument("--note", default="", help="what was set up: distance, film, room light")
+    ap.add_argument("--shortest", nargs="+", type=whole_ticks_us, metavar="US", help="only on-off keying and the edge code, with flashes as short as this, in us. One or more, such as 10 5 3. The laser is rated for 10")
     a = ap.parse_args()
     edge = connect(a)
+    if a.shortest:
+        done = list(shorter(edge.beam, a))
+        print(f"\n{'shortest':>8} {'on-off keying':>20} {'best edge code':>20} {'times':>6}")
+        for us, tally in done:
+            ook, best = tally["on-off keying"], max((t for w, t in tally.items() if w != "on-off keying"), key=lambda t: t["kbps"])
+            cell = lambda t: f"{t['kbps']:.0f} kbit/s, {t['share']:.0%}"
+            print(f"{us:5g} us {cell(ook):>20} {cell(best):>20} {best['kbps'] / ook['kbps'] if ook['kbps'] else float('nan'):6.1f}")
+        return
     link = GapLink(edge.beam)
     try:
         link.tune()
@@ -112,19 +177,8 @@ def main():
         ppms = PPMS[1:]
         print("This Pico has older files, so 0.1 us steps are left out. Copy software/pico/laser_link.py and main.py to it to test them")
     tally, raw = compare(link, a.rounds, steps, edge_steps, ppms, edge_fix=edge.edge_fix, progress=lambda n: print(f"\r   round {n} of {a.rounds}", end="", flush=True))
-    print(f"\n\n{'':14} {'speed':>12} {'blocks arriving (95% range)':>30} {'wrong':>6} {'laser on per bit':>17}")
-    for w, t in tally.items():
-        lit = "-" if t["lit_us_per_bit"] is None else f"{t['lit_us_per_bit']:.2f} us"
-        lo, hi = t["range"]
-        print(f"{w:14} {t['kbps']:7.1f} kbit/s {t['share']:12.1%} ({lo:.1%} to {hi:.1%}) {t['wrong']:6d} {lit:>17}")
-    folder = os.path.join(HERE, "..", "measurements")
-    os.makedirs(folder, exist_ok=True)
-    name = os.path.join(folder, time.strftime("%Y-%m-%d_%H%M%S") + ("_demo" if a.demo else ""))
-    with open(name + ".json", "x") as f:
-        json.dump(dict(when=time.strftime("%Y-%m-%d %H:%M"), simulated=a.demo or "://" in (a.port or ""), note=a.note, rounds=a.rounds,
-                       gap_wobble_ns=link.wobble_ns, edge_wobble_ns=edge.wobble_ns, timing_fix=list(link.fix.w), beam_test=link.log, edge_beam_test=edge.log, results=tally), f, indent=1)
-    np.savez_compressed(name + ".npz", **raw)
-    print("\nSaved", os.path.relpath(name + ".json"))
+    show(tally)
+    save(a, tally, raw, dict(gap_wobble_ns=link.wobble_ns, edge_wobble_ns=edge.wobble_ns, timing_fix=list(link.fix.w), beam_test=link.log, edge_beam_test=edge.log))
 
 
 if __name__ == "__main__":

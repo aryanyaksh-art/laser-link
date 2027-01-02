@@ -1,12 +1,12 @@
 # Laser link test results (2026-12-26, updated 2026-12-30)
 
-**On the real laser, 2026-12-31:** the edge code reached 334.3 kbit/s against 88.7 for on-off keying, 3.8 times as fast. All 850 blocks arrived and none were wrong. It was one run of 50 bursts per code over a few cm, with about 14 ns of wobble. Numbers: [`measurements/2026-12-31_183018.json`](../measurements/2026-12-31_183018.json).
+**On the real laser, 2026-12-31:** the edge code reached 334.3 kbit/s against 88.7 for on-off keying, 3.8 times as fast. All 850 blocks arrived and none were wrong: 150 of them at 334.3 kbit/s. It was one run of 50 bursts per code over a few cm, with about 14 ns of wobble, and one Pico and one clock for both ends. No burst out of 50 was lost, which means more than 92.9% arrive (95% range). Numbers: [`measurements/2026-12-31_183018.json`](../measurements/2026-12-31_183018.json).
 
 Everything below is simulated: an emulated Pico running real MicroPython, a SPICE model of the circuit, and a noise model of the light. The readings from the real parts are in the [project log](../PROJECT_LOG.md). Speeds in kbit/s count laser time only, not the USB cable or the laptop's decoding.
 
 **Correction, 2026-12-29.** Earlier versions said the gap code needs half the light per bit of on-off keying, and is 12 times faster than 64-PPM. Both are wrong. The first test judged on-off keying and PPM by one noisy look at each bit, and only let PPM place its flashes in 10 us steps. With a fair receiver, the gap code is faster than both but needs more light per bit than on-off keying.
 
-## Results
+## Results (simulated)
 
 | Test | Result |
 |---|---|
@@ -27,11 +27,11 @@ Everything below is simulated: an emulated Pico running real MicroPython, a SPIC
 | Room light | Works up to 50 uA of background current, fails at 100 uA. Keep it out of sunlight |
 | Laser turn-on speed | First code: works if the laser's rise time constant is 3 us or less, fails at 5 us. The edge code now learns the switching and works to 9 us in a bright beam |
 
-## Every pattern compared
+## Every pattern compared (simulated)
 
 All use the same laser, sensor, noise and 60 ns of timing wobble. The edge code, on-off keying and PPM also share the same blocks and repair (`software/blocks.py`): 190 bytes, of which 169 are data, 16 are repair and 5 are the header. At 0.2 us steps a block is 210 bytes, with 189 of data. The gap code keeps its older 47-byte blocks, with 36 bytes of data, so its rows are not a like-for-like comparison. The light is never on or off for less than 10 us, because the laser is rated for 50 kHz. When a block fails, every receiver gets a second chance with its most doubtful readings: it treats them as missing, then tries 6 of them the other way (the gap code only does the second). Light per bit is the least at which 99% of blocks arrive, out of 612 at each brightness, or 1,200 for the gap code (`link/light_range.py`). The range shows how sure that is, going by 95% intervals at the light levels tested.
 
-![Comparison](link/comparison.png)
+![Simulated speed against light per bit](link/comparison.png)
 
 | Pattern, repair included | Speed (kbit/s) | Light per bit (fJ) | Range |
 |---|---|---|---|
@@ -44,7 +44,7 @@ All use the same laser, sensor, noise and 60 ns of timing wobble. The edge code,
 | Edge code, 0.8 us steps | 214 | 94 | 94 to 103 |
 | Edge code, 0.6 us steps | 238 | 122 | 122 |
 | Edge code, 0.4 us steps | 270 | 214 | 214 |
-| **Edge code, 0.2 us steps** | **288** | 365 | 365 to 418 |
+| **Edge code, 0.2 us steps, setting for 60 ns** | **288** | 365 | 365 to 418 |
 | 16-PPM, 1.0 us steps | 102 | 59 | 59 |
 | 16-PPM, 0.8 us steps | 111 | 76 | 67 to 76 |
 | 16-PPM, 0.6 us steps | 123 | 101 | 101 |
@@ -57,6 +57,7 @@ All use the same laser, sensor, noise and 60 ns of timing wobble. The edge code,
 | 4-PPM, 10 us steps | 44 | 34 | 34 |
 | 64-PPM, 10 us steps | 8 | 15 | 13 to 15 |
 
+- The light figures are for a receiver whose threshold is always at half the signal. Ours is fixed, and needs about 0.14 mW with any pattern.
 - At 0.2 us steps, the edge code is 3.3 times as fast as on-off keying and needs 7.3 times the light per bit.
 - At 0.4 us steps, it is 3 times as fast for 4.3 times the light.
 - At 1.0 us steps, it is 2.3 times as fast for 1.7 times the light.
@@ -85,6 +86,19 @@ The cost: with 16 repair bytes a blocked beam is survived for about 40 flashes i
 
 **Is 16 fair to on-off keying?** Yes, at the losses compared here. It gives on-off keying its best speed with no flashes lost (89 kbit/s against 84 with 24 bytes) and with 1% lost (98% of blocks arrive, about 87 kbit/s, against 84). With 2% lost it does better with 24 (93% of blocks against 55%, about 79 kbit/s), while the edge code still gets every block through with 16. Each figure is 600 blocks.
 
+**Is plain on-off keying a strong enough opponent?** It is the ordinary way, but not the fastest known code. CDs, DVDs and hard disks use finer bits that never change twice in a row too soon. By arithmetic, not a test, with the same 10 us rule and the same share for repair:
+
+| Code | Speed | The edge code at 334.3 is |
+|---|---|---|
+| Plain on-off keying | 88.7 kbit/s | 3.8 times as fast |
+| (1,7) code, hard disks | 118 kbit/s | 2.8 times |
+| EFM, CDs | 125 kbit/s | 2.7 times |
+| EFMPlus, DVDs | 133 kbit/s | 2.5 times |
+
+The edge code belongs to the same family, with much finer steps. At 0.2 us steps no code can pass 416 kbit/s, even without noise or repair. Run `python link/stronger_onoff.py`.
+
+**What if the laser can go faster than 10 us?** In simulation both gain, and on-off keying gains more: 3 times at 5 us and 1.9 times at 2 us. The table is in [what to measure next](../docs/next-measurements.md#shorter-flashes-in-simulation).
+
 The same comparison on the emulated Pico (`software/compare_codes.py`, 60 ns wobble):
 
 | Pattern, repair included | No flashes lost | 1% of flashes lost | Laser on per bit |
@@ -99,9 +113,9 @@ Each column joins two runs. The counts are blocks: 169 bytes of data each, 189 a
 
 The gap code and the edge code keep the laser on for less time per bit, but need a brighter beam to time each flash, so their total light per bit is higher at the dimmest usable setting. Numbers are in `emulator/compare_no_loss.json` and `compare_1pct_loss.json`.
 
-Sending data in the gap between pulses is a known idea, called digital pulse interval modulation (DPIM). Ghassemlooy et al. (1998) found that it carries more than PPM for the same bits per symbol, with slightly more errors. Those studies make each flash as short as one time step. Our laser cannot do that: its flash is 10 us and the steps are about 1 us, so each flash uses more light than the timing needs. That is why DPIM needs more light than on-off keying here. The original part of this project is tuning the gaps to the measured limits of $100 hardware.
+Sending data in the gap between pulses is a known idea, called digital pulse interval modulation (DPIM). Ghassemlooy et al. (1998) found that it carries more than PPM for the same bits per symbol, with slightly more errors. Those studies make each flash as short as one time step. Our laser cannot do that: its flash is 10 us and the steps are about 1 us, so each flash uses more light than the timing needs. That is why DPIM needs more light than on-off keying here. The original part of this project is tuning the gaps to the measured limits of cheap hardware.
 
-## Edge code: both edges of every flash
+## Edge code: both edges of every flash (simulated)
 
 The gap code keeps every flash at 10 us, so only the start of a flash carries data. The edge code (`software/edgecode.py`) uses the end as well. Each flash and each dark gap lasts 10 us plus 0 to 15 steps, and the place where it ends holds 4 bits (5 at 0.2 us steps). A frame is one extra long flash, then 95 lengths. A block is 4 frames long, and a burst holds 3 blocks. They take turns, one byte each, so every block is spread over the whole burst.
 

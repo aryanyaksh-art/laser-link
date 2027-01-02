@@ -31,14 +31,15 @@ def pulses(bits):
 
 def decode(x, rate_mhz, n_blocks, parity=None):
     """0/1 samples -> {index: (last, data)}"""
-    n = int(round(SLOT_US * rate_mhz))
+    n = SLOT_US * rate_mhz                                      # samples per bit. Not always a whole number
     x = np.asarray(x, np.float32) * 2 - 1
     total = np.concatenate(([0], np.cumsum(x, dtype=np.float64)))
     count = len(MARK) + n_blocks * blocks.SIZE * 8
-    late = len(x) - count * n
+    late = len(x) - round(count * n)
     if late < 1:
         return {}
-    at = lambda s, k: total[s + (k + 1) * n] - total[s + k * n]
+    edge = np.round(np.arange(count + 1) * n).astype(int)
+    at = lambda s, k: total[s + edge[k + 1]] - total[s + edge[k]]
     start = np.arange(late)
     score = sum((1 if m else -1) * at(start, k) for k, m in enumerate(MARK))
     s = int(np.median(np.flatnonzero(score >= score.max() - 0.5)))

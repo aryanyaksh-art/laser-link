@@ -18,7 +18,8 @@ Run everything in the `software` folder, with Thonny closed. Only one program ca
 
 - [ ] `python put_program.py` → `Every Pico is ready`
 - [ ] `python check_parts.py laser` → `PASS`
-- [ ] `python compare_codes.py --rounds 50 --note "distance, film, room light"` → a new file in `measurements/`
+- [ ] `python compare_codes.py --rounds 50 --note "___ cm, no film, room light, session 1"` → a new file in `measurements/`
+- [ ] Aim again and repeat it as session 2, 3 and so on. Six sessions on two days count most of all. [What to measure next](next-measurements.md) has the rest, in order
 
 ## B. Two Picos
 
@@ -40,8 +41,8 @@ Run everything in the `software` folder, with Thonny closed. Only one program ca
 
 ## D. Measure
 
-- [ ] `python distance.py both --note "room light, film or not"`. Type the distance in metres, press Enter once to measure and wait half a minute → five lines with how much arrived
-- [ ] Move the laser, aim again and type the next distance. Press only Enter to stop → the chart is `measurements/distance.png`
+- [ ] `python distance.py both --passes 15 --note "room light, no film"`. Type the distance in metres, press Enter once to measure and wait a minute → five lines with how much arrived
+- [ ] Move the laser, aim again and type the next distance. Do the first distance again at the end. Press only Enter to stop → the chart is `measurements/distance.png`
 
 ## E. Second laptop
 
