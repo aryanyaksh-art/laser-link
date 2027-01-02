@@ -1,0 +1,210 @@
+// Opens the page twice in Chrome, as a file on disk with no web server: one sends, the other listens. Needs Node 22+ and Chrome or Edge.
+// node test_page.mjs               with two pretend Picos
+// node test_page.mjs --emulated    with the two emulated Picos of tests/emulator/two.ts, which must be running. They are slow.
+//                                  --emulated=blocked when two.ts runs with --drop=1, as if a card were in the beam
+// --pictures=folder saves what the pages look like.  CHROME=path says where the browser is
+import assert from "assert/strict";
+import {spawn} from "child_process";
+import fs from "fs";
+import os from "os";
+import path from "path";
+import {fileURLToPath, pathToFileURL} from "url";
+import {picos, webSerial} from "./picos.mjs";
+
+const option = name => process.argv.find(a => a.startsWith(`--${name}`))?.split("=")[1] ?? process.argv.includes(`--${name}`);
+const emulated = option("emulated"), pictures = option("pictures"), sleep = ms => new Promise(r => setTimeout(r, ms));
+const PAGE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "web", "index.html");
+const browser = [process.env.CHROME, "C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/chromium"].find(p => p && fs.existsSync(p));
+const link = await picos(emulated && {sender: 8801, listener: 8802}), {air} = link;
+const folder = fs.mkdtempSync(path.join(os.tmpdir(), "laser-link-page-"));
+const chrome = spawn(browser, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${folder}`, "--no-first-run", "--hide-scrollbars", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", ...(process.env.CI ? ["--no-sandbox"] : []), "about:blank"]);
+
+// ---- the browser, over its debugging port
+const address = await new Promise((done, fail) => {
+  let said = "";
+  chrome.stderr.on("data", d => { said += d; const m = said.match(/ws:\/\/\S+/); if (m) done(m[0]); });
+  chrome.on("exit", () => fail(new Error("The browser did not start: " + said)));
+});
+const socket = new WebSocket(address), waiting = new Map(), problems = [];
+await new Promise(done => { socket.onopen = done; });
+let count = 0;
+const call = (method, params = {}, sessionId) => new Promise((done, fail) => {
+  const id = ++count, late = setTimeout(() => { waiting.delete(id); fail(new Error("no answer to " + method + " " + (params.expression || ""))); }, 20000);
+  waiting.set(id, {done: v => { clearTimeout(late); done(v); }, fail: e => { clearTimeout(late); fail(e); }});
+  socket.send(JSON.stringify({id, method, params, sessionId}));
+});
+socket.onmessage = ({data}) => {
+  const m = JSON.parse(data), w = waiting.get(m.id);
+  if (w) { waiting.delete(m.id); m.error ? w.fail(new Error(m.error.message)) : w.done(m.result); }
+  else if (m.method === "Runtime.exceptionThrown") problems.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
+};
+class Tab {
+  static async open(wire, before = "") {
+    const t = new Tab(), {targetId} = await call("Target.createTarget", {url: "about:blank", newWindow: true});      // a tab behind another one gets slow timers
+    t.id = (await call("Target.attachToTarget", {targetId, flatten: true})).sessionId;
+    await t.call("Runtime.enable"); await t.call("Page.enable");
+    await t.call("Emulation.setDeviceMetricsOverride", {width: 1100, height: 700, deviceScaleFactor: 2, mobile: false});
+    await t.call("Page.addScriptToEvaluateOnNewDocument", {source: before || `(${webSerial})(${JSON.stringify(link.url + wire)})`});
+    await t.call("Page.navigate", {url: pathToFileURL(PAGE).href});
+    await t.until("document.readyState === 'complete' && $('message').textContent", x => x);
+    return t;
+  }
+  call(method, params) { return call(method, params, this.id); }
+  async get(js) {
+    const r = await this.call("Runtime.evaluate", {expression: js, awaitPromise: true, returnByValue: true, userGesture: true});
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description);
+    return r.result.value;
+  }
+  async until(js, good, seconds = emulated ? 200 : 12) {
+    let v;
+    for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(20)) { try { v = await this.get(js); if (good(v)) return v; } catch {} }
+    throw new assert.AssertionError({message: `waited for ${good}, but ${js} is ${JSON.stringify(v)}. The page says: ${await this.get("document.body.innerText")}`});
+  }
+  text() { return this.get("$('message').textContent"); }
+  shows(words) { return this.until("$('message').textContent", eval(`x => x === ${JSON.stringify(words)}`)); }
+  state(s) { return this.until("now.state", eval(`x => x === ${JSON.stringify(s)}`)); }
+  press(id) { return this.get(`$(${JSON.stringify(id)}).click()`); }
+  async send(words) {
+    await this.until("now.state", x => ["ready", "sent"].includes(x));
+    await this.get(`$("typed").value = ${JSON.stringify(words)}; $("typed").oninput(); $("send").click()`);
+  }
+  async picture(name) {
+    if (!pictures) return;
+    await sleep(900);
+    fs.writeFileSync(path.join(pictures, name + ".png"), Buffer.from((await this.call("Page.captureScreenshot", {format: "png"})).data, "base64"));
+  }
+}
+
+// ---- what is checked
+const TEXT = Array.from({length: 150}, (_, i) => `word${i} \u00e9`).join(" ").slice(0, 1000);
+let sender, listener;
+const tests = {
+  async "opens from disk, and the browser has Web Serial there"() {
+    [sender, listener] = [await Tab.open("sender"), await Tab.open("listener")];
+    assert.equal(await sender.get("realSerial && isSecureContext && location.protocol"), "file:");
+    await sender.shows("Laser Link");
+    await sender.picture("start");
+  },
+  async "choose Send and Listen"() {
+    await sender.press("sender"); await listener.press("listener");
+    await sender.shows("Ready to send"); await listener.shows("Waiting for a message");
+    await sender.picture("ready");
+  },
+  async "typed words appear on the other page"() {
+    for (const words of ["hello from space \u{1F680}", "<b>&amp; caf\u00e9</b>", "hello", "hello again"]) {
+      await sender.send(words);
+      await listener.shows(words);
+      await listener.state("arrived"); await sender.state("sent");
+    }
+    await sender.send("HELLO EARTH");
+    await listener.shows("HELLO EARTH");
+    await sender.state("sent");
+    await sender.picture("sent"); await listener.picture("arrived");
+  },
+  async "a long message, whole"() {
+    await sender.send(TEXT);
+    await listener.shows(TEXT);
+    await sender.state("sent");
+  },
+  ...!emulated && {
+    async "the same text twice shows twice"() {
+      const before = await listener.get("now.n");
+      for (let i = 0; i < 2; i++) { await sender.send("again"); await sender.state("sent"); await listener.shows("again"); }
+      assert.equal(await listener.get("now.n"), before + 2);
+    },
+    async "aiming: the voltage shows while the laser is held on"() {
+      await sender.press("laser");
+      await listener.until("$('message').textContent", x => x === "3.28 V");
+      await listener.picture("aimed");
+      air.card = () => true;
+      await listener.state("waiting");
+      air.card = () => false;
+      await listener.state("aiming");
+      await sender.press("laser");
+      await sender.state("ready"); await listener.state("waiting");
+    },
+    async "5% of flashes lost, in a shakier beam"() {
+      Object.assign(air, {loss: 0.05, wobble: 0.08});
+      for (const words of [TEXT, "short", TEXT.slice(5, 700)]) { await sender.send(words); await listener.shows(words); await sender.state("sent"); }
+      Object.assign(air, {loss: 0, wobble: 0.03});
+    },
+    async "every setting of the Python sender can be read"() {
+      for (const s of ["quick", "fast"]) {
+        await sender.get(`window.usual = window.usual || ow.bursts, ow.bursts = (m, n) => usual(m, n, "${s}"), 0`);
+        await sender.send(s + " " + TEXT.slice(0, 600)); await listener.shows(s + " " + TEXT.slice(0, 600)); await sender.state("sent");
+      }
+      await sender.get("ow.bursts = usual, 0");
+    },
+    async "a card in the beam part of the time: the gaps show, and sending again fills them"() {
+      const from = air.sent, all = (await sender.get(`ow.bursts(new TextEncoder().encode(${JSON.stringify(TEXT)}), 1).length`)) / 3;
+      air.card = n => n >= from && (n - from) % all === 1;              // the same piece every time it is sent
+      await sender.send(TEXT);
+      await listener.state("arriving"); await listener.state("partly");
+      assert.match(await listener.text(), /^word0 .* \u00b7\u00b7\u00b7 .*word\d+/);
+      await listener.picture("partly");
+      air.card = () => false;
+      await sender.send(TEXT); await listener.shows(TEXT); await sender.state("sent");
+    },
+    async "a card in the beam all the time: nothing is shown"() {
+      const before = [await listener.text(), await listener.get("now.n")];
+      air.card = () => true;
+      await sender.send("this must not appear"); await sender.state("sent");
+      await sleep(600);
+      assert.deepEqual([await listener.text(), await listener.get("now.n")], before);
+      air.card = () => false;
+      await sender.send("card out"); await listener.shows("card out"); await sender.state("sent");
+    },
+    async "unplugged and plugged back in"() {
+      await listener.get("unplug()"); await listener.shows("Unplugged");
+      await listener.get("plug()"); await listener.shows("Waiting for a message");
+      await sender.get("unplug()"); await sender.shows("Unplugged");
+      await sender.get("plug()"); await sender.shows("Ready to send");
+      await sender.send("still here"); await listener.shows("still here"); await sender.state("sent");
+    },
+    async "unplugged while sending: the words are kept"() {
+      await sender.get("window.pulled = new Promise(r => { const t = setInterval(() => { if (now.state === 'sending') { clearInterval(t); unplug(); r(now.state); } }, 1); }), 0");
+      await sender.send(TEXT); await sender.get("pulled");
+      await sender.shows("Unplugged");
+      assert.equal(await sender.get("$('typed').value"), TEXT);
+      await sender.get("plug()"); await sender.shows("Ready to send");
+    },
+    async "swapping jobs"() {
+      await sender.press("back"); await listener.press("back");
+      await sender.shows("Laser Link"); await listener.shows("Laser Link");
+      await sender.press("sender"); await listener.press("listener");
+      await sender.send("swapped"); await listener.shows("swapped"); await sender.state("sent");
+    },
+    async "no Pico chosen, and a browser without Web Serial"() {
+      const t = await Tab.open("sender");
+      await t.get("nothingToChoose = true, 0"); await t.press("sender");
+      await t.shows("The Pico is not ready");
+      const old = await Tab.open("", "delete Navigator.prototype.serial");
+      await old.shows("This browser can\u2019t reach the Pico");
+      assert.equal(await old.get("$('pick').hidden"), true);
+      await old.picture("unable");
+    },
+  },
+};
+if (emulated === "blocked") {
+  for (const name of Object.keys(tests).slice(2)) delete tests[name];
+  tests["no light gets through, so nothing is shown"] = async () => {
+    await sender.send("HELLO EARTH"); await sender.state("sent");
+    await sleep(8000);
+    assert.deepEqual([await listener.text(), await listener.get("now.n")], ["Waiting for a message", undefined]);
+  };
+}
+let bad = 0;
+try {
+  for (const [name, test] of Object.entries(tests)) {
+    const start = Date.now();
+    try { await test(); console.log(`ok   ${name}  (${((Date.now() - start) / 1000).toFixed(1)} s)`); } catch (e) { bad++; console.log(`FAIL ${name}\n     ${e.message}`); break; }
+  }
+  if (problems.length) { bad++; console.log("FAIL errors on the page:", problems); }
+} finally {
+  await call("Browser.close").catch(() => {});
+  link.close(); socket.close();
+  await new Promise(done => { if (chrome.exitCode !== null) done(); else chrome.on("exit", done); });
+  try { fs.rmSync(folder, {recursive: true, force: true, maxRetries: 5, retryDelay: 200}); } catch {}
+}
+process.exit(bad ? 1 : 0);

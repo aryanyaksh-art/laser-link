@@ -1,0 +1,127 @@
+// Two Picos for the page to talk to, without hardware: pretend ones, or the emulated ones of tests/emulator/two.ts.
+// Either way the page gets them through a stand-in for the browser's Web Serial, and everything after that is the page's own code.
+import http from "http";
+import net from "net";
+
+const LONG = 0x7FFF, gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
+
+// Pretend Picos. They answer as software/pico/main.py does, and the light between them can lose flashes or be blocked
+class Air {
+  constructor() { Object.assign(this, {loss: 0, wobble: 0.03, ppm: 60, card: () => false, free: 0, edge: 0, lit: 0, sent: 0, runs: [], listening: null}); }
+  volts() { return performance.now() < this.lit && !this.card(0) ? 3280 : 10; }
+  shine(words) {                                        // one burst, in real time. -> when the one before it ends
+    const now = performance.now(), start = Math.max(now, this.free), n = this.sent++;
+    let t = start * 1000;
+    const edges = [];
+    for (const w of words) {
+      const on = (w & 0xFFFF) + 3, period = (w >>> 16) + on + 4;
+      if (Math.random() >= this.loss && !this.card(n)) edges.push(t, t + on * 0.2);
+      t += period * 0.2;
+    }
+    this.free = t / 1000;
+    setTimeout(() => this.arrive(edges), this.free - now);
+    return start - now;
+  }
+  arrive(edges) {
+    edges.forEach((t, i) => {                           // it looks every 2 cycles, counted from the edge before
+      const at = (t * (1 + this.ppm * 1e-6) + this.wobble * gauss()) * 125, least = i % 2 ? 3 : 4, k = Math.max(0, Math.ceil((at - this.edge - least) / 2));
+      this.edge += 2 * k + least;
+      this.runs.push(Math.min(k, LONG) | (i % 2 ? 0x8000 : 0));
+    });
+    if (!this.listening) { this.runs = []; return; }
+    while (this.runs.length) this.listening("F" + Buffer.from(Uint16Array.from(this.runs.splice(0, 510)).buffer).toString("base64"));
+    this.listening("Q");
+  }
+}
+function pretend(air, say) {
+  let text = "", timer = null;
+  const stop = () => { if (timer) { clearInterval(timer); timer = air.listening = null; say("L"); } };
+  return data => {
+    text += data;
+    const lines = text.split("\n");
+    text = lines.pop();
+    for (const line of lines.map(l => l.trim())) {
+      stop();
+      if (line === "?") say("READY");
+      else if (line === "N") say("N2");
+      else if (line[0] === "T") {
+        const b = Buffer.from(line.slice(5), "base64");
+        if (b.length !== 4 * parseInt(line.slice(1, 5), 16)) { say("E part of the burst is missing"); continue; }
+        setTimeout(() => say("T"), air.shine(Array.from({length: b.length / 4}, (_, i) => b.readUInt32LE(4 * i))));
+      } else if (line[0] === "S") { air.lit = performance.now() + 220; setTimeout(() => say("RAAAAAA=="), 15); }
+      else if (line === "L") {
+        air.listening = say; air.runs = [];
+        timer = setInterval(() => say("V" + air.volts()), 100);
+      }
+    }
+  };
+}
+
+// tcp: {sender: port, listener: port} for emulated Picos. -> {url, air, close}
+export async function picos(tcp) {
+  const air = new Air(), wires = {};
+  for (const name of ["sender", "listener"]) {
+    const w = wires[name] = {page: null};
+    const out = b => { if (w.page) w.page.write(b); };
+    if (tcp) {
+      const s = net.connect(tcp[name], "127.0.0.1").on("data", out).on("error", e => { console.error(name, e.message); process.exit(1); });
+      w.type = b => s.write(b);
+    } else w.type = pretend(air, line => out(line + "\r\n"));
+  }
+  const server = http.createServer(async (q, r) => {
+    r.setHeader("Access-Control-Allow-Origin", "*");
+    const w = wires[q.url.slice(1)];
+    if (!w) { r.statusCode = 404; r.end(); } else if (q.method === "POST") {
+      const all = [];
+      for await (const b of q) all.push(b);
+      w.type(Buffer.concat(all).toString("latin1"));
+      r.end();
+    } else {
+      w.page = r;
+      r.flushHeaders();
+      q.on("close", () => { if (w.page === r) w.page = null; });
+    }
+  });
+  await new Promise(done => server.listen(0, "127.0.0.1", done));
+  return {url: `http://127.0.0.1:${server.address().port}/`, air, close: () => { server.closeAllConnections(); server.close(); }};
+}
+
+// Runs in the page before anything else: Web Serial with one Pico to choose, at the other end of `wire`.
+// slow: how many times slower than real ones the Picos run. The page's clock and waits are slowed down as much
+export function webSerial(wire, slow) {
+  if (slow > 1) {
+    const now = performance.now.bind(performance), wait = setTimeout;
+    performance.now = () => now() / slow;
+    window.setTimeout = (f, ms, ...more) => wait(f, ms * slow, ...more);
+  }
+  window.realSerial = "serial" in navigator;
+  let allowed = false, plugged = true, cut = null;
+  const lost = () => new DOMException("The device has been lost.", "NetworkError");
+  const port = {
+    readable: null, writable: null,
+    getInfo: () => ({usbVendorId: 0x2E8A, usbProductId: 5}),
+    setSignals: async () => {},
+    async open({baudRate}) {
+      if (!baudRate || port.readable) throw new DOMException("open", "InvalidStateError");
+      const stop = new AbortController(), body = (await fetch(wire, {signal: stop.signal})).body.getReader();
+      port.readable = new ReadableStream({
+        start(c) { cut = () => { port.readable = port.writable = null; stop.abort(); c.error(lost()); }; },
+        async pull(c) { try { const {value, done} = await body.read(); if (done) c.close(); else c.enqueue(value); } catch {} },
+        cancel() { stop.abort(); },
+      });
+      port.writable = new WritableStream({async write(b) { if (!plugged) throw lost(); await fetch(wire, {method: "POST", body: b}); }});
+    },
+    async close() {
+      if (port.readable?.locked || port.writable?.locked) throw new TypeError("still locked");
+      port.readable = port.writable = null;
+    },
+  };
+  const serial = Object.assign(new EventTarget(), {
+    getPorts: async () => allowed && plugged ? [port] : [],
+    requestPort: async () => { if (window.nothingToChoose) throw new DOMException("No port selected by the user.", "NotFoundError"); allowed = true; return port; },
+  });
+  const tell = kind => { const e = new Event(kind); Object.defineProperty(e, "target", {value: port}); serial.dispatchEvent(e); };
+  window.unplug = () => { plugged = false; cut?.(); tell("disconnect"); };
+  window.plug = () => { plugged = true; tell("connect"); };
+  Object.defineProperty(navigator, "serial", {value: serial});
+}

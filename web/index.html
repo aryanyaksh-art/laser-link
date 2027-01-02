@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>Laser Link</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='3' fill='%23000'/><circle cx='8' cy='8' r='3' fill='%23fff'/></svg>">
+<style>
+:root { color-scheme: dark; --ink: #f5f5f7; --dim: #98989d; --fill: #1c1c1e; }
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; background: #000; }
+body { color: var(--ink); font: 17px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  -webkit-font-smoothing: antialiased; height: 100dvh; display: flex; flex-direction: column;
+  padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left)); }
+header { flex: none; min-height: 44px; display: flex; align-items: center; justify-content: space-between; color: var(--dim); font-size: 15px; }
+#stage { flex: 1; min-height: 0; width: 100%; max-width: 1200px; margin: 0 auto; padding: 24px 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+#message { width: 100%; text-align: center; font-weight: 600; line-height: 1.15; white-space: pre-wrap; text-wrap: balance; outline-offset: 8px; }
+#message.quiet { color: var(--dim); font-size: clamp(28px, 4.2vw, 48px); letter-spacing: -.01em; }
+#message.home { color: var(--ink); font-size: clamp(44px, 7vw, 80px); letter-spacing: -.02em; }
+#message.long { overflow-y: auto; padding-inline-end: 14px; overscroll-behavior: contain; flex: 0 1 auto; min-height: 0; scrollbar-width: thin; scrollbar-color: #48484a transparent; }
+#message.prose { text-align: start; line-height: 1.4; font-weight: 500; text-wrap: wrap; max-width: 34em; }
+#message.volts { font-size: clamp(64px, 11vw, 128px); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+#message.aimed { color: var(--ink); }
+.gap { color: #6e6e73; font-weight: 400; }
+#line { flex: none; margin-top: 28px; min-height: 1.45em; max-width: 36em; color: var(--dim); font-size: 15px; text-align: center; text-wrap: balance; white-space: pre-line; font-variant-numeric: tabular-nums; }
+#line span { display: inline-block; margin: 0 .8em; }
+@media (max-width: 480px) { #line span { margin: 0 .4em; } }
+#pick { flex: none; display: flex; gap: 12px; margin-top: 32px; }
+#pick button { min-width: 136px; padding: 14px 28px; border-radius: 28px; background: var(--fill); font-size: 19px; font-weight: 600; }
+#again { flex: none; margin-top: 16px; background: var(--fill); }
+button { font: inherit; color: var(--ink); background: none; border: 0; padding: 10px 16px; border-radius: 22px; cursor: pointer; transition: opacity .2s, background-color .2s; touch-action: manipulation; }
+@media (hover: hover) { #again:hover, #pick button:hover { background: #2c2c2e; } }
+button:active:not(:disabled) { opacity: .6; transition: none; }
+button:disabled { opacity: .35; cursor: default; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+form { flex: none; display: flex; align-items: center; width: 100%; max-width: 480px; margin: 0 auto; background: var(--fill); border-radius: 24px; padding: 2px; }
+form:focus-within { outline: 1px solid #636366; }
+input { flex: 1; min-width: 0; font: inherit; color: var(--ink); background: none; border: 0; padding: 10px 6px 10px 20px; }
+input:focus-visible { outline: 0; }
+input::placeholder { color: var(--dim); opacity: 1; }
+#back { color: var(--dim); font-size: 15px; margin-right: -16px; }
+@media (hover: hover) { #back:hover { color: var(--ink); } }
+#laser { flex: none; align-self: center; margin-top: 10px; min-height: 44px; color: var(--dim); font-size: 15px; }
+#laser::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 9px; vertical-align: 1px; box-shadow: inset 0 0 0 1.5px currentColor; }
+#laser.on { color: var(--ink); background: var(--fill); }
+#laser.on::before { background: #ff453a; box-shadow: none; }
+@media (hover: hover) { #laser:hover:not(:disabled) { color: var(--ink); } }
+#safety { flex: none; margin-top: 10px; text-align: center; color: var(--dim); font-size: 13px; }
+#spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.in { animation: in .6s cubic-bezier(.2, 0, .2, 1) both; }
+.busy { animation: breathe 2.4s ease-in-out infinite; }
+@keyframes in { from { opacity: 0; } }
+@keyframes breathe { 50% { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .in, .busy { animation: none; } button { transition: none; } }
+</style>
+</head>
+<body>
+<header><span id="job"></span><button id="back" hidden>Change</button></header>
+<main id="stage">
+  <div id="message" dir="auto" aria-hidden="true"></div>
+  <p id="line"></p>
+  <div id="pick" hidden><button id="sender">Send</button><button id="listener">Listen</button></div>
+  <button id="again" hidden></button>
+</main>
+<form autocomplete="off" hidden>
+  <input id="typed" aria-label="Message to send by light" placeholder="Send a message by light" maxlength="1000" enterkeyhint="send">
+  <button id="send" disabled>Send</button>
+</form>
+<button id="laser" hidden>Turn laser on</button>
+<p id="safety">Never look into the laser or its reflection.</p>
+<div id="spoken" role="status"></div>
+<script src="edgecode.js"></script>
+<script src="oneway.js"></script>
+<script src="pico.js"></script>
+<script>
+const $ = id => document.getElementById(id), box = $("message");
+const STATE = {
+  home: ["Laser Link", "Plug a Laser Link Pico into this computer, then choose what this computer does."],
+  unable: ["This browser can\u2019t reach the Pico", "Open this page in Chrome, Edge or Firefox on a computer."],
+  choosing: ["Choose the Pico", "Pick it in the list that the browser shows, then press Connect."],
+  connecting: ["Connecting", ""],
+  unplugged: ["Unplugged", "Plug the Pico in. It reconnects by itself."],
+  problem: ["The Pico is not ready", ""],
+  ready: ["Ready to send", "Aim first: turn the laser on, and move it until the other computer says it is aimed."],
+  lit: ["Laser on", "Move it until the other computer says it is aimed."],
+  sending: ["Sending", ""],
+  sent: ["", ""],
+  waiting: ["Waiting for a message", ""],
+  aiming: ["", ""],
+  arriving: ["", ""],
+  arrived: ["", ""],
+  partly: ["", "Part of the message did not arrive. Send it again."],
+};
+const AIMED = 3, LIT = 0.5;             // volts: aimed well enough, and light that is held on
+const GIVE_UP = 3000;                   // ms without a new piece before a message counts as over
+const setting = new URLSearchParams(location.search).get("setting"), edge = edgecodeModule(), ow = onewayModule(edge);
+const SETTING = setting in ow.SETTINGS ? setting : "safe";
+let now = {state: "home"}, shown = [], key = "";
+let job = null, pico = null, lit = false, turn = 0;        // turn: goes up whenever the page starts something else
+
+// ---- showing
+// Whole letters and emoji, or whole words when there are very many. null stands for a piece that is missing.
+const letters = new Intl.Segmenter(undefined, {granularity: "grapheme"});
+function split(parts) {
+  const many = parts.reduce((n, p) => n + (p || "").length, 0) > 400;
+  return parts.flatMap(p => p === null ? [null] : many ? p.match(/\s+|\S+/g) || [] : Array.from(letters.segment(p), s => s.segment));
+}
+
+// Draws the message. Only what is new since last time fades in.
+function decoded(parts) {
+  const next = split(parts), old = shown;
+  if (!/quiet|home/.test(box.className) && next.length === old.length && next.every((t, i) => t === old[i])) return;
+  let a = 0, z = 0;
+  while (a < old.length && a < next.length && old[a] === next[a]) a++;
+  while (z < old.length - a && z < next.length - a && old[old.length - 1 - z] === next[next.length - 1 - z]) z++;
+  const fresh = next.length - a - z, wait = Math.min(35, 900 / fresh);
+  box.replaceChildren(...next.map((t, i) => {
+    const s = document.createElement("span");
+    s.textContent = t === null ? " \u00b7\u00b7\u00b7 " : t;        // as text, never as HTML
+    if (t === null) s.className = "gap";
+    else if (i >= a && i < next.length - z) { s.className = "in"; s.style.animationDelay = (i - a) * wait + "ms"; }
+    return s;
+  }));
+  shown = next;
+}
+
+function quiet(text, look, busy) {
+  shown = [];
+  box.style.cssText = "";
+  box.removeAttribute("tabindex");
+  if (box.className === look && look.includes("volts")) { box.firstChild.textContent = text; return; }
+  box.className = look;
+  const s = document.createElement("span");
+  s.textContent = text;
+  s.className = "in";
+  box.replaceChildren(s);
+  if (busy) s.onanimationend = () => { s.className = "busy"; };
+}
+
+// The biggest size that fits and still leaves empty space around it. Long messages use all the room, then scroll.
+function fit() {
+  if (!shown.length) return;
+  const height = $("stage").clientHeight, long = box.textContent.length > 160;
+  const rest = [$("line"), $("again")].reduce((h, e) => h + (e.hidden ? 0 : e.offsetHeight + parseFloat(getComputedStyle(e).marginTop)), 0);
+  const all = height - 48 - rest, calm = Math.min(all, height * .6);
+  const set = (size, whole) => {
+    box.className = long && size < 38 ? "prose" : "";
+    box.style.cssText = `font-size:${size}px;letter-spacing:${size > 60 ? "-.012em" : "0"};overflow-wrap:${whole ? "normal" : "anywhere"}`;
+  };
+  box.removeAttribute("tabindex");
+  for (const [room, least, whole] of [[calm, 28, true], [calm, 28, false], [all, 20, true], [all, 20, false]]) {
+    const fits = size => { set(size, whole); return box.offsetHeight <= room && box.scrollWidth <= box.clientWidth + 1; };
+    if (!fits(least)) continue;
+    let from = least, to = 169;
+    while (to - from > 1) { const mid = (from + to) >> 1; if (fits(mid)) from = mid; else to = mid; }
+    return set(from, whole);
+  }
+  set(20, false);
+  box.classList.add("long");
+  box.tabIndex = 0;
+}
+
+// s: {state, text, parts, bits, volts, retry}. bits: small facts under the message. retry: what the button under it does
+function show(s) {
+  const last = now;
+  now = s;
+  const [title, usual] = STATE[s.state], words = s.text || usual, parts = s.parts || [], bits = s.bits || [];
+  $("line").replaceChildren(...(words ? [words + (bits.length ? "\n" : "")] : []), ...bits.map(b => Object.assign(document.createElement("span"), {textContent: b})));
+  $("job").textContent = !job || ["home", "unable"].includes(s.state) ? "" : job === "send" ? "This computer sends" : "This computer listens";
+  $("back").hidden = !job;
+  $("pick").hidden = s.state !== "home";
+  $("again").hidden = !s.retry;
+  $("again").textContent = s.retry || "";
+  const sending = job === "send" && ["ready", "lit", "sending", "sent"].includes(s.state);
+  document.forms[0].hidden = $("laser").hidden = !sending;
+  $("laser").disabled = s.state === "sending";
+  $("laser").textContent = s.state === "lit" ? "Turn laser off" : "Turn laser on";
+  $("laser").className = s.state === "lit" ? "on" : "";
+  const next = s.state + (s.n || "") + (s.volts >= AIMED);
+  if (s.state === "aiming") quiet(s.volts.toFixed(2) + " V", "quiet volts" + (s.volts >= AIMED ? " aimed" : ""));
+  else if (parts.length) { decoded(parts); fit(); }
+  else if (next !== key || last.state !== s.state) quiet(title, s.state === "home" ? "home" : "quiet", ["connecting", "sending"].includes(s.state));
+  if (next !== key) $("spoken").textContent = s.state === "arrived" ? "Message arrived: " + parts.join("") : [...new Set([title, words])].filter(Boolean).join(". ");
+  key = next;
+  ready();
+}
+const ready = () => { $("send").disabled = !["ready", "sent"].includes(now.state) || !$("typed").value.trim(); };
+const num = n => n.toLocaleString("en-US");
+
+// ---- the Pico
+async function start(port) {
+  const mine = ++turn;
+  await let_go();
+  try {
+    if (!port) {
+      const known = await Pico.allowed();
+      if (known.length === 1) port = known[0];
+      else { show({state: "choosing"}); port = await Pico.choose(); }
+    }
+    if (mine !== turn) return;
+    show({state: "connecting"});
+    const p = await new Pico(port).open();
+    if (mine !== turn) { await p.close(); return; }
+    pico = p;
+    if (job === "send") { show({state: "ready"}); $("typed").focus(); } else await listen(mine);
+  } catch (e) {
+    if (mine !== turn) return;
+    if (e.name === "NotFoundError") show({state: "problem", text: "No Pico was chosen. If the list was empty, use a USB cable that carries data.", retry: "Choose the Pico"});
+    else trouble(e);
+  }
+}
+async function let_go() {
+  const p = pico;
+  pico = null; lit = false;
+  if (p) await p.close();
+}
+function trouble(e) {
+  if (!(e instanceof PicoProblem)) console.warn(e);
+  turn++;
+  let_go();
+  if (now.state === "sending" && !$("typed").value) $("typed").value = now.parts[0];      // it still needs sending
+  show(e instanceof PicoProblem ? {state: "problem", text: e.message, retry: "Choose the Pico"} : {state: "unplugged", retry: "Choose the Pico"});
+}
+function choose(what) { job = what; start(); }
+
+// ---- sending
+let number = crypto.getRandomValues(new Uint16Array(1))[0];            // random, so that a restart is not taken for a repeat
+async function send(text) {
+  const mine = turn, p = pico, message = new TextEncoder().encode(text);
+  try {
+    if (lit) await dark();
+    if (mine !== turn) return;
+    show({state: "sending", parts: [text], n: number, text: "Sending"});
+    await sleep(0);
+    number = (number + 1) % 65536;
+    const plan = ow.bursts(message, number, SETTING);
+    for (const b of plan) await p.transmit(b.pulses);
+    await sleep(plan[plan.length - 1].us / 1000);                       // the last one is still in the air
+    if (mine !== turn) return;
+    const us = plan.reduce((t, b) => t + b.us, 0), flashes = plan.reduce((t, b) => t + b.pulses.length, 0);
+    show({state: "sent", parts: [text], n: number, text: "Sent " + ow.ROUNDS + " times. The other computer shows it when it arrives.",
+      bits: [num(flashes) + " flashes", (us / 1000).toFixed(0) + " ms of laser time"]});
+  } catch (e) {
+    if (mine === turn) trouble(e);
+  }
+}
+let holding = Promise.resolve();
+function light() {
+  const mine = turn, p = pico;
+  lit = true;
+  show({state: "lit"});
+  holding = (async () => {
+    try { while (lit && mine === turn) await p.hold(); } catch (e) { if (mine === turn) trouble(e); }
+  })();
+}
+async function dark() {                                                // it goes off by itself once it is not kept on
+  lit = false;
+  await holding;
+  await sleep(250);
+}
+
+// ---- listening
+// Working out a message can take longer than its light lasted, so it happens in a background thread while this one reads the cable
+function background() {
+  const edge = edgecodeModule(), ow = onewayModule(edge);
+  const ear = new ow.Listener((data, s) => postMessage({done: new TextDecoder("utf-8", {ignoreBOM: true}).decode(data), s}),
+    (number, total, parts) => postMessage({number, total, have: parts.size, parts: ow.textSoFar(parts, total), over: ow.textSoFar(parts, total, true)}));
+  let read = 0;
+  onmessage = e => {
+    ear.take(e.data[0], e.data[1]);
+    if (ear.stats.bursts - ear.stats.unread !== read) { read = ear.stats.bursts - ear.stats.unread; postMessage({read}); }
+  };
+  ow.code("fast");                                                     // slow to set up, so do it before it is needed
+}
+let ear = null;
+async function listen(mine) {
+  if (ear) ear.terminate();
+  const code = URL.createObjectURL(new Blob([edgecodeModule, "\n", onewayModule, "\n(", background, ")()"], {type: "text/javascript"}));
+  ear = new Worker(code);
+  let volts = 0, bright = 0, last = null, heard = -1e9, n = 0;
+  const waiting = () => show({state: "waiting", bits: ["Sensor " + volts.toFixed(2) + " V"]});
+  ear.onerror = e => { if (mine === turn) trouble(new PicoProblem("This page could not start reading: " + e.message)); };
+  ear.onmessage = ({data: m}) => {
+    if (mine !== turn) return;
+    heard = performance.now();
+    if (m.read) return;
+    if (m.done === undefined) {
+      if (last === null || last.number !== m.number) n++;
+      last = m;
+      if (m.have < m.total) show({state: "arriving", n, parts: m.parts, text: Math.floor(100 * m.have / m.total) + "% arrived"});
+      return;
+    }
+    last = null;
+    show({state: "arrived", n, parts: [m.done || " "], text: "Arrived by light", bits: [m.s.blocks === 1 ? "1 block, checked" : num(m.s.blocks) + " blocks, all checked"]});
+  };
+  waiting();
+  await pico.listen((kind, value) => {
+    if (kind !== "volts") { ear.postMessage([kind, value]); return; }
+    volts = value;
+    bright = volts >= LIT && performance.now() - heard > 1000 ? bright + 1 : 0;       // light that is no message
+    if (bright >= 3) show({state: "aiming", volts, text: volts >= AIMED ? "Aimed. Turn the laser off on the other computer, then send." : "Not aimed yet. Move the laser until this is above 3 V."});
+    else if (["waiting", "aiming"].includes(now.state)) waiting();
+    else if (now.state === "arriving" && last && performance.now() - heard > GIVE_UP) show({state: "partly", n, parts: last.over});
+  });
+  while (mine === turn) {
+    await sleep(1000);
+    if (mine === turn && performance.now() - pico.heard > 5000) trouble(new PicoProblem("The Pico does not answer."));
+  }
+}
+
+// ---- buttons
+$("sender").onclick = () => choose("send");
+$("listener").onclick = () => choose("listen");
+$("again").onclick = async () => { try { await start(await Pico.choose()); } catch (e) { if (e.name !== "NotFoundError") trouble(e); } };
+$("back").onclick = async () => { turn++; job = null; await let_go(); if (ear) ear.terminate(); show({state: "home"}); };
+$("laser").onclick = async () => {
+  if (!lit) { light(); return; }
+  const mine = turn;
+  await dark();
+  if (mine === turn) show({state: "ready"});
+};
+$("typed").oninput = ready;
+document.forms[0].onsubmit = e => {
+  e.preventDefault();
+  if ($("send").disabled) return;
+  const text = $("typed").value;
+  $("typed").value = "";
+  send(text);
+};
+document.addEventListener("visibilitychange", () => { if (document.hidden && lit) $("laser").onclick(); });      // nobody is looking at the switch
+new ResizeObserver(fit).observe($("stage"));
+if (Pico.able) {
+  navigator.serial.addEventListener("connect", e => { if (job && !pico && now.state === "unplugged") start(e.target); });
+  navigator.serial.addEventListener("disconnect", e => { if (pico && pico.port === e.target) trouble(new Error("unplugged")); });
+  show({state: "home"});
+} else show({state: "unable"});
+</script>
+</body>
+</html>
