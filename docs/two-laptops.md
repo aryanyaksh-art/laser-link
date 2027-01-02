@@ -132,7 +132,7 @@ python send_page.py --setting fast
 
 | Beam | `safe` is done after | `auto` is done after |
 |---|---|---|
-| Steady, 14 to 18 ns of wobble, as on our short test link | 850 ms | 546 ms |
+| Steady, 14 to 18 ns of wobble. Our short test link had 11 to 14 | 850 ms | 546 ms |
 | The same, 1 in 3 bursts lost | 1,337 ms | 1,032 ms |
 | Unsteady, 60 to 150 ns | 850 ms | 1,398 ms |
 | 150 ns, and half of the bursts lost | 1,735 ms, 30 of 30 arrive | 2,242 ms, 25 of 30 arrive |
@@ -168,7 +168,7 @@ python distance.py listen --note "room light, no film"
 
 With both Picos on one laptop, run only `python distance.py both`.
 
-Each distance is saved in `measurements/` with its raw recording, and the chart is `measurements/distance.png`. `python distance.py again` works everything out again from the raw recordings, so anyone can check it.
+Each distance is saved in `measurements/` with its raw recording, and the chart is `measurements/distance.png`. Ctrl+C halfway keeps what was recorded, and a later run adds to the chart. `python distance.py again` works everything out again from the raw recordings, so anyone can check it.
 
 ## If something is wrong
 

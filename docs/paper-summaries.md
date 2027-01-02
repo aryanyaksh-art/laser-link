@@ -6,13 +6,13 @@ Banaszek, Kunz, Jarzyna, Jachura — https://arxiv.org/html/1902.03654v1
 **What it's about:** how many bits you can send per photon when the signal is very weak and background noise gets in the way (deep-space links).
 
 **Key ideas**
-- **Photon information efficiency (PIE)** = bits delivered per photon received. This is our scoreboard.
+- **Photon information efficiency (PIE)** = bits delivered per photon received.
 - The best approach combines three things: filtering the signal in time so noise is rejected, detectors that count photons, and high-order formats like PPM (pulse-position), FSK (frequency) and BPSK Hadamard words.
 - There is a theoretical ceiling (the Holevo bound): PIE = log2(1 + 1/n_b), where n_b is the background noise level. With n_b = 0.001, that is just under 10 bits per photon.
 - Pulses should be bright enough to give several photocounts, so the receiver can tell signal from background.
 
 **Take for our project**
-- Use bits per photon as the headline metric.
+- Bits per photon is what counts when light is scarce. Our link has plenty of light and a slow laser, so we count bits per second, and light per bit.
 - High-order PPM is the baseline to beat.
 - Noise level (n_b) decides the ceiling, so measure our background light carefully.
 

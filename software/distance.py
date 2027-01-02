@@ -11,11 +11,13 @@ Every pass of the test holds the laser on for a second, to measure the signal, a
 The receiver knows what was sent, so it can count what is missing and what is wrong. It measures 5 whole passes, 300 blocks a setting.
 
 Each distance gets two files in measurements/: the raw light and dark times (.npz), and what came out of them (.json).
+The raw file is saved first. Ctrl+C halfway keeps what was recorded until then, and counts the whole passes in it.
 """
 import argparse
 import binascii
 import itertools
 import json
+import os
 import pathlib
 import random
 import sys
@@ -34,6 +36,7 @@ from oneway import HEAD, KINDS, NAMES, code, room
 
 BLOCKS, PASSES = 60, 5
 HOLD = 1.0                  # seconds of steady light in every pass
+STEADY = np.tile(np.array([0x8000 | oneway.LONG, 100], np.uint16), 12)           # what the listening Pico reports of it, for simulated light
 FOLDER = pathlib.Path(__file__).resolve().parent.parent / "measurements"
 
 
@@ -107,6 +110,13 @@ class Recording:
     def volts(self):
         return [v for _, what, v in self.marks if what == 0]
 
+    def starts(self):
+        """Where each pass begins, as places in the recording. Only its second of steady light is that long without a change, and it can
+        be seen when no data arrives at all. The voltage comes 10 times a second: less than a second between them is one light, and a hand"""
+        steady = np.flatnonzero(np.concatenate(self.words) == 0x8000 | oneway.LONG)
+        tenths = np.searchsorted([at for at, what, _ in self.marks if what == 0], steady, "right")
+        return steady[np.diff(tenths, prepend=-99) >= 10].tolist()
+
 
 class Tester(oneway.Listener):
     """The link's own receiver, except that it knows the test and keeps count"""
@@ -171,28 +181,42 @@ def timing(timed, most=60):
 
 def analyse(recording, passes=PASSES):
     """-> the numbers for one distance, from the raw recording alone"""
-    ear = Tester()
+    ear, at, seen = Tester(), 0, []                         # seen: (passes begun, the number of the pass that a block came from)
+    starts = recording.starts()
     for kind, value in recording.play():
+        at += len(value) if kind == "runs" else 0
+        before = ear.stats["blocks"]
         ear.take(kind, value)
+        if ear.stats["blocks"] > before:
+            seen.append((np.searchsorted(starts, at), ear.last))
         if ear.first is not None and ear.last > ear.first + passes:
             break
+    # The steady light shows where passes begin. Blocks alone cannot: on a poor beam they look like a sender that stopped
+    begin = {n - begun + 1 for begun, n in seen} or {1}     # the number of the first pass that was heard from its beginning
+    if starts and len(begin) == 1:
+        begin, whole = begin.pop(), min(passes, len(starts) - 1)
+        complete = whole == passes
+    else:                                                   # no steady light to go by. The first pass may have been under way already, so it does not count
+        begin, whole = (ear.first or 0) + 1, passes
+        complete = ear.first is not None and ear.last > ear.first + passes
     v = recording.volts()
     out = {"lit_v": float(np.percentile(v, 95)) if v else None, "dark_v": float(np.percentile(v, 5)) if v else None,
            "clock_ppm": ear.clock and ear.clock * 1e6, **timing(ear.timed),
-           "complete": ear.first is not None and ear.last > ear.first + passes, "settings": {}}
-    for i, setting in enumerate(NAMES):                     # the first pass may have been under way already, so it does not count
-        got = [ear.got.get(messages(ear.first + 1 + p)[i], {}) for p in range(passes)] if ear.first is not None else []
-        sent, arrived = passes * BLOCKS, sum(ok for g in got for ok in g.values())
-        out["settings"][setting] = {"sent": sent, "arrived": arrived, "wrong": sum(not ok for g in got for ok in g.values()), "share": arrived / sent,
-                                    "range": [float(x) for x in interval(arrived, sent, oneway.per_burst(setting))],
-                                    "kbps": arrived * room(setting) * 8 / (passes * light(setting) * 1000)}
+           "complete": complete, "whole_passes": whole, "settings": {}}
+    for i, setting in enumerate(NAMES):
+        got = [ear.got.get(messages(begin + p)[i], {}) for p in range(whole)]
+        sent, arrived = whole * BLOCKS, sum(ok for g in got for ok in g.values())
+        out["settings"][setting] = {"sent": sent, "arrived": arrived, "wrong": sum(not ok for g in got for ok in g.values()), "share": arrived / sent if sent else None,
+                                    "range": [float(x) for x in interval(arrived, sent, oneway.per_burst(setting))] if sent else None,
+                                    "kbps": arrived * room(setting) * 8 / (whole * light(setting) * 1000) if sent else None}
     return out
 
 
-def measure(source, passes=PASSES, say=print, pace=1.0):
+def measure(source, passes=PASSES, say=print, pace=1.0, recording=None):
     """source: what oneway.hear() gives -> Recording that holds that many whole passes, and a bit before and after.
-    It only records. Working it out comes later, so that a slow laptop does not look like a bad beam."""
-    recording, told = Recording(), 0
+    It only records. Working it out comes later, so that a slow laptop does not look like a bad beam.
+    recording: give an empty one to keep what there is when this is stopped"""
+    recording, told = recording or Recording(), 0
     end = time.monotonic() + (passes + 2) * 1.3 * pass_time() * pace
     for kind, value in source:
         recording.add(kind, value)
@@ -202,7 +226,6 @@ def measure(source, passes=PASSES, say=print, pace=1.0):
         if t - told > 0.25:
             told = t
             say(f"\r  Recording, {end - t:.0f} s to go  ", end="", flush=True)
-    say("\r  Working it out ...      ", end="", flush=True)
     return recording
 
 
@@ -230,20 +253,33 @@ def report(d, say=print):
     say(f"  Signal {number(d['lit_v'], 'V', '.2f')} with the laser on, {number(d['dark_v'], 'V', '.2f')} off. "
         f"Wobble {number(d['wobble_ns'], 'ns')}, before correction {number(d['uncorrected_ns'], 'ns')}")
     for name, s in d["settings"].items():
-        say(f"  {name:7} {s['arrived']:4} of {s['sent']} blocks arrived ({s['share']:.1%}), {s['wrong']} wrong, {s['kbps']:.0f} kbit/s")
+        if s["sent"]:
+            say(f"  {name:7} {s['arrived']:4} of {s['sent']} blocks arrived ({s['share']:.1%}), {s['wrong']} wrong, {s['kbps']:.0f} kbit/s")
     if not any(s["arrived"] for s in d["settings"].values()) and (d["lit_v"] or 0) < (d["dark_v"] or 0) + 0.2:
         say("  No light reached the sensor. Aim until the signal is above 3 V, then measure again. With two laptops, check that the sending one runs: python distance.py send")
+    elif not d["whole_passes"]:
+        say("  It stopped before one whole pass of the test, so there are no shares")
+    elif d["whole_passes"] < d["passes"]:
+        say(f"  Only {d['whole_passes']} of {d['passes']} passes were heard from beginning to end. The shares are about those")
     elif not d["complete"]:
         say("  The end of the test was not seen, so some of these shares may be too low. Is the other program still sending?")
 
 
+def write(f, d):
+    """In one go, so that there is never half a file"""
+    f.with_suffix(".new").write_text(json.dumps(d, indent=1), encoding="utf-8")
+    os.replace(f.with_suffix(".new"), f)
+
+
 def save(recording, d, folder=None):
+    """-> the .json file, next to the raw recording"""
     folder = folder or FOLDER
     folder.mkdir(exist_ok=True)
-    name = time.strftime("%Y-%m-%d_%H%M%S_distance") + "_demo" * d["simulated"]
+    start = time.strftime("%Y-%m-%d_%H%M%S_distance") + "_demo" * d["simulated"]
+    name = next(n for n in itertools.chain([start], (f"{start}_{i}" for i in itertools.count(2))) if not (folder / (n + ".npz")).exists())
     np.savez_compressed(folder / (name + ".npz"), **recording.arrays())
-    (folder / (name + ".json")).write_text(json.dumps(d, indent=1), encoding="utf-8")
-    return name
+    write(folder / (name + ".json"), d)
+    return folder / (name + ".json")
 
 
 def saved(folder, demo=False):
@@ -262,14 +298,14 @@ def again(folder=None, say=print):
         changed += not same
         say(f"{old['distance_m']:g} m, {old['when']}: {'the same' if same else 'DIFFERENT, saved again'}")
         report(new, say)
-        f.write_text(json.dumps(new, indent=1), encoding="utf-8")
+        write(f, new)
     return changed
 
 
 def chart(folder=None, demo=False):
     """Draws everything that was measured -> the picture's path, or None if there is nothing yet"""
     folder = folder or FOLDER
-    all_ = [d for _, d in saved(folder, demo)]
+    all_ = [d for _, d in saved(folder, demo) if d.get("chart", True) and d.get("whole_passes") != 0 and "settings" in d]
     if not all_:
         return None
     import matplotlib
@@ -306,13 +342,13 @@ def chart(folder=None, demo=False):
     axes[0].legend(frameon=False, loc="lower left", bbox_to_anchor=(-0.01, 0.98), ncols=3, labelcolor=ink, fontsize=10, handlelength=1.4, columnspacing=1.6)
     line(axes[1], lambda d: d["wobble_ns"], "#257de0", "")
     axes[1].set_ylim(0, max([d["wobble_ns"] or 0 for d in all_] + [20]) * 1.25)
-    for value, colour, name in ((lambda d: d["lit_v"], "#257de0", "laser on"), (lambda d: d["dark_v"], "#8a8a8a", "laser off")):
-        y = line(axes[2], value, colour, name)
+    for value, colour, name, up in ((lambda d: d["lit_v"], "#257de0", "laser on", 7), (lambda d: d["dark_v"], "#8a8a8a", "laser off", -7)):
+        y = line(axes[2], value, colour, name)              # the names are kept apart, because without light both lines end at the same voltage
         if y is not None:
-            axes[2].annotate(name, (right, y), (6, 0), textcoords="offset points", va="center", color=ink, annotation_clip=False)
+            axes[2].annotate(name, (right, y), (6, up), textcoords="offset points", va="center", color=ink, annotation_clip=False)
     axes[2].set_ylim(0, 3.5)
     for ax, title in zip(axes, ("Data that arrived (kbit/s), everything sent once", "Timing wobble of an edge (ns)", "Light on the sensor (V)")):
-        ax.set_title(title, loc="left", fontsize=12, fontweight="semibold", color=ink, pad=30 if ax is axes[0] else 8)
+        ax.set_title(title, loc="left", fontsize=12, fontweight="semibold", color=ink, pad=52 if ax is axes[0] else 8)
         ax.grid(axis="y", color=grid, lw=1)
         ax.set_axisbelow(True)
         ax.tick_params(length=0)
@@ -323,7 +359,7 @@ def chart(folder=None, demo=False):
     axes[2].set_xlabel("Distance between laser and sensor (m)")
     wrong, sent = (sum(s[key] for d in all_ for s in d["settings"].values()) for key in ("wrong", "sent"))
     fig.suptitle(("SIMULATED, not measured\n" if demo else "") + f"The laser link at {len(far)} distance{'s' * (len(far) != 1)}", x=0.02, ha="left", fontsize=16, fontweight="bold")
-    fig.text(0.02, 0.008, f"{len(all_)} measurements, {sent:,} blocks sent, {wrong} arrived wrong." + " Hollow dots: the recording ended too early, so they may be too low." * (not all(d["complete"] for d in all_)), color=dim, fontsize=10)
+    fig.text(0.02, 0.008, f"{len(all_)} measurements, {sent:,} blocks sent, {wrong} arrived wrong." + " Hollow dots: fewer whole passes than planned." * (not all(d["complete"] for d in all_)), color=dim, fontsize=10)
     fig.tight_layout(rect=(0, 0.02, 1, 1), h_pad=2)
     path = folder / f"distance{'_demo' * demo}.png"
     fig.savefig(path, dpi=150, facecolor="white")
@@ -345,7 +381,9 @@ class DemoPico:
         while True:
             lit = min(3.28, 0.3 + 90 / (self.metres + 2) ** 2)
             air = oneway.Air(int(r.integers(1 << 30)), ppm=40, wobble=0.014 + 0.0022 * self.metres ** 1.5, loss=min(0.9, 2e-5 * self.metres ** 3))
-            for v in [lit] * 10 + [0.3] * 3:
+            for i, v in enumerate([lit] * 10 + [0.3] * 3):
+                if v > 0.35 and i < 10:
+                    yield "runs", STEADY
                 yield "volts", v + r.normal(0, 0.01)
                 wait(0.1)
             for number in messages(n):
@@ -377,20 +415,40 @@ def session(ear, a, ask=input, pressed=enter, say=print, failed=lambda: None):
             continue
         if a.demo:
             ear.metres = metres
-        source = oneway.hear(ear)
+        source, recording, problem = oneway.hear(ear), Recording(), None
         try:
             aim(source, pressed(), say)
             say("")
-            recording = measure(source, a.passes, say, getattr(ear, "pace", 1))
+            measure(source, a.passes, say, getattr(ear, "pace", 1), recording)
+            failed()
+        except (KeyboardInterrupt, OSError) as e:           # stopped halfway, or a cable came loose
+            if not recording.size and not recording.marks:
+                raise
+            problem = e
         finally:
             source.close()
-        failed()
-        d = {"when": time.strftime("%Y-%m-%d %H:%M"), "simulated": a.demo, "distance_m": metres, "note": a.note, "passes": a.passes, **analyse(recording, a.passes)}
-        say("\r" + " " * 30)
+        d = {"when": time.strftime("%Y-%m-%d %H:%M"), "simulated": a.demo, "distance_m": metres, "note": a.note, "passes": a.passes}
+        file = save(recording, d)                           # before anything else can go wrong
+        say(f"\r  Recorded. Working it out ...{' ' * 10}", end="", flush=True)
+        d.update(analyse(recording, a.passes))
+        write(file, d)
+        say("\r" + " " * 40)
         report(d, say)
-        if not d["complete"] and not ask("  Save it all the same? y or n: ").strip().lower().startswith("y"):
-            continue
-        say(f"  Saved as measurements/{save(recording, d)}. Chart: {chart(demo=a.demo).name}")
+        say(f"  Saved as measurements/{file.stem}")
+        if problem:
+            draw(a.demo, say)
+            raise problem
+        if not d["complete"] and not ask("  Show it in the chart? y or n: ").strip().lower().startswith("y"):
+            write(file, {**d, "chart": False})
+        draw(a.demo, say)
+
+
+def draw(demo, say=print):
+    try:
+        picture = chart(demo=demo)
+        say(f"  Chart: measurements/{picture.name}" if picture else "  Nothing for the chart yet")
+    except OSError:
+        say("  The chart could not be saved. Is it open in another program? The measurement is safe. Draw it later with: python distance.py chart")
 
 
 def connect(port):
@@ -410,7 +468,7 @@ def main():
     a.passes = max(1, a.passes)
     try:
         if a.job == "chart":
-            print(chart(demo=a.demo) or "Nothing was measured yet")
+            draw(a.demo)
         elif a.job == "again":
             again()
             chart()

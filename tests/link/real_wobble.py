@@ -21,8 +21,12 @@ for name, step, rate in (("edge_0.2_us_(finest_bit_88%_data)", 0, 25), ("edge_1.
         on, off = edgecode.find_edges(np.unpackbits(raw[f"{name}_{i}"]), rate)
         got, _ = k.decode(on, off)
         run = edgecode.match(on, off, *k.times(k.burst([k.blocks.make(j, *got[j]) for j in range(3)])))
-        print(f"   {k.step_us:.1f} us steps, recording {i}: {edgecode.EdgeFix().spread([run]) * 1000:4.1f} ns. "
-              f"Looking only every {1000 / rate:.0f} ns gives {1000 / rate / 12 ** 0.5:.1f} ns by itself")
+        print(f"   {k.step_us:.1f} us steps, recording {i}: {edgecode.EdgeFix().spread([run]) * 1000:4.1f} ns")
+        if not step:                                                    # 5 looks in every step, by the clock that also sent it
+            x = np.diff(np.unpackbits(raw[f"{name}_{i}"]).astype(int), prepend=0)
+            up, down = np.flatnonzero(x == 1), np.flatnonzero(x == -1)
+            places = [np.bincount((t - up[0]) % 5, minlength=5).tolist() for t in (up, down)]
+            print(f"      on which of the 5 looks in a step: starts {places[0]}, ends {places[1]}")
 
 print("Gap code: only when flashes start")
 same = gaps = 0

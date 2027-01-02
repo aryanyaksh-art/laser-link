@@ -1,11 +1,15 @@
 """Checks the edge code: message sizes, lost and false flashes, blocked beams, unsteady edges. Run: python test_edgecode.py"""
+import json
 import os
+import tempfile
+import types
 from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 
 import blocks
 import codec
+import compare_codes
 import edgecode
 import ppm
 from link import Demo, EdgeLink
@@ -186,6 +190,19 @@ def test_ppm_for_comparison():
         got = p.decode(*edgecode.find_edges(x, rate), starts, 3)
         assert all(d not in data for _, d in got.values())
         assert p.decode(np.zeros(0), np.zeros(0), starts, 3) == {}
+
+
+def test_shorter_flashes():
+    """compare_codes.py --shortest: both codes work with flashes shorter than the laser is rated for, and 10 us comes back afterwards.
+    5 us is recorded at 12.5 MHz, so a bit of on-off keying lasts 62.5 samples. Flashes of 2.4 us were once too short to be seen"""
+    a = types.SimpleNamespace(shortest=[5, 2.4], rounds=3, demo=True, port=None, note="")
+    with tempfile.TemporaryDirectory() as folder:
+        for us, tally in compare_codes.shorter(Demo(0, 0.014, seed=1), a, folder):
+            assert all(t["share"] == 1 and not t["wrong"] for t in tally.values()), (us, tally)
+            assert abs(tally["on-off keying"]["kbps"] * us / 887 - 1) < 0.01, (us, tally)
+            assert any(way.startswith("edge 0.2 us") for way in tally), (us, list(tally))       # it did not have to fall back
+        saved = [json.load(open(os.path.join(folder, f))) for f in sorted(os.listdir(folder)) if f.endswith(".json")]
+    assert [d["shortest_us"] for d in saved] == [5, 2.4] and edgecode.SHORTEST_US == compare_codes.onoff.SLOT_US == 10 and edgecode.get(5).base == 10
 
 
 def test_short_way_gives_the_same_answer():

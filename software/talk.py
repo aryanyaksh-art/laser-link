@@ -13,7 +13,6 @@ import os
 import sys
 
 import codec
-import check_parts
 from link import Demo, EdgeLink, NoSignal
 
 
@@ -23,6 +22,7 @@ def connect(a):
         beam = Demo(a.drop / 100, a.wobble / 1000, a.false)
         print(f"Simulated beam: {a.drop:g}% of flashes lost, {a.wobble:g} ns wobble, {a.false:g} false flashes per 100")
     else:
+        import check_parts                                  # only here, so that the simulated beam works without it
         try:
             beam = check_parts.connect(a.port or check_parts.only_pico())
         except check_parts.SetupProblem as e:
