@@ -151,28 +151,25 @@ class Sender:
 
 
 # --- receiving ---
-def clock_ratio(on, off, step_us, last=None):
+def clock_ratio(on, off, step_us):
     """-> (by how much the sender's clock looks slow, as a share: 1e-4 is 100 parts per million; how well the edges line up, 0 to 1).
     Edges land on the sender's grid, so the right ratio is the one where they all sit the same way between two lines.
-    last: the ratio of the burst before. Clocks drift slowly, so it is tried first."""
+    Each edge is an arrow that turns once per step. The wrong clock makes the arrows turn slowly along the burst, and a Fourier
+    transform finds how often they turn."""
     t0, span = on[0], off[-1] - on[0]
-    most = WIDEST * span / step_us                          # steps gained over the whole burst
+    most = WIDEST * span / step_us                          # turns over the whole burst
     if most < 0.25:
         return 0.0, 1.0
-    turns = np.linspace(-most, most, 2 * int(np.ceil(4 * most)) + 1)
-    a, b = (on - t0) / span, (off - t0) / span
-    def size(turns):
-        return sum(np.abs(np.exp(2j * np.pi * (np.outer(np.ones(len(turns)), (t - t0) / step_us) - np.outer(turns, s))).sum(1))
-                   for t, s in ((on, a), (off, b)))
-    if last is not None:
-        turns = last * span / step_us + np.linspace(-1, 1, 9)
-    best = turns[size(turns).argmax()]
+    arrows = [(np.exp(2j * np.pi * (t - t0) / step_us), (t - t0) / span) for t in (on, off)]
+    n = 1 << int(np.ceil(np.log2(16 * most + 16)))
+    def rough(z, s):                                        # for every quarter turn, with the edges sorted into n places
+        at = np.round(s * n).astype(int)
+        return np.abs(np.fft.fft(np.bincount(at, z.real, n + 1) + 1j * np.bincount(at, z.imag, n + 1), 4 * n))
+    sizes, k = sum(rough(*a) for a in arrows), int(4 * most) + 1
+    best = (np.concatenate((sizes[-k:], sizes[:k + 1])).argmax() - k) / 4
     near = best + np.linspace(-0.25, 0.25, 21)
-    sizes = size(near)
-    together = float(sizes.max() / (len(on) + len(off)))
-    if last is not None and together < 0.75:                # above that, no other ratio can be as good
-        return clock_ratio(on, off, step_us)
-    return float(near[sizes.argmax()] * step_us / span), together
+    sizes = sum(np.abs(np.exp(-2j * np.pi * np.outer(near, s)) @ z) for z, s in arrows)
+    return float(near[sizes.argmax()] * step_us / span), float(sizes.max() / (len(on) + len(off)))
 
 
 def edges(runs):
@@ -307,7 +304,7 @@ class Listener:
     def _try(self, setting, on, off):
         k = code(setting)
         a, b = (on, off) if setting == "safe" else self.fix(on, off)
-        clock, together = clock_ratio(a, b, k.step_us, self.clock)
+        clock, together = clock_ratio(a, b, k.step_us)
         if k.step > 1 and together < 0.25:                  # these edges are on no grid. With 0.2 us steps it is hard to tell
             return False
         a, b = a[0] + (a - a[0]) * (1 - clock), a[0] + (b - a[0]) * (1 - clock)

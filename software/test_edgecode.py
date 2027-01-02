@@ -204,6 +204,23 @@ def test_short_way_gives_the_same_answer():
                     assert (places == np.arange(len(seen)) % 48).all()
 
 
+def test_quick_way_to_find_lost_flashes():
+    """Frames that lost only a few flashes are worked out all at once. That must read as many blocks as going flash by flash,
+    also when false flashes make real ones look long."""
+    r, quick, slow = np.random.default_rng(5), 0, 0
+    for step, wobble in ((5, 0.1), (2, 0.05), (0, 0.03)):
+        k, careful = edgecode.get(step), edgecode.EdgeCodec(step)
+        careful._frames = lambda *a: {}
+        for i in range(36):
+            data = [r.bytes(k.payload) for _ in range(3)]
+            seen = channel(k, k.burst(k.split(b"".join(data))), r, wobble=wobble, loss=(0, 0.005, 0.02)[i % 3], false=(0, 4, 8)[i // 3 % 3])
+            for way in (k, careful):
+                got = way.decode(*seen)[0]
+                assert all(d == data[j] for j, (_, d) in got.items()), "wrong data"
+                quick, slow = quick + len(got) * (way is k), slow + len(got) * (way is careful)
+    assert quick >= slow - 3 and quick > 300, (quick, slow)
+
+
 if __name__ == "__main__":
     for name, test in list(globals().items()):
         if name.startswith("test_"):

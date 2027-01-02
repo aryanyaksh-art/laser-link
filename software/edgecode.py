@@ -38,7 +38,9 @@ PAIRS = 47                                  # bytes per frame held by a gap's en
 MARGIN = 4                                  # steps between the longest data flash and the long flash
 MOVES = 40                                  # other places to try for a lost flash
 MOST = 7                                    # most flashes lost in a row that can be bridged
+FEW = 5                                     # flashes lost in a frame that can be found the quick way
 _LOSS, _JUMP, _ODD = codec._LOSS, codec._JUMP, 7.0
+_FAR = 12.0                                 # cost of a dark time that should not happen, or more
 STEPS = (0, 0.5, 1) + codec.STEPS                # step sizes to choose from, fastest first
 # three settings at 0.2 us steps, with 32 lengths: how many of the 1,140 finest bits carry data. The rest repair them.
 FINE = {0: 1008, 0.5: 816, 1: 312}          # good up to about 35, 45 and 60 ns of wobble, even if both ends of a flash move together
@@ -320,7 +322,8 @@ class EdgeCodec:
                 self.cost[n, p] = _LOSS * n - np.log(kinds[d, s] + 1e-6)
                 longest = d * (self.base + self.levels) + s * self.sync
                 self.cost[n, p, longest + self.levels:] = 2 * _JUMP      # far too long for this: we lost our place
-        self.before = (np.arange(FLASHES) - 1 - np.arange(MOST + 1)[:, None]) % FLASHES
+        self.cost = np.ascontiguousarray(self.cost.transpose(2, 1, 0))      # [dark time, place, flashes lost], the order it is read in
+        self.before = (np.arange(FLASHES)[:, None] - 1 - np.arange(MOST + 1)) % FLASHES
 
     @staticmethod
     def _add(kinds, d, one, top):
@@ -328,6 +331,40 @@ class EdgeCodec:
             if (k, 0) not in kinds:
                 kinds[k, 0] = np.convolve(kinds[k - 1, 0], one)[:top]
         return kinds[d, 0]
+
+    def _frames(self, dark, long, odd):
+        """What _place does, but quick, for frames that kept both their long flashes, lost at most FEW others, and show nothing that
+        could be a false flash. All of them are done at once. -> {the long flash before it: (places, flashes lost before each)}"""
+        ends = np.flatnonzero(long)
+        size, strange = np.diff(ends), np.append(0, np.cumsum(odd))
+        good = (size <= FLASHES) & (size >= FLASHES - FEW) & (strange[ends[1:] + 1] == strange[ends[:-1]])
+        a, size = ends[:-1][good], size[good]                   # flashes a + 1 to a + size. The last one is long
+        if not len(a):
+            return {}
+        t, ahead = np.arange(FLASHES), np.arange(FEW + 1)       # ahead: flashes lost since the long one
+        place = t[:, None] + 1 + ahead
+        ok = np.where((t == size[:, None] - 1)[..., None], place == FLASHES, place < FLASHES)
+        wait = dark[(a[:, None] + t).clip(max=len(dark) - 1)]
+        cost = self.cost[wait[..., None, None], (place % FLASHES)[..., None], ahead]
+        # a wait that is too short or too long for that many lost flashes: something may be false here
+        cost[~ok[..., None] | (cost > _LOSS * ahead + _FAR)] = np.inf
+        before = FEW + 1 + ahead[:, None] - ahead               # the first FEW + 1 columns stand for what is impossible
+        row = np.full((FLASHES + 1, len(a), 2 * FEW + 2), np.inf)
+        row[0, :, FEW + 1] = 0
+        way = np.empty((FLASHES, len(a), FEW + 1), int)
+        for i in range(FLASHES):
+            tot = row[i][:, before] + cost[:, i]
+            way[i], row[i + 1][:, FEW + 1:] = tot.argmin(2), tot.min(2)
+        out, way = {}, way.tolist()
+        for f, (first, m) in enumerate(zip(a.tolist(), size.tolist())):
+            k = FLASHES - m
+            if row[m, f, FEW + 1 + k] < np.inf:
+                gone = np.zeros(m, int)
+                for i in range(m - 1, -1, -1):
+                    gone[i] = way[i][f][k]
+                    k -= way[i][f][k]
+                out[first] = (np.arange(1, m + 1) + gone.cumsum()) % FLASHES, gone
+        return out
 
     def _place(self, whole):
         """Which place in a frame does each flash seen belong to? -> (places, flashes lost before each; -1: lost our place).
@@ -343,40 +380,56 @@ class EdgeCodec:
         if n % FLASHES == 1 and (long == (every == 0)).all() and not odd.any() \
                 and (np.abs(whole[1:, 0] - whole[:-1, 1] - self.base - (self.levels - 1) / 2) <= (self.levels - 1) / 2).all():
             return every, np.zeros(n, int)
+        frames = self._frames(dark, long, odd | (lit > self.sync + self.slack))
         best = np.empty((n, FLASHES))
         lost, came = np.zeros((n, FLASHES), int), np.zeros((n, FLASHES), int)
         first = np.arange(FLASHES) == 0
         kind = np.where(long[:, None] == first, 0, np.where(first, _ODD, 2 * _ODD))     # nothing else looks as long
         kind = kind + _ODD * odd[:, None]
-        every = np.arange(FLASHES)
+        every, at = np.arange(FLASHES), np.arange(FLASHES) * (MOST + 1)
+        dark, dark2 = dark.tolist(), dark2.tolist()
         skip = np.zeros((n, FLASHES), bool)
         best[0] = np.minimum(_LOSS * np.arange(FLASHES), _JUMP) + kind[0]
-        for e in range(1, n):
-            tot = best[e - 1][self.before] + self.cost[:, :, dark[e - 1]]
-            j = tot.argmin(0)
-            best[e] = tot[j, np.arange(FLASHES)]
-            lost[e], came[e] = j, self.before[j, np.arange(FLASHES)]
+        e, solved = 0, {}
+        while e < n - 1:
+            # the long flash itself must be a sure one: the right place, after a wait that makes sense
+            if e in frames and best[e].argmin() == 0 and (e == 0 or e in solved or best[e, 0] < best[e - 1].min() + _FAR):
+                done = e + len(frames[e][0])
+                best[done - 1:done + 1] = np.inf
+                best[done, 0], solved[done] = best[e, 0], e
+                e = done
+                continue
+            e += 1
+            jump = float(best[e - 1].min()) + _JUMP
+            tot = best[e - 1].take(self.before) + self.cost[dark[e - 1]]
+            j = at + tot.argmin(1)                              # for every place, the likeliest number of lost flashes
+            now, lost[e], came[e] = tot.take(j), j - at, self.before.take(j)
             if e == 1:                                          # the very first flash may be false
                 other = np.minimum(_LOSS * every, _JUMP) + codec._FALSE
-                use = other < best[e]
-                best[e][use], skip[e][use], lost[e][use] = other[use], True, 0
+                use = other < now
+                now[use], skip[e][use], lost[e][use] = other[use], True, 0
             else:
-                tot = best[e - 2][self.before] + self.cost[:, :, dark2[e - 2]] + codec._FALSE
-                j = tot.argmin(0)
-                other = tot[j, every]
-                use = other < best[e]
-                best[e][use], skip[e][use] = other[use], True
-                lost[e][use], came[e][use] = j[use], self.before[j, every][use]
-            q = int(best[e - 1].argmin())
-            jump = best[e - 1][q] + _JUMP
-            worse = best[e] > jump
-            best[e][worse], lost[e][worse], came[e][worse], skip[e][worse] = jump, -1, q, False
-            best[e] += kind[e]
+                tot = best[e - 2].take(self.before) + self.cost[dark2[e - 2]]
+                j = at + tot.argmin(1)
+                other = tot.take(j) + codec._FALSE
+                use = other < now
+                if use.any():
+                    now[use], skip[e][use] = other[use], True
+                    lost[e][use], came[e][use] = (j - at)[use], self.before.take(j)[use]
+            worse = now > jump
+            if worse.any():
+                now[worse], lost[e][worse], came[e][worse], skip[e][worse] = jump, -1, best[e - 1].argmin(), False
+            best[e] = now + kind[e]
         # a burst ends with the long flash
         p = int((best[-1] + np.minimum(_LOSS * (-np.arange(FLASHES) % FLASHES), _JUMP)).argmin())
         places, gone = np.full(n, -1), np.zeros(n, int)
         e = n - 1
         while e >= 0:
+            if p == 0 and e in solved:
+                a = solved[e]
+                places[a + 1:e + 1], gone[a + 1:e + 1] = frames[a]
+                e = a
+                continue
             places[e], gone[e] = p, lost[e, p]
             p, e = came[e, p], e - 1 - skip[e, p]
         return places, gone
@@ -411,7 +464,7 @@ class EdgeCodec:
                     if not 0 < f < len(number) or gone[f] < 0:
                         break
                     if gone[f] == 0 and 3 * self.base <= dark[f]:
-                        found.append((self.cost[1, FLASHES // 2, dark[f]], int(min(e, f)), int(max(e, f)), -way))
+                        found.append((self.cost[dark[f], FLASHES // 2, 1], int(min(e, f)), int(max(e, f)), -way))
         for _, a, b, by in sorted(found)[:MOVES]:
             other = number.copy()
             other[a:b] += by
