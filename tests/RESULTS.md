@@ -1,6 +1,6 @@
 # Laser link test results (2026-12-26, updated 2026-12-30)
 
-**On the real laser, 2026-12-31:** the edge code reached 334.3 kbit/s against 88.7 for on-off keying, 3.8 times as fast. All 800 blocks arrived and none were wrong. It was one run of 50 bursts per code over a few cm, with about 14 ns of wobble. Numbers: [`measurements/2026-12-31_183018.json`](../measurements/2026-12-31_183018.json).
+**On the real laser, 2026-12-31:** the edge code reached 334.3 kbit/s against 88.7 for on-off keying, 3.8 times as fast. All 850 blocks arrived and none were wrong. It was one run of 50 bursts per code over a few cm, with about 14 ns of wobble. Numbers: [`measurements/2026-12-31_183018.json`](../measurements/2026-12-31_183018.json).
 
 Everything below is simulated: an emulated Pico running real MicroPython, a SPICE model of the circuit, and a noise model of the light. The readings from the real parts are in the [project log](../PROJECT_LOG.md). Speeds in kbit/s count laser time only, not the USB cable or the laptop's decoding.
 

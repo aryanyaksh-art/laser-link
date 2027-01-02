@@ -1,30 +1,20 @@
 <p align="center"><img src="docs/images/banner.svg" alt="Laser Link: data in the timing of laser flashes" width="100%"></p>
 
 <p align="center">
-  <a href="https://github.com/aryanyaksh-art/laser-link/actions/workflows/tests.yml"><img alt="tests" src="https://github.com/aryanyaksh-art/laser-link/actions/workflows/tests.yml/badge.svg"></a>
-  <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-1f2722?style=flat-square">
-  <img alt="hardware" src="https://img.shields.io/badge/hardware-Raspberry%20Pi%20Pico-1f2722?style=flat-square">
-  <img alt="status" src="https://img.shields.io/badge/status-working%20on%20a%20real%20laser-2e9e5b?style=flat-square">
-  <img alt="license" src="https://img.shields.io/badge/license-MIT-1f2722?style=flat-square">
-</p>
-
-<h3 align="center">Send more data with every flash of a cheap laser.</h3>
-
-<p align="center">
   <a href="#the-idea">The idea</a> ·
   <a href="#results">Results</a> ·
   <a href="#try-it">Try it</a> ·
   <a href="#build-it">Build it</a> ·
   <a href="PROJECT_LOG.md">Project log</a>
+  <br><br>
+  <a href="https://github.com/aryanyaksh-art/laser-link/actions/workflows/tests.yml"><img alt="tests" src="https://github.com/aryanyaksh-art/laser-link/actions/workflows/tests.yml/badge.svg"></a>
 </p>
 
 A cheap laser can only flash so many times a second. Laser Link gets more out of every flash by putting the message in **the timing**: how long each flash lasts, and how long the dark gap after it is.
 
-| **3.8× as fast** | **334 kbit/s** | **40 flashes in a row** | **About $144 CAD** |
-|:---:|:---:|:---:|:---:|
-| as on-off keying, the ordinary way, on a real laser | top speed on a real laser, repair data included | can be blocked, and about 99% of blocks still arrive first try | for all the parts, with spares |
+<p align="center"><img src="docs/images/numbers.svg" alt="3.8 times as fast as on-off keying. 334 kbit/s on a real laser. 850 of 850 blocks arrived, none wrong. About $144 CAD for the parts, with spares." width="100%"></p>
 
-<p align="center"><sub>Speeds are measured on the real laser over a few cm (<a href="measurements/2026-12-31_183018.json">data</a>). The 40 blocked flashes are simulated.</sub></p>
+<p align="center"><sub>Measured on the real laser over a few cm, repair data included (<a href="measurements/2026-12-31_183018.json">data</a>).</sub></p>
 
 <p align="center"><img src="docs/images/demo.gif" alt="A picture arriving block by block over a simulated beam" width="85%"><br><sub>A picture arriving over a simulated beam that loses 2% of its flashes. Gaps fill in when missing blocks are sent again.</sub></p>
 
@@ -56,6 +46,8 @@ The picture shows the word "photon" sent all three ways with 0.6 µs steps, befo
 
 50 bursts each, taking turns on the same laser, sensor and Pico, a few cm apart. Repair data is included in the speeds.
 
+<p align="center"><img src="docs/images/speeds.svg" alt="Speed on the real laser: on-off keying 89, gap code 136, edge code 200 and 334 kbit/s" width="100%"></p>
+
 | | Speed | Blocks that arrived | Laser on, per bit |
 |---|---|---|---|
 | On-off keying | 88.7 kbit/s | 150 of 150 | 5.61 µs |
@@ -70,7 +62,7 @@ No wrong data got through. This is one run in a bright, short beam, and PPM has 
 <details>
 <summary><b>In simulation, with light per bit and PPM</b></summary>
 
-These assume 60 ns of timing wobble. The real beam had about 14 ns, which is why the top setting runs faster there.
+These assume 60 ns of timing wobble. The real beam had about 14 to 18 ns, which is why the top setting runs faster there.
 
 <p align="center"><img src="tests/link/comparison.png" alt="Speed against light needed per bit for the edge code, 16-PPM and on-off keying" width="90%"></p>
 

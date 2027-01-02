@@ -1,5 +1,6 @@
-"""Draws banner.svg, same-message.svg and how-it-works.svg. Every flash is where the real code puts it."""
-import os, sys
+"""Draws banner.svg, numbers.svg, speeds.svg, same-message.svg and how-it-works.svg.
+Every flash is where the real code puts it, and every speed comes from the saved real-laser run."""
+import json, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "software"))
 import codec
@@ -19,16 +20,65 @@ def flashes(times, x0, scale, y, h, colour):
     """times in us; every flash is 10 us wide"""
     return "".join(f'<rect x="{x0 + t * scale:.1f}" y="{y}" width="{w * scale:.1f}" height="{h}" fill="{colour}"/>' for t, w in times)
 
+MESSAGE = "HELLO EARTH, THIS IS SPACE CALLING"          # the first message sent by laser
+RUN = os.path.join(HERE, "..", "..", "measurements", "2026-12-31_183018.json")
+
 def banner():
+    """The first laser message crossing from the laser to the sensor, and the letters coming out. It loops."""
     c = edgecode.get(3)
     t, times = 0, []
-    for on, dark in c.burst(c.split(b"HELLO EARTH, THIS IS SPACE CALLING")):
+    for on, dark in c.burst(c.split(MESSAGE.encode())):
         times.append((t, on * c.step_us))
         t += (on + dark) * c.step_us
-    times = [(t, w) for t, w in times if t + w < 1120 / 1.25]
-    save("banner.svg", 1200, 300, text(40, 112, "Laser Link", 64, extra='font-weight="600"')
-         + text(42, 156, "Data in the timing of laser flashes, for under $150", 25, DIM)
-         + flashes(times, 40, 1.25, 205, 46, RED), "Laser Link: data in the timing of laser flashes")
+    k, x1, x2, y = 1.5, 118, 882, 218
+    times = [(a, w) for a, w in times if a + w < 800]
+    letters = (x2 - x1 - 13.2) * len(MESSAGE) / (len(MESSAGE) - 1)      # so that each step shows one whole letter
+    wide = (times[-1][0] + times[-1][1] + 14) * k
+    beam = flashes(times, x1, k, y - 7, 14, RED)
+    css = f"""<style>
+.beam {{ animation: go 16s linear infinite }}
+.letters {{ animation: read 16s steps({len(MESSAGE)}) infinite }}
+@keyframes go {{ from {{ transform: translateX(-{wide:.0f}px) }} to {{ transform: none }} }}
+@keyframes read {{ 0% {{ transform: translateX(-{letters:.1f}px) }} 70%, 100% {{ transform: none }} }}
+@media (prefers-reduced-motion: reduce) {{ .beam, .letters {{ animation: none }} }}
+</style>"""
+    body = (css + f'<defs><clipPath id="air"><rect x="{x1}" y="{y - 20}" width="{x2 - x1}" height="40"/></clipPath>'
+            f'<clipPath id="read"><rect class="letters" x="{x1}" y="262" width="{letters:.1f}" height="50"/></clipPath>'
+            f'<filter id="glow" x="-5%" y="-200%" width="110%" height="500%"><feGaussianBlur stdDeviation="7"/></filter></defs>'
+            + text(40, 92, "Laser Link", 68, extra='font-weight="600" letter-spacing="-1.5"')
+            + text(42, 134, "Data in the timing of laser flashes", 25, DIM)
+            + f'<path d="M{x1} {y}H{x2}" stroke="#3a1f1e" stroke-width="2"/>'
+            + f'<g clip-path="url(#air)"><g class="beam"><g filter="url(#glow)" opacity=".55">{beam}<g transform="translate({wide:.0f})">{beam}</g></g>'
+            + f'{beam}<g transform="translate({wide:.0f})">{beam}</g></g></g>'
+            + f'<rect x="40" y="{y - 21}" width="78" height="42" rx="6" fill="#23272e" stroke="{GREY}"/><rect x="109" y="{y - 11}" width="9" height="22" rx="2" fill="{RED}"/>'
+            + f'<rect x="{x2}" y="{y - 21}" width="78" height="42" rx="6" fill="#23272e" stroke="{GREY}"/><path d="M{x2} {y - 11}a11 11 0 0 1 0 22z" fill="{INK}"/>'
+            + f'<g clip-path="url(#read)"><text x="{x1}" y="292" font-size="24" fill="{INK}" font-family="Consolas, Menlo, monospace" '
+            + f'textLength="{x2 - x1}" lengthAdjust="spacing">{MESSAGE}</text></g>')
+    save("banner.svg", 1000, 332, body, "Laser Link: data in the timing of laser flashes")
+
+def real_run():
+    with open(RUN, encoding="utf-8") as f:
+        return json.load(f)
+
+def numbers(speed, times, blocks, sent):
+    cells = [(f"{times:.1f}\u00d7", "as fast as", "on-off keying"), (f"{speed:.0f}", "kbit/s on a", "real laser"),
+             (f"{blocks}/{sent}", "blocks arrived,", "none wrong"), ("$144", "CAD for the parts,", "with spares")]
+    body = ""
+    for i, (big, a, b) in enumerate(cells):
+        x = 28 + 196 * i
+        body += (f'<path d="M{x - 14} 34V136" stroke="#2b2f37"/>' if i else "") + text(x, 76, big, 44, RED if i == 0 else INK, 'font-weight="600" letter-spacing="-1"')
+        body += text(x, 108, a, 19, DIM) + text(x, 132, b, 19, DIM)
+    save("numbers.svg", 800, 166, body, "; ".join(f"{a} {b} {c}" for a, b, c in cells))
+
+def speeds(rows):
+    """rows: (name, kbit/s, ours). One scale from zero."""
+    top, body = max(v for _, v, _ in rows), ""
+    for i, (name, v, ours) in enumerate(rows):
+        y, w = 40 + 78 * i, 620 * v / top
+        body += text(28, y + 8, name, 21, INK if ours else DIM)
+        body += f'<path d="M28 {y + 20}h{w - 4:.1f}a4 4 0 0 1 4 4v18a4 4 0 0 1 -4 4H28z" fill="{RED if ours else GREY}"/>'
+        body += text(28 + w + 14, y + 41, f"{v:.0f} kbit/s", 22, extra='font-weight="600"' if ours else "")
+    save("speeds.svg", 800, 30 + 78 * len(rows) + 10, body, "Speed on the real laser: " + ", ".join(f"{n} {v:.0f} kbit/s" for n, v, _ in rows))
 
 def same_message():
     msg = b"photon"
@@ -82,6 +132,13 @@ def how_it_works():
             + arrow(448, 312, 268, "USB") + box(40, 226, "Laptop", "finds, repairs, checks"))
     save("how-it-works.svg", 1180, 350, body, "Laptop to Pico to laser, then light sensor to Pico to laptop")
 
+run = real_run()["results"]
+best = next(v for k, v in run.items() if k.startswith("edge 0.2"))["kbps"]
+slow = next(v for k, v in run.items() if k.startswith("edge 1.0"))["kbps"]
+assert not any(v["wrong"] for v in run.values())
 banner()
+numbers(best, best / run["on-off keying"]["kbps"], sum(v["arrived"] for v in run.values()), sum(v["sent"] for v in run.values()))
+speeds([("On-off keying, the ordinary way", run["on-off keying"]["kbps"], False), ("Gap code, 0.4 \u00b5s steps", run["gap 0.4 us"]["kbps"], False),
+        ("Edge code, 1.0 \u00b5s steps", slow, True), ("Edge code, 0.2 \u00b5s steps", best, True)])
 same_message()
 how_it_works()
