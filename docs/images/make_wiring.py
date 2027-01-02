@@ -66,7 +66,8 @@ def npn(x, y, s):
             + wire((x - 10, y - 8), (x + 14, y - 22), (x + 14, y - 36)) + wire((x - 10, y + 8), (x + 14, y + 22), (x + 14, y + 36))
             + f'<path d="M{x + 12} {y + 21} l-12 -1 l6 -10 z" fill="{INK}"/>' + text(x + 44, y + 7, s, 20, extra='font-weight="600"'))
 
-def pico():
+def pico(only=None):
+    """only: the pins to colour, without labels"""
     b = box(500, 110, 180, 440, GREY) + box(560, 96, 60, 34, INK, "#2a2e36", 4) + text(590, 119, "USB", 16, DIM, MID)
     b += text(590, 330, "Pico", 26, extra=MID)
     left = {20: ("GP15", RED), **{p: ("GND", DIM) for p in (3, 8, 13, 18)}}
@@ -74,9 +75,9 @@ def pico():
     for i in range(20):
         y = 130 + 21 * i
         for x, p, names in ((512, i + 1, left), (668, 40 - i, right)):
-            name, c = names.get(p, (None, GREY))
+            name, c = names.get(p, (None, GREY)) if only is None or p in only else (None, GREY)
             b += f'<circle cx="{x}" cy="{y}" r="6" fill="{c if name else BG}" stroke="{c}" stroke-width="2"/>'
-            if name:
+            if name and only is None:
                 size = 22 if name in ("GP15", "GP16") else 17
                 b += text(480 if x < 590 else 700, y + 6, f"{name}, pin {p}", size, INK if size == 22 else c, END if x < 590 else "")
     return b
@@ -187,6 +188,27 @@ def block():
     b += text(260, 384, "sending wires", 18, DIM, MID) + text(612, 362, "keep apart", 20, extra=MID) + text(928, 384, "receiving wires", 18, DIM, MID)
     save("wiring-block.svg", 1180, 420, b, "A hand blocks the beam between the laser and the sensor")
 
+def sender():
+    b = head("6. Sender board", "The same laser driver on a second breadboard, with its own Pico. Nothing joins it to the receiver's board.")
+    b += f'<g transform="translate(-330 0)">{pico((20, 23, 40))}</g>'
+    # GP15 and the two rails
+    b += wire((182, 529), (182, 600), (430, 600), (430, 340), (526, 340), c=RED) + res(478, 340, "1k", True)
+    b += text(150, 536, "GP15, pin 20", 22, extra=END)
+    b += wire((338, 130), (900, 130), (900, 300), (960, 300), c=RED) + text(370, 118, "VBUS (5 V), pin 40", 17, RED)
+    b += wire((338, 487), (930, 487), (930, 350), (960, 350), c=GREY) + hop(430, 487, GREY).replace(INK, RED) + text(600, 515, "GND, pin 23", 17, DIM)
+    # the driver
+    b += npn(560, 340, "Q1") + wire((574, 304), (574, 130)) + res(574, 195, "5k") + wire((574, 376), (574, 487))
+    b += wire((574, 250), (690, 250), (690, 340), (726, 340)) + npn(760, 340, "Q2")
+    b += wire((774, 304), (774, 130)) + res(774, 195, "1k") + wire((774, 376), (774, 487))
+    b += wire((774, 250), (960, 250), c=YELLOW) + hop(900, 250, YELLOW).replace(INK, RED)
+    b += "".join(dot(*p) for p in ((574, 250), (774, 250), (574, 130), (774, 130), (574, 487), (774, 487)))
+    # the laser
+    b += text(955, 240, "yellow", 17, YELLOW, END) + text(955, 325, "red", 17, RED, END) + text(922, 376, "black", 17, DIM, END)
+    b += box(960, 220, 130, 160, RED) + text(1025, 293, "Laser", 22, extra=MID) + text(1025, 319, "Adafruit 1056", 16, DIM, MID)
+    b += f'<path d="M1090 300 H1190" stroke="{RED}" stroke-width="5"/>'
+    b += text(1065, 560, "Never look into the", 17, RED, MID) + text(1065, 582, "beam or its reflection", 17, RED, MID)
+    save("wiring-sender.svg", 1200, 640, b, "Sender board: a second Pico with the two-transistor laser driver")
+
 if __name__ == "__main__":
-    for draw in (one_wire, legs, receiver, led, laser, block):
+    for draw in (one_wire, legs, receiver, led, laser, block, sender):
         draw()

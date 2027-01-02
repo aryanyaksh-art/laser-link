@@ -1,12 +1,14 @@
 """Checks that check_parts.py names each fault correctly. Run: python test_check_parts.py"""
 import contextlib
 import io
+import queue
 import sys
 import types
 
 import numpy as np
 
 import check_parts as cp
+import oneway
 from link import Demo
 
 
@@ -118,6 +120,64 @@ def test_receiver():
         assert got == want, (want, got, said)
         assert any(cp.TITLE[want] in t for t in said)
     cp.PAUSE, cp.WAIT = before
+
+
+class Ear:
+    """The receiver's Pico, hearing what Mouth sends. bad: changes what it hears"""
+    def __init__(self, bad=lambda runs: runs, volts=0.3, **air):
+        self.bad, self.v, self.air, self.light = bad, volts, air, queue.Queue()
+
+    def listen(self):
+        while True:
+            try:
+                while True:
+                    pulses = self.light.get(timeout=0.003)
+                    air = oneway.Air(4, **self.air)
+                    air.send([("", pulses, 0)])
+                    yield "runs", self.bad(np.append(air.runs(), 0x7FFF).astype(np.uint16))     # then it stays dark
+                    yield "quiet", None
+            except queue.Empty:
+                yield "volts", self.v
+
+
+class Mouth:
+    def __init__(self, ear):
+        self.ear = ear
+
+    def transmit(self, pulses):
+        self.ear.light.put(pulses)
+
+
+def test_two_picos():
+    def longer(by):
+        def change(runs):
+            n, lit = (runs & 0x7FFF).astype(int), runs >> 15 == 1
+            first = np.append(False, lit[:-1])
+            return np.where(n == 0x7FFF, runs, (n + np.where(lit, by, 0) - np.where(first, by, 0)) | np.where(lit, 0x8000, 0)).astype(np.uint16)
+        return change
+    nothing = lambda runs: runs[:0]
+    for want, ear in (("pass", Ear(ppm=80, wobble=0.02)), ("pass", Ear(ppm=-100, wobble=0.05)), ("low", Ear(nothing)), ("high", Ear(nothing, 3.2)),
+                      ("upside", Ear(lambda runs: runs ^ 0x8000, ppm=40)), ("lost", Ear(ppm=50, loss=0.1)), ("long", Ear(longer(250))),
+                      ("short", Ear(longer(-190))), ("wobble", Ear(ppm=90, wobble=0.35))):
+        said = []
+        got = cp.pair(cp.Pair(Mouth(ear), ear), said.append)
+        assert got == want, (want, got, said)
+        assert cp.TITLE[want] in said[-1] or want == "pass" and "works here" in " ".join(said), said
+
+
+def test_sender_board():
+    class Laser:
+        holds = 0
+        def hold(self):
+            self.holds += 1
+    before, cp.ON_TIME = cp.ON_TIME, 0.1
+    try:
+        for want, answers in (("pass", "yyy"), ("always_on", "n"), ("never_on", "yn"), ("always_on", "yyn")):
+            laser, left = Laser(), [a == "y" for a in answers]
+            assert cp.sender(laser, lambda *a: None, lambda text: left.pop(0)) == want and not left
+            assert bool(laser.holds) == (len(answers) > 1)      # never turned on again when it is already on
+    finally:
+        cp.ON_TIME = before
 
 
 class Serial:
