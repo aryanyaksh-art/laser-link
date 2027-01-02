@@ -67,7 +67,7 @@
   "wrong": 0,
   "kbps": 85.2,
   "fj_per_bit": 121,
-  "ok": 0.99
+  "ok": 0.995
  },
  {
   "receiver": "shape",
@@ -123,11 +123,11 @@
   "receiver": "edge",
   "step_us": 0.8,
   "wobble_ns": 60,
-  "need_nw": 58,
+  "need_nw": 53,
   "wrong": 0,
-  "kbps": 97.7,
-  "fj_per_bit": 132,
-  "ok": 1.0
+  "kbps": 97.9,
+  "fj_per_bit": 121,
+  "ok": 0.995
  },
  {
   "receiver": "shape",
