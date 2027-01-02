@@ -37,7 +37,9 @@ SETTINGS = {"safe": 5, "quick": 2, "fast": 0}
 ROUNDS = 3                  # times each message is sent
 PER_BURST = 3               # blocks per burst
 REPAIR = blocks.MORE        # repair bytes per block. Nobody can report a bad beam, so it is always the larger amount
-HEAD = 8                    # bytes at the start of every block: message number (2), blocks in it (2), check of the whole message (4)
+HEAD = 8                    # bytes at the start of every block: message number (2), its kind (2 bits), blocks in it (14 bits), check of the whole message (4)
+KINDS = "text", "file", "picture"
+MOST_BLOCKS = (1 << 14) - 1
 TRAINING = 8                # training bursts of one block in front of each message, for the settings that need them
 PAUSE = 5000                # ticks of dark after a burst: 1 ms
 WIDEST = 2e-4               # the clocks may differ by this much. Two Picos are usually within 0.00006
@@ -61,52 +63,67 @@ def room(setting):
 
 
 # --- sending ---
-def bursts(message, number, setting="safe", rounds=ROUNDS):
-    """-> list of (kind, pulses, us in the air, with the pause). kind: "training" or "message" """
-    k, size, out = code(setting), room(setting), []
+def count(size, setting="safe", rounds=ROUNDS):
+    """How many bursts a message of this many bytes takes"""
+    k = code(setting)
+    return TRAINING * (k.fine is not None or k.step < 4) + rounds * -(-max(1, -(-size // room(setting))) // PER_BURST)
 
-    def add(kind, k, some):
+
+def plan(message, number, setting="safe", rounds=ROUNDS, kind="text"):
+    """Gives (what it is, pulses, us in the air, with the pause) for every burst. What it is: "training" or "message" """
+    k, size = code(setting), room(setting)
+
+    def made(what, k, some):
         burst = k.burst(some)
         pulses = k.pulses(burst)
         pulses[-1] = (pulses[-1][0], pulses[-1][0] + PAUSE)
-        out.append((kind, pulses, k.air_us(burst) + PAUSE * codec.TICK_US))
+        return what, pulses, k.air_us(burst) + PAUSE * codec.TICK_US
 
     if k.fine or k.step < 4:
         slow = code("safe")
         for i in range(TRAINING):
-            add("training", slow, [slow.blocks.make(i, True, bytes(HEAD) + os.urandom(slow.payload - HEAD))])
+            yield made("training", slow, [slow.blocks.make(i, True, bytes(HEAD) + os.urandom(slow.payload - HEAD))])
     parts = [message[i:i + size] for i in range(0, len(message), size)] or [b""]
-    head = number.to_bytes(2, "big") + len(parts).to_bytes(2, "big") + binascii.crc32(message).to_bytes(4, "big")
-    made = [k.blocks.make(i, i == len(parts) - 1, head + p) for i, p in enumerate(parts)]
+    if len(parts) > MOST_BLOCKS:
+        raise ValueError("too long for one message")
+    head = number.to_bytes(2, "big") + (KINDS.index(kind) << 14 | len(parts)).to_bytes(2, "big") + binascii.crc32(message).to_bytes(4, "big")
     for _ in range(rounds):
-        for i in range(0, len(made), PER_BURST):
-            add("message", k, made[i:i + PER_BURST])
-    return out
+        for i in range(0, len(parts), PER_BURST):
+            yield made("message", k, [k.blocks.make(j, j == len(parts) - 1, head + parts[j]) for j in range(i, min(i + PER_BURST, len(parts)))])
+
+
+def bursts(*a, **kw):
+    return list(plan(*a, **kw))
 
 
 class Sender:
     def __init__(self, beam):
         self.beam, self.number = beam, int.from_bytes(os.urandom(2), "big")     # random, so that a restart is not taken for a repeat
 
-    def send(self, message, setting="safe", rounds=ROUNDS, again=False, on_burst=lambda share: None):
+    def send(self, message, setting="safe", rounds=ROUNDS, again=False, on_burst=lambda share: None, kind="text", stop=lambda: False, slow=1):
         """-> what was sent. Whether it arrived, only the other side knows.
-        again: the same message as the last one, so a receiver that has it ignores this, and one that missed a part gets it"""
+        again: the same message as the last one, so a receiver that has it ignores this, and one that missed a part gets it
+        stop: asked before every burst. slow: 0.1 takes ten times as long, to watch it arrive"""
         if not again:
             self.number = (self.number + 1) % 65536
-        plan, t = bursts(message, self.number, setting, rounds), time.time()
-        for i, (_, pulses, _) in enumerate(plan):
+        t, air, flashes, us, whole = time.time(), 0.0, 0, 0, count(len(message), setting, rounds)
+        for i, (_, pulses, us) in enumerate(plan(message, self.number, setting, rounds, kind)):
+            if stop():
+                break
             self.beam.transmit(pulses)
-            on_burst((i + 1) / len(plan))
-        time.sleep(plan[-1][2] / 1e6)                       # the last one is still in the air
-        air = sum(us for _, _, us in plan)
-        return {"number": self.number, "flashes": sum(len(p) for _, p, _ in plan), "air_us": air,
-                "seconds": time.time() - t, "kbits": len(message) * 8000 / air}
+            air, flashes = air + us, flashes + len(pulses)
+            on_burst((i + 1) / whole)
+            if slow < 1:
+                time.sleep(us / 1e6 * (1 / slow - 1))
+        time.sleep(us / 1e6)                                # the last one is still in the air
+        return {"number": self.number, "flashes": flashes, "air_us": air, "seconds": time.time() - t, "kbits": len(message) * 8000 / max(air, 1)}
 
 
 # --- receiving ---
-def clock_ratio(on, off, step_us):
+def clock_ratio(on, off, step_us, last=None):
     """-> (by how much the sender's clock looks slow, as a share: 1e-4 is 100 parts per million; how well the edges line up, 0 to 1).
-    Edges land on the sender's grid, so the right ratio is the one where they all sit the same way between two lines."""
+    Edges land on the sender's grid, so the right ratio is the one where they all sit the same way between two lines.
+    last: the ratio of the burst before. Clocks drift slowly, so it is tried first."""
     t0, span = on[0], off[-1] - on[0]
     most = WIDEST * span / step_us                          # steps gained over the whole burst
     if most < 0.25:
@@ -116,10 +133,15 @@ def clock_ratio(on, off, step_us):
     def size(turns):
         return sum(np.abs(np.exp(2j * np.pi * (np.outer(np.ones(len(turns)), (t - t0) / step_us) - np.outer(turns, s))).sum(1))
                    for t, s in ((on, a), (off, b)))
+    if last is not None:
+        turns = last * span / step_us + np.linspace(-1, 1, 9)
     best = turns[size(turns).argmax()]
     near = best + np.linspace(-0.25, 0.25, 21)
     sizes = size(near)
-    return float(near[sizes.argmax()] * step_us / span), float(sizes.max() / (len(on) + len(off)))
+    together = float(sizes.max() / (len(on) + len(off)))
+    if last is not None and together < 0.75:                # above that, no other ratio can be as good
+        return clock_ratio(on, off, step_us)
+    return float(near[sizes.argmax()] * step_us / span), together
 
 
 def edges(runs):
@@ -177,13 +199,14 @@ def hear(pico, in_order=False):
 
 class Listener:
     """Give it what Pico.listen() yields. It calls
-    on_block(number, total, blocks so far as {block number: data}) for every new block, and
-    on_message(data, stats) once for every message that arrived whole."""
+    on_block(number, total, blocks so far as {block number: data}, kind) for every new block, and
+    on_message(data, stats) once for every message that arrived whole. kind, also in stats, is one of KINDS."""
 
     def __init__(self, on_message, on_block=None):
         self.on_message, self.on_block = on_message, on_block or (lambda *a: None)
         self.runs, self.open, self.done = [], {}, []
-        self.fix, self.known, self.taught = edgecode.EdgeFix(), [], False
+        self.fix, self.known, self.new = edgecode.EdgeFix(), [], 0      # new: bursts to learn from that came after the last lesson
+        self.taught = False
         self.failed = 0
         self.like, self.clock = "safe", None                # the setting that worked last, and the clock ratio seen last
         self.stats = {"bursts": 0, "unread": 0, "blocks": 0, "flashes": 0}
@@ -235,25 +258,30 @@ class Listener:
             return False
         others = [s for s in SETTINGS if s != "safe"]
         others.sort(key=lambda s: s != self.like)
-        if not self.taught and len(self.known) >= 4:
+        if not self.taught and self.new >= 4:
             self._learn()
+        if any(self._try(s, on, off) for s in others):
+            return True
+        if self.new < 4:
+            return False
+        self._learn()                                       # the laser may have been moved since, and then it switches differently
         return any(self._try(s, on, off) for s in others)
 
     def _try(self, setting, on, off):
         k = code(setting)
         a, b = (on, off) if setting == "safe" else self.fix(on, off)
-        clock, together = clock_ratio(a, b, k.step_us)
+        clock, together = clock_ratio(a, b, k.step_us, self.clock)
         if k.step > 1 and together < 0.25:                  # these edges are on no grid. With 0.2 us steps it is hard to tell
             return False
         a, b = a[0] + (a - a[0]) * (1 - clock), a[0] + (b - a[0]) * (1 - clock)
-        got, _ = k.decode(a, b)
+        got, _ = k.decode(a, b, level=True)
         got = {i: v for i, v in got.items() if len(v[1]) >= HEAD}
         if not got:
             return False
         self.clock = clock
         if setting != "safe":
             self.like = setting
-        elif len(self.known) < 40:
+        elif len(got) == 1 or len(self.known) < 12:         # bursts of one block are training. Long ones take time
             self._teach(k, got, on, off, clock)
         for index, (last, data) in sorted(got.items()):
             self._block(index, last, data)
@@ -266,19 +294,21 @@ class Listener:
         sent = [t * (1 + clock) for t in k.times(burst)]
         run = edgecode.match(on, off, *sent)
         if run and len(run[0]) > 0.9 * len(burst):
-            self.known.append(run)
+            self.known, self.new = (self.known + [run])[-12:], self.new + 1
 
     def _learn(self):
-        self.fix = edgecode.EdgeFix().learn(self.known[-12:])
-        self.taught = True
+        self.fix = edgecode.EdgeFix().learn(self.known[-min(self.new, 12):])
+        self.taught, self.new = True, 0
 
     # ---- putting messages together
     def _block(self, index, last, data):
         number, total, check = (int.from_bytes(data[a:b], "big") for a, b in ((0, 2), (2, 4), (4, 8)))
-        if not total or index >= total or last != (index == total - 1):     # training, or not one of ours
+        kind, total = total >> 14, total & MOST_BLOCKS
+        if not total or index >= total or last != (index == total - 1) or kind >= len(KINDS):   # training, or not one of ours
             return
+        kind = KINDS[kind]
         self.stats["blocks"] += 1
-        key = number, total, check
+        key = number, total, check, kind
         if key in self.done:
             return
         m = self.open.setdefault(key, {"parts": {}, "since": time.time()})
@@ -291,10 +321,10 @@ class Listener:
             if binascii.crc32(whole) != check:                              # never seen, but never shown either
                 return
             self.done = (self.done + [key])[-FORGET:]
-            self.on_block(number, total, m["parts"])
-            self.on_message(whole, {"number": number, "blocks": total, "clock": self.clock, "seconds": time.time() - m["since"]})
+            self.on_block(number, total, m["parts"], kind)
+            self.on_message(whole, {"number": number, "kind": kind, "blocks": total, "clock": self.clock, "seconds": time.time() - m["since"]})
         else:
-            self.on_block(number, total, m["parts"])
+            self.on_block(number, total, m["parts"], kind)
             while len(self.open) > 4:                                       # a message that never got finished
                 del self.open[next(iter(self.open))]
 

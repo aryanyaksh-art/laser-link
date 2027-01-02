@@ -8,6 +8,7 @@ import threading
 import time
 import traceback
 import webbrowser
+from urllib.parse import quote, unquote
 
 import numpy as np
 
@@ -15,7 +16,7 @@ import check_parts as cp
 import dashboard
 import receiver_page
 from link import DARK, find_picos
-from oneway import Air
+from oneway import SETTINGS, Air, bursts
 
 AIR = ("127.0.0.1", 8799)       # where the simulated light goes from one page to the other
 BEAT = 1.0                      # seconds between checks that the Pico is still there
@@ -156,6 +157,12 @@ class DemoEar:
         self.s.close()
 
 
+def warm_up():
+    """The fast setting works out some tables the first time, which takes a few seconds"""
+    for setting in SETTINGS:
+        bursts(b"", 0, setting, 1)
+
+
 class Station(dashboard.Meter):
     """The only thread that touches the Pico. It holds the port only while a page is open.
     Each page adds work(), which does one thing and says how long to wait"""
@@ -167,7 +174,21 @@ class Station(dashboard.Meter):
         self.now = {"id": 0, "n": 0, "role": self.role, "demo": demo, "state": "connecting", "text": "", "busy": False, "beam": None,
                     "laser": False, "port": None, "picos": [], **self.blank()}
 
-    blank = staticmethod(receiver_page.Receiver.blank)
+    image = None                # the JPEG on the page now
+    saved = None                # (name, what is in it) of a file or picture that arrived whole
+
+    @staticmethod
+    def blank():
+        """kind: text, file or picture. picture: changes whenever there is a new one to get at /picture. map: how much of each
+        part of a file is there, 0 to 9. name, size: of the file. whole: it can be saved"""
+        return {**receiver_page.Receiver.blank(), "kind": "text", "picture": None, "map": "", "name": "", "size": None, "whole": False}
+
+    drawn = 0
+
+    def put(self, jpeg):
+        """Have this picture ready for the page -> its number"""
+        self.image, self.drawn = jpeg, self.drawn + 1
+        return self.drawn
 
     def let_go(self):
         """Stop using the Pico, before the port is closed"""
@@ -239,6 +260,30 @@ def handler(station):
     class Handler(receiver_page.handler(station)):
         """The same page and checks as receiver_page.py, with these pages' own addresses"""
 
+        def do_GET(self):
+            path = self.path.split("?")[0]
+            if path not in ("/picture", "/save"):
+                super().do_GET()
+            elif not self.ours() or self.elsewhere():
+                self.reply(403)
+            elif path == "/picture":
+                self.reply(200, station.image, "image/jpeg") if station.image else self.reply(404)
+            elif station.saved:
+                name, data = station.saved
+                self.reply(200, data, "application/octet-stream", {"Content-Disposition": "attachment; filename*=UTF-8''" + quote(name, safe=""),
+                                                                   "X-Content-Type-Options": "nosniff"})
+            else:
+                self.reply(404)
+
+        def file(self):
+            """Answers /file?name, with the file as the body"""
+            size = self.headers.get("Content-Length", "")
+            if not size.isdecimal() or int(size) > station.BIGGEST:
+                self.close_connection = True
+                return self.reply(413, f"Too big. {station.BIGGEST // 1_000_000} MB is the most".encode())
+            problem = station.attach(unquote(self.path.partition("?")[2]), self.rfile.read(int(size)))
+            self.reply(400, problem.encode()) if problem else self.reply(204)
+
         def do_POST(self):
             # another website cannot add this header, so it cannot fire the laser
             if not self.ours() or self.headers.get("X-Dashboard") != "1":
@@ -253,6 +298,11 @@ def handler(station):
                 self.reply(204)
             elif self.path == "/again" and self.path in station.addresses:
                 self.reply(204 if station.repeat() else 409)
+            elif self.path == "/stop" and self.path in station.addresses:
+                station.enough = True
+                self.reply(204)
+            elif self.path.split("?")[0] == "/file" and "/file" in station.addresses:
+                self.file()
             elif self.path in station.addresses:
                 super().do_POST()
             else:
@@ -263,6 +313,7 @@ def handler(station):
 def start(station, web_port=0):
     """-> the running server"""
     server = dashboard.Server(("127.0.0.1", web_port), handler(station))
+    threading.Thread(target=warm_up, daemon=True).start()
     station.start()
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server

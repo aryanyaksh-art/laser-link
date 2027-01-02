@@ -6,7 +6,7 @@ One laptop sends, the other receives, and only light goes between them. Each lap
 |---|---|---|
 | Board | Pico, laser and its driver | Pico, sensor and amplifier |
 | Run in `software` | `python send_page.py` | `python listen_page.py` |
-| The page has | A text box and a laser button for aiming | The messages, and the sensor's voltage for aiming |
+| The page has | A text box, a **+** button for pictures and files, and a laser button for aiming | What arrives, and the sensor's voltage for aiming |
 
 **Never look into the beam or its reflection.**
 
@@ -86,6 +86,19 @@ Next time, open Terminal in the same folder and run only `source .venv/bin/activ
 
 The sender sends every message 3 times and can't know whether it arrived. If the receiving page says a part is missing, press **Send again**: the parts it already has are kept.
 
+## 5. Send a picture or a file
+
+Drop it on the sending page, paste it, or press **+**.
+
+- **Pictures** fill in on the receiving page as the light arrives. Big ones are made smaller first, to 800 × 608 pixels and 60 KB at most.
+- **Files** arrive exactly as they were, up to 1 MB. The squares show which parts are there. **Save file** appears once all of it has arrived and was checked.
+
+**Stop sending** ends it early. To film a picture filling in slowly, start the sending page with `--slow`. This one takes ten times as long:
+
+```powershell
+python send_page.py --slow 0.1
+```
+
 ## If something is wrong
 
 | You see | Try |
@@ -96,5 +109,6 @@ The sender sends every message 3 times and can't know whether it arrived. If the
 | `This user may not open` (Linux) | Run `sudo usermod -aG dialout $USER`, then log out and in again |
 | The laser went off by itself | It does that after 5 minutes, when the laptop slept, and when the page that turned it on is closed. Turn it on again |
 | The message does not arrive | Check the voltage: below 0.6 V in the dark, above 3 V with the laser on |
+| `This kind of photo cannot be read here` | It is an iPhone HEIC photo. Save it as a JPEG, then send that |
 | `bursts of light could not be read` | The light arrives, but too weak or too strong. Aim again |
 | The page says `Stopped` | The program was closed. Run the command again |

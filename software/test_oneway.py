@@ -58,6 +58,35 @@ def test_repeats_are_ignored_and_the_same_text_twice_is_not():
     assert got == [b"hello"] * 3 and not ear.open
 
 
+def test_kinds():
+    got, blocks_, air = [], [], ow.Air(3, ppm=60, wobble=0.02)
+    for n, kind in enumerate(ow.KINDS):
+        air.send(ow.bursts(b"x" * 500, 9, kind=kind, rounds=2))             # the same number and words: the kind tells them apart
+    ear = ow.Listener(lambda data, st: got.append((data, st["kind"])), lambda n, total, parts, kind: blocks_.append((total, len(parts), kind)))
+    ear.take("runs", air.runs())
+    ear.take("quiet")
+    assert got == [(b"x" * 500, k) for k in ow.KINDS] and blocks_ == [(4, i, k) for k in ow.KINDS for i in (1, 2, 3, 4)]
+    strange = []                                                            # a kind from a newer version
+    ear = ow.Listener(lambda *a: strange.append(a), lambda *a: strange.append(a))
+    ear._block(0, True, (5).to_bytes(2, "big") + (3 << 14 | 1).to_bytes(2, "big") + bytes(4))
+    assert not strange
+    try:
+        next(ow.plan(bytes(ow.room("safe") * (ow.MOST_BLOCKS + 1)), 1))
+        raise AssertionError("too long, and sent anyway")
+    except ValueError:
+        pass
+    for setting in ow.SETTINGS:
+        for size in (0, 1, 153, 460, 5000):
+            assert ow.count(size, setting, 2) == len(ow.bursts(bytes(size), 1, setting, 2))
+
+
+def test_stopping():
+    sent = []
+    beam = type("Beam", (), {"transmit": lambda self, pulses: sent.append(pulses)})()
+    st = ow.Sender(beam).send(bytes(5000), stop=lambda: len(sent) == 4)
+    assert len(sent) == 4 and st["flashes"] == sum(map(len, sent))
+
+
 def test_light_on_at_the_start():
     air = ow.Air(4, ppm=60, lit=True)
     air.send(ow.bursts("héllo 🚀".encode(), 1))

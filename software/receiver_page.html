@@ -26,10 +26,21 @@ body { color: var(--ink); font: 17px/1.45 -apple-system, BlinkMacSystemFont, "SF
 #line { flex: none; margin-top: 28px; min-height: 1.45em; color: var(--dim); font-size: 15px; text-align: center; white-space: pre-line; font-variant-numeric: tabular-nums; }
 #line span { display: inline-block; margin: 0 .8em; }
 @media (max-width: 480px) { #line span { margin: 0 .4em; } }
-#again { flex: none; margin-top: 16px; }
+#again, #save { flex: none; margin-top: 16px; }
+#picture { flex: 1 1 0; min-height: 0; width: 100%; display: flex; }
+#picture img { width: 100%; height: 100%; object-fit: contain; }
+body.send #picture img { opacity: .55; transition: opacity .3s; }
+#map { flex: none; margin-top: 32px; width: min(100%, 560px); aspect-ratio: 3; }
 button { font: inherit; color: var(--ink); background: none; border: 0; padding: 10px 16px; border-radius: 22px; cursor: pointer; transition: opacity .2s, background-color .2s; touch-action: manipulation; }
-#again { background: var(--fill); }
-@media (hover: hover) { #again:hover { background: #2c2c2e; } }
+#again, #save { background: var(--fill); }
+#save { color: var(--ink); text-decoration: none; padding: 10px 16px; border-radius: 22px; }
+@media (hover: hover) { #again:hover, #save:hover { background: #2c2c2e; } }
+#attach { flex: none; width: 44px; height: 44px; padding: 0; font-size: 24px; line-height: 1; color: var(--dim); }
+@media (hover: hover) { #attach:hover:not(:disabled) { color: var(--ink); } }
+#attach:not([hidden]) + input { padding-left: 4px; }
+#note { flex: none; text-align: center; margin: 0 auto 12px; font-size: 15px; }
+body.drop::after { content: "Drop it to send it"; position: fixed; inset: 12px; display: grid; place-items: center; font-size: clamp(28px, 4.2vw, 48px); font-weight: 600;
+  background: rgb(0 0 0 / .85); border: 2px dashed #636366; border-radius: 24px; pointer-events: none; }
 button:active:not(:disabled) { opacity: .6; transition: none; }
 button:disabled { opacity: .35; cursor: default; }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
@@ -57,20 +68,26 @@ body.send #message.text { color: var(--dim); }
 .busy { animation: breathe 2.4s ease-in-out infinite; }
 @keyframes in { from { opacity: 0; } }
 @keyframes breathe { 50% { opacity: .55; } }
-@media (prefers-reduced-motion: reduce) { .in, .busy { animation: none; } button { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .in, .busy { animation: none; } button, body.send #picture img { transition: none; } }
 </style>
 </head>
 <body>
 <p id="demo" hidden>Simulated beam. No Pico is being used.</p>
 <main id="stage">
   <div id="message" dir="auto" aria-hidden="true"></div>
+  <div id="picture" hidden></div>
+  <canvas id="map" hidden aria-hidden="true"></canvas>
   <p id="line"></p>
   <div id="picos" hidden></div>
   <button id="again" hidden>Test the beam again</button>
+  <a id="save" href="/save" download hidden></a>
 </main>
+<p id="note" role="alert" hidden></p>
 <form autocomplete="off">
+  <button id="attach" type="button" aria-label="Send a picture or a file" title="Send a picture or a file" hidden>+</button>
   <input id="typed" aria-label="Message to send by light" placeholder="Send a message by light" maxlength="1000" enterkeyhint="send" autofocus>
   <button id="send" disabled>Send</button>
+  <input id="pick" type="file" hidden>
 </form>
 <div id="foot"><button id="laser" hidden>Turn laser on</button><button id="pico" hidden></button></div>
 <div id="spoken" role="status"></div>
@@ -96,6 +113,7 @@ const ROLE = {
     ready: ["Ready to send", ""],
     sending: ["Sending", ""],
     sent: ["Sent", ""],
+    cut: ["Stopped", "The receiving laptop has only part of it."],
     aiming: ["Laser on", "Aim it at the sensor, and watch the voltage on the receiving page.\nTurn the laser off to send."],
     stopped: ["Stopped", "The program is not running. Start it again:\npython send_page.py"],
   },
@@ -162,7 +180,7 @@ function quiet(text, delay, busy) {
 function fit() {
   if (!shown.length) return;
   const height = $("stage").clientHeight, long = box.textContent.length > 160;
-  const rest = [$("line"), $("again")].reduce((h, e) => h + (e.hidden ? 0 : e.offsetHeight + parseFloat(getComputedStyle(e).marginTop)), 0);
+  const rest = [$("line"), $("again"), $("map"), $("save")].reduce((h, e) => h + (e.hidden ? 0 : e.offsetHeight + parseFloat(getComputedStyle(e).marginTop)), 0);
   const all = height - 48 - rest, calm = Math.min(all, height * .6);
   const set = (size, whole) => {
     box.className = "text" + (long && size < 38 ? " prose" : "");
@@ -172,7 +190,7 @@ function fit() {
   for (const [room, least, whole] of [[calm, 28, true], [calm, 28, false], [all, 20, true], [all, 20, false]]) {
     const fits = size => { set(size, whole); return box.offsetHeight <= room && box.scrollWidth <= box.clientWidth + 1; };
     if (!fits(least)) continue;
-    let from = least, to = 169;
+    let from = least, to = now.kind === "file" ? 57 : 169;
     while (to - from > 1) { const mid = (from + to) >> 1; if (fits(mid)) from = mid; else to = mid; }
     return set(from, whole);
   }
@@ -181,21 +199,64 @@ function fit() {
   box.tabIndex = 0;
 }
 
+// A picture, drawn from the parts that are there. The next one is put up once it has loaded, so it never flickers.
+let up = 0, loading = false;
+function picture(s) {
+  $("picture").hidden = !s.picture;
+  $("message").hidden = !!s.picture;
+  if (!s.picture) { up = 0; return $("picture").replaceChildren(); }
+  if (s.picture === up || loading) return;
+  const im = new Image(), number = s.picture;
+  loading = true;
+  im.alt = s.role === "send" ? "The picture being sent" : "The picture that arrived over the light";
+  im.onload = im.onerror = e => {
+    loading = false;
+    up = number;
+    if (now.picture && e.type === "load") $("picture").replaceChildren(im);
+    picture(now);
+  };
+  im.src = "/picture?" + number;
+}
+
+// A file: one square for each part of it, brighter as more of that part is there
+function map(s) {
+  const c = $("map"), cells = s.map || "";
+  c.hidden = !cells;
+  if (!cells) return;
+  const scale = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+  c.width = w * scale; c.height = h * scale;
+  const g = c.getContext("2d");
+  g.scale(scale, scale);
+  let across = 1;
+  while (Math.ceil(cells.length / across) * (w / across) > h) across++;
+  const size = Math.min(w / across, 28), left = (w - size * Math.min(across, cells.length)) / 2, gap = Math.max(1, size * .12);
+  for (let i = 0; i < cells.length; i++) {
+    const shade = Math.round(28 + cells[i] / 9 * 217);
+    g.fillStyle = `rgb(${shade} ${shade} ${shade + 2})`;
+    g.beginPath();
+    g.roundRect(left + i % across * size + gap / 2, Math.floor(i / across) * size + gap / 2, size - gap, size - gap, size * .2);
+    g.fill();
+  }
+}
+
+const big = n => n < 1000 ? n + (n === 1 ? " byte" : " bytes") : n < 999500 ? (n / 1000).toPrecision(3).replace(/\.0+$/, "") + " KB" : (n / 1e6).toFixed(2) + " MB";
 const explain = s => s.state === "aiming" && s.role !== "send" ? AIM[s.aimed]
   : s.state === "sent" ? "Only the receiving laptop can tell whether it arrived."
+  : s.state === "failed" && s.kind === "picture" && !s.text ? "Part of the picture is missing. Press Send again on the sending page."
+  : s.state === "failed" && s.kind === "file" && !s.text ? "Part of the file is missing. Press Send again on the sending page."
   : s.state === "failed" && s.parts.length && !s.role ? "Part of the message did not arrive." : s.text || words(s)[1];
 const num = n => n.toLocaleString("en-US");
 function line(s) {
   const st = s.stats, bits = [];
   if (s.role === "send" && st) {
-    bits.push("Sent " + (st.rounds === 1 ? "once" : st.rounds + " times"), num(st.flashes) + " flashes", Math.round(st.air) + " ms of laser time");
+    bits.push("Sent " + (st.rounds === 1 ? "once" : st.rounds + " times"), num(st.flashes) + " flashes", (st.air < 1000 ? Math.round(st.air) + " ms" : (st.air / 1000).toFixed(1) + " s") + " of laser time");
   } else if (s.role === "listen" && st) {
-    bits.push("Message " + st.count, num(st.bytes) + (st.bytes === 1 ? " byte" : " bytes"), "clocks " + Math.abs(st.ppm).toFixed(0) + " millionths apart");
+    bits.push("Message " + st.count, big(s.size ?? st.bytes), "clocks " + Math.abs(st.ppm).toFixed(0) + " millionths apart");
   } else if (st) {
     bits.push(num(st.flashes) + " flashes", num(st.lost) + " lost");
     if (st.kbits != null) bits.push(Math.round(st.kbits) + " kbit/s in the air");
     bits.push(st.seconds.toFixed(st.seconds < 1 ? 2 : 1) + " s");
-  } else if (s.state === "sending") bits.push(Math.floor(s.share * 100) + "% sent");
+  } else if (s.state === "sending") bits.push(...(s.size ? [big(s.size)] : []), Math.floor(s.share * 100) + "% sent");
   else if (s.role === "listen" && s.state === "waiting" && s.volts !== null) {
     bits.push("Sensor " + s.volts.toFixed(2) + " V");
     if (s.unread) bits.push(s.unread + (s.unread === 1 ? " burst" : " bursts") + " of light could not be read");
@@ -231,18 +292,24 @@ function picos(s) {
   if (known) use(known);
 }
 
-let drawn = "";
+let drawn = "", packing = false;
 function show(s) {
   now = s;
-  document.body.className = s.role || "";
+  for (const role of ["send", "listen"]) document.body.classList.toggle(role, s.role === role);
   if (s.role) document.title = "Laser Link " + (s.role === "send" ? "sender" : "receiver");
   document.querySelector("form").hidden = s.role === "listen";
   $("demo").textContent = s.role ? "Simulated light. No Pico is being used." : "Simulated beam. No Pico is being used.";
   picos(s);
+  picture(s);
+  map(s);
   $("demo").hidden = !s.demo;
   line(s);
-  $("again").hidden = s.busy || s.role === "listen" || !["nolight", "failed", "sent"].includes(s.state);
-  $("again").textContent = s.role ? "Send again" : "Test the beam again";
+  const stop = s.state === "sending" && s.kind !== "text";
+  $("again").hidden = !stop && (s.busy || s.role === "listen" || !["nolight", "failed", "sent", "cut"].includes(s.state));
+  $("again").textContent = stop ? "Stop sending" : s.role ? "Send again" : "Test the beam again";
+  $("save").hidden = !s.whole;
+  $("save").textContent = s.kind === "file" ? "Save file" : "Save picture";
+  $("attach").hidden = s.role !== "send";
   const on = !!s.laser, next = s.state + s.n + (s.aimed || "");
   $("laser").hidden = s.laser === undefined || s.role === "listen";      // a receiver_page.py from before the button is still running
   $("laser").disabled = !on && (s.busy || ["connecting", "unplugged", "problem", "stopped", "choose"].includes(s.state));
@@ -253,7 +320,7 @@ function show(s) {
   else if (s.parts.length) { if (draw !== drawn) { decoded(s.parts); fit(); } }
   else if (next !== key) quiet(words(s)[0], s.state === "waiting" ? 300 : 0, s.state === "testing");
   drawn = draw;
-  if (next !== key) $("spoken").textContent = s.state === "arrived" ? "Message arrived: " + s.parts.join("")
+  if (next !== key) $("spoken").textContent = s.state === "arrived" ? ({picture: "A picture arrived", file: "A file arrived: "}[s.kind] || "Message arrived: ") + s.parts.join("")
     : s.state === "failed" && s.parts.length ? "Part of the message did not arrive" : [words(s)[0], explain(s)].filter(Boolean).join(". ");
   key = next;
   if (!s.busy && sent !== null) {                 // it is over: put the words back if they still need sending
@@ -262,25 +329,47 @@ function show(s) {
   }
   ready();
 }
-const ready = () => { $("send").disabled = !now.beam || now.busy || sent !== null || !$("typed").value.trim(); };
+const ready = () => { $("attach").disabled = !now.beam || now.busy || packing; $("send").disabled = !now.beam || now.busy || sent !== null || !$("typed").value.trim(); };
 
 $("typed").oninput = ready;
-$("again").onclick = () => post(now.role ? "/again" : "/test");
+$("again").onclick = () => post(now.state === "sending" ? "/stop" : now.role ? "/again" : "/test");
+
+// Pictures and files: the + button, dropped on the page, or pasted
+const note = text => { $("note").textContent = text; $("note").hidden = !text; };
+async function attach(file) {
+  if (!file) return;
+  note("");
+  if ($("attach").disabled) return note(now.busy ? "Wait until the last one is sent" : "The Pico is not ready");
+  packing = true;
+  ready();
+  const answer = await post("/file?" + encodeURIComponent(file.name || "pasted"), file);
+  packing = false;
+  ready();
+  if (!answer.ok) note(answer.text ? await answer.text() : "That file could not be read");
+}
+$("attach").onclick = () => $("pick").click();
+$("pick").onchange = () => { attach($("pick").files[0]); $("pick").value = ""; };
+const files = e => now.role === "send" && [...(e.dataTransfer || e.clipboardData).types].includes("Files");
+document.ondragover = e => { if (files(e)) { e.preventDefault(); document.body.classList.add("drop"); } };
+document.ondragleave = e => { if (!e.relatedTarget) document.body.classList.remove("drop"); };
+document.ondrop = e => { document.body.classList.remove("drop"); if (files(e)) { e.preventDefault(); attach(e.dataTransfer.files[0]); } };
+document.onpaste = e => { if (files(e)) { e.preventDefault(); attach(e.clipboardData.files[0]); } };
 $("pico").onclick = () => { localStorage.removeItem(REMEMBER()); post("/choose"); };
 $("laser").onclick = () => post(now.laser ? "/laser/off" : "/laser/on");
 document.querySelector("form").onsubmit = async e => {
   e.preventDefault();
   if ($("send").disabled) return;
+  note("");
   const text = sent = $("typed").value;
   $("typed").value = "";
   ready();
   if (!(await post("/send", text)).ok) { sent = null; if (!$("typed").value) $("typed").value = text; ready(); }
 };
-new ResizeObserver(fit).observe($("stage"));
+new ResizeObserver(() => { map(now); fit(); }).observe($("stage"));
 show({state: "connecting", text: "", parts: [], n: 0, busy: false, beam: null, demo: false});
 const live = new EventSource("/live?" + TAB);
 live.onmessage = e => show(JSON.parse(e.data));
-live.onerror = () => show({...now, state: "stopped", text: "", parts: [], stats: null, busy: false, beam: null, laser: now.laser === undefined ? undefined : false});
+live.onerror = () => show({...now, state: "stopped", text: "", parts: [], picture: null, map: "", whole: false, stats: null, busy: false, beam: null, laser: now.laser === undefined ? undefined : false});
 </script>
 </body>
 </html>

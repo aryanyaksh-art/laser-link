@@ -84,12 +84,15 @@ def _delay(since, level, now, before):
     measured from where it ends up. now, before: time constants of this edge and the one before.
 
     The light was at the threshold at the last edge, so everything since then follows from the seen times alone."""
-    low, high = np.zeros(len(since)), since.copy()
-    for _ in range(26):
-        d = (low + high) / 2
-        early = level * np.exp(np.minimum(d / now, 500)) + (1 - level) * np.exp(-(since - d) / before) < 1
-        low, high = np.where(early, d, low), np.where(early, high, d)
-    return (low + high) / 2
+    # two rising curves that must add up to 1. Newton's method, from a place that is surely too late, never overshoots
+    d = np.minimum(since, -now * np.log(level))
+    for _ in range(30):
+        a, b = level * np.exp(d / now), (1 - level) * np.exp((d - since) / before)
+        step = (a + b - 1) / (a / now + b / before)
+        d = d - step
+        if np.abs(step).max(initial=0) < 1e-7:
+            break
+    return np.maximum(d, 0)
 
 
 class EdgeFix:
@@ -211,13 +214,13 @@ def match(on, off, sent_on, sent_off):
     return best and (on, off, sent_on[best[1]], sent_off[best[1]])
 
 
-def _snap(on, off, sure=0.1):
+def _snap(on, off, sure=0.1, level=False):
     """Edge times in steps -> (whole steps, how far each was from its grid line, typical error), as rows of (on, off).
     Edges going up and going down each get their own offset, so a flash that always looks a little
     long or short does no harm. Allows for a sender's clock up to 100 parts per million off, and
-    believes it is off only if that lines the edges up better by more than sure."""
+    believes it is off only if that lines the edges up better by more than sure. level: the clock was taken care of already."""
     t0, span = on[0], max(off[-1] - on[0], 1)
-    turns = np.arange(-1e-4 * span - 0.25, 1e-4 * span + 0.5, 0.25) if span > 2500 else np.zeros(1)
+    turns = np.arange(-1e-4 * span - 0.25, 1e-4 * span + 0.5, 0.25) if span > 2500 and not level else np.zeros(0)
     turns = np.append(turns, 0)
     sums = [np.exp(2j * np.pi * (t - turns[:, None] * (t - t0) / span)).sum(1) / len(t) for t in (on, off)]
     size = np.abs(sums[0]) + np.abs(sums[1])
@@ -484,15 +487,15 @@ class EdgeCodec:
                         out[c] = got[0]
         return out
 
-    def decode(self, on, off):
-        """Edge times in us -> ({index: (last, data)}, flashes rebuilt)"""
+    def decode(self, on, off, level=False):
+        """Edge times in us -> ({index: (last, data)}, flashes rebuilt). level: the sender's clock was taken care of already"""
         out, rebuilt = {}, 0
         on, off = np.asarray(on, float), np.asarray(off, float)
         real = off - on > 0.75 * SHORTEST_US                    # anything shorter was never sent
         on, off = on[real] / self.step_us, off[real] / self.step_us
         if len(on) < 2:
             return out, rebuilt
-        whole, away, self.spread = _snap(on, off, 0.03 if self.fine else 0.1)
+        whole, away, self.spread = _snap(on, off, 0.03 if self.fine else 0.1, level)
         # flashes may always look some whole steps long: pick the shift that puts most lengths in range
         lit, dark = whole[:, 1] - whole[:, 0] - self.base, whole[1:, 0] - whole[:-1, 1] - self.base
         def fits(s):
