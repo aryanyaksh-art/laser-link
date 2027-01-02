@@ -2,6 +2,7 @@
 // node test_page.mjs               with two pretend Picos
 // node test_page.mjs --emulated    with the two emulated Picos of tests/emulator/two.ts, which must be running. They are slow.
 //                                  --emulated=fine, when two.ts runs with --jitter=4, tries every setting instead
+//                                  --emulated=auto sends a file at the auto setting. With --jitter=150 its fast try cannot be read
 //                                  --emulated=blocked when two.ts runs with --drop=1, as if a card were in the beam
 // --pictures=folder saves what the pages look like.  CHROME=path says where the browser is
 import assert from "assert/strict";
@@ -668,6 +669,20 @@ if (emulated === "blocked") {
     await sender.until("now.state + now.kind", x => x === "sentpicture");
     await sleep(8000);
     assert.deepEqual([await listener.text(), await listener.get("now.n")], ["Waiting for a message", undefined]);
+  };
+}
+if (emulated === "auto") {
+  for (const name of Object.keys(tests).slice(2)) delete tests[name];
+  tests["auto, through the Pico's own program"] = async () => {
+    await sender.press("back"); await sender.shows("Laser Link");
+    await sender.call("Page.navigate", {url: pathToFileURL(PAGE).href + "?setting=auto"});
+    await sender.until("location.search + (typeof SETTING === 'undefined' ? '' : SETTING)", x => x === "?setting=autoauto");
+    await sender.press("sender"); await sender.state("ready");
+    await sender.get("window.bytes = crypto.getRandomValues(new Uint8Array(5000)), attach([new File([bytes], 'auto.bin')])");
+    await listener.until("now.state", x => x === "arrived", 400);
+    console.log("     whole when the sending page says: " + await sender.get("now.state + ' ' + $('line').textContent"));
+    assert.ok(await listener.get("[...now.save.data].join()") === await sender.get("bytes.join()"), "the same bytes");
+    await sender.until("now.state", x => x === "sent", 400);
   };
 }
 if (emulated === "fine") {

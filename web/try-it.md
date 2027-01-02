@@ -6,7 +6,7 @@ About 20 minutes. The page has never been run on a real Pico, so go in this orde
 
 ## 1. Get ready
 
-- [ ] The page is not in the main download yet. Get [this ZIP](https://github.com/aryanyaksh-art/laser-link/archive/refs/heads/claude/web-page-2ffff1.zip), right-click it and choose **Extract All**.
+- [ ] Download [the newest project as a ZIP](https://github.com/aryanyaksh-art/laser-link/archive/refs/heads/main.zip), right-click it and choose **Extract All**.
 - [ ] Close Thonny, the Python pages and any check that is running. Only one program can use a Pico at a time.
 - [ ] Plug in the Pico, or both of them. Open a terminal in the `software` folder you just extracted and run this. It should end with `Every Pico is ready`:
 
