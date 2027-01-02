@@ -246,6 +246,8 @@ It blinks the green light on one Pico and asks whether that is the sender. Then 
 
 To move the sender to another laptop, follow [Two Picos, two laptops](two-laptops.md).
 
+With the laser parts off the receiver's board, the light sensor can get [its own space](receiver-layout.md).
+
 ## Send something
 
 ```powershell

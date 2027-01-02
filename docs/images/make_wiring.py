@@ -149,6 +149,41 @@ def receiver():
         b += text(514, 247 + 90 * i, i + 1, 20) + text(666, 247 + 90 * i, 8 - i, 20, extra=END)
     save("wiring-receiver.svg", 1180, 800, b, "Receiver wiring: photodiode and MCP6022 to Pico GP16")
 
+def layout():
+    """The receiver's board from above, USB on the left, column a at the bottom"""
+    X = lambda row: 62 + 17 * row
+    Y = {**{c: 210 + 17 * i for i, c in enumerate("jihgf")}, **{c: 329 + 17 * i for i, c in enumerate("edcba")}}
+    b = head("Receiver with room for the sensor", "A proposal. Seen from above. Only the sensor moves, and two wires are new.")
+    b += box(50, 130, 1110, 334, GREY, BG, 10)
+    for y in (150, 167, 427, 444):
+        b += "".join(f'<circle cx="{X(r)}" cy="{y}" r="2" fill="{GREY}"/>' for r in range(2, 63) if r % 6 != 1)
+    b += "".join(f'<circle cx="{X(r)}" cy="{y}" r="2.5" fill="{GREY}"/>' for r in range(1, 64) for y in Y.values())
+    b += "".join(text(X(r), 318, r, 13, DIM, MID) for r in (25, 30, 40, 45, 50, 55, 60))
+    # the clear zone
+    b += f'<rect x="{X(36.5)}" y="322" width="{X(48.5) - X(36.5)}" height="230" rx="10" fill="{BLUE}" fill-opacity="0.13" stroke="{BLUE}" stroke-width="2" stroke-dasharray="8 6"/>'
+    b += text(X(49), 505, "keep clear:", 18, BLUE) + text(X(49), 530, "left rows 37 to 48,", 18, BLUE) + text(X(49), 555, "and the rails beside them", 18, BLUE)
+    # what is there already
+    b += box(X(1) - 9, Y["h"] - 9, 19 * 17 + 18, Y["c"] - Y["h"] + 18, GREY) + text(X(10.5), 310, "Pico", 24, extra=MID) + text(X(1) + 6, 310, "USB", 15, DIM)
+    b += box(X(30) - 9, Y["f"] - 8, 3 * 17 + 18, Y["e"] - Y["f"] + 16, INK) + text(X(31.5), 309, "MCP6022", 13, extra=MID)
+    b += box(X(44) - 9, Y["j"] - 9, 52, 62, GREY) + text(X(45), Y["j"] + 27, "knob", 16, DIM, MID)
+    for hole, other in (("b30", "b31"), ("c30", "c31"), ("g31", "g33")):
+        b += wire((X(int(hole[1:])), Y[hole[0]]), (X(int(other[1:])), Y[other[0]]), c=DIM)
+    for hole, y in (("b32", 444), ("c32", 444), ("d32", 427), ("a33", 444), ("j30", 167), ("i30", 150), ("j32", 150)):
+        b += wire((X(int(hole[1:])), Y[hole[0]]), (X(int(hole[1:])), y), c=DIM)
+    b += text(X(28.5), 372, "parts that", 16, DIM, END) + text(X(28.5), 391, "stay", 16, DIM, END)
+    # two wires and the sensor
+    for row, to, c, y in ((31, 42, BLUE, Y["d"]), (33, 43, INK, Y["c"])):
+        b += f'<path d="M{X(row)} {y} H{X(to)}" fill="none" stroke="{c}" stroke-width="4" stroke-linecap="round"/>'
+        b += "".join(f'<circle cx="{X(r)}" cy="{y}" r="5" fill="{c}"/>' for r in (row, to))
+    for row, c in ((42, BLUE), (43, INK)):
+        b += wire((X(row), Y["a"]), (X(row), 480), c=c) + f'<circle cx="{X(row)}" cy="{Y["a"]}" r="5" fill="{c}"/>'
+    m = X(42.5)
+    b += f'<path d="M{m - 22} 480 h44 v38 a22 22 0 0 1 -44 0 z" fill="{BOX}" stroke="{BLUE}" stroke-width="2.5"/>'
+    b += "".join(f'<path d="M{m + d} 612 v-44 m-6 10 l6 -10 l6 10" fill="none" stroke="{RED}" stroke-width="2.5"/>' for d in (-14, 0, 14)) + text(m + 30, 600, "light", 18, RED)
+    b += text(60, 500, "Blue wire: d31 (pin 2) to d42", 18, BLUE) + text(60, 528, "White wire: c33 (GND) to c43", 18) + text(60, 556, "Sensor: short leg a42, long leg a43,", 18, DIM) + text(60, 582, "bent out over the left edge", 18, DIM)
+    b += text(1150, 120, "column j side (right)", 15, DIM, END) + text(1150, 484, "column a side (left)", 15, DIM, END)
+    save("layout-receiver.svg", 1210, 640, b, "Proposed receiver board: the sensor moves to rows 42 and 43 with empty space around it")
+
 def led():
     b = head("3. LED test", "The LED stands in for the laser. Hold it against the sensor, tip to tip.")
     b += wire((166, 190), (450, 190)) + tag(110, 190, "GP15, pin 20", 126, RED) + text(440, 178, "long leg", 17, DIM, END)
@@ -210,5 +245,5 @@ def sender():
     save("wiring-sender.svg", 1200, 640, b, "Sender board: a second Pico with the two-transistor laser driver")
 
 if __name__ == "__main__":
-    for draw in (one_wire, legs, receiver, led, laser, block, sender):
+    for draw in (one_wire, legs, receiver, led, laser, block, sender, layout):
         draw()

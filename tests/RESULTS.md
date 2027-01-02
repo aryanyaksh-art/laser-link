@@ -365,7 +365,7 @@ Follow the [build guide](../docs/build-guide.md). It has pictures and a check fo
 - Easiest: open `tests/check_our_results.ipynb` in Google Colab and choose Run all. It holds all the code it needs, runs the tests, and compares its numbers with ours. Run from an empty folder on 2026-12-30, 21 of 21 matched. It has not been run on Colab itself yet. After changing the code, rebuild it with `python tests/make_notebook.py`
 - Emulator: in `emulator/`, run `npm install`, download the v1.22.0 Pico firmware (.uf2) from micropython.org, then `npx tsx run.ts <firmware.uf2> ../../software/pico/laser_link.py test_edge.py`
 - Browser page: `python web/test_web.py` and `node web/test_page.mjs`. For emulated Picos, start `two.ts` in `emulator/` with `--ppm=60 --jitter=30 --drop=0.02`, wait until both say ready, then add `--emulated`. For every setting use `--jitter=4` and `--emulated=fine`. For a blocked beam use `--drop=1` and `--emulated=blocked`
-- Circuit: in `circuit/`, run `npm install`, then `node circuit.mjs driver` (or `power`, `light`, `laser`, `cap`)
+- Circuit: in `circuit/`, run `npm install`, then `node circuit.mjs driver` (or `power`, `light`, `laser`, `cap`, `wire`)
 - Repair code: in `software/`, run `python test_codec.py`
 - Parts checker: in `software/`, run `python test_check_parts.py`
 - Receiver, on-off keying, false flashes and blocked beams: in `software/`, run `python test_link.py`
