@@ -10,51 +10,6 @@ import edgecode
 import oneway as ow
 
 
-class Air:
-    """Light from a sending Pico to a listening one. ppm: how much slower the sender's clock runs. drift: extra ppm per second.
-    wobble: us. loss: share of flashes lost. slow: (rise, fall, level) of the laser"""
-
-    def __init__(self, seed=0, ppm=0, drift=0, wobble=0.06, loss=0, lit=False, slow=None):
-        self.r = np.random.default_rng(seed)
-        self.ppm, self.drift, self.wobble, self.loss, self.lit, self.slow = ppm, drift, wobble, loss, lit, slow
-        self.on, self.off, self.now = [], [], 0.0                           # now: the sender's clock, in us
-
-    def wait(self, us):
-        self.now += us
-
-    def send(self, plan, gap=0):
-        for _, pulses, _ in plan:
-            on, period = np.array(pulses).T * 0.2
-            start = self.now + np.concatenate(([0], np.cumsum(period[:-1])))
-            self.on.append(start)
-            self.off.append(start + on)
-            self.now = start[-1] + period[-1] + gap
-
-    def runs(self):
-        """What the listening Pico passes on"""
-        on, off = np.concatenate(self.on), np.concatenate(self.off)
-        on, off = (t * (1 + self.ppm * 1e-6) + self.drift * 1e-6 * t * (t / 1e6) / 2 for t in (on, off))
-        if self.slow:
-            rise, fall, level = self.slow
-            lit, dark = off - on, np.append(1e3, on[1:] - off[:-1])
-            on = on + rise * np.log((1 - level * np.exp(-dark / fall)) / (1 - level))
-            off = off + fall * np.log((1 - np.exp(-lit / rise)) / level)
-        on, off = (t + self.r.normal(0, self.wobble, len(t)) for t in (on, off))
-        keep = self.r.random(len(on)) >= self.loss
-        on, off = on[keep], off[keep]
-        t = np.column_stack((on, off)).ravel()
-        t = ((t + self.r.uniform(1000, 9000)) / ow.CYCLE_US).tolist()       # the two never start together
-        words, seen = [], 0
-        for i, edge in enumerate(t):                                        # it looks every 2 cycles, counted from the edge before
-            least = 3 + (i + 1) % 2
-            n = max(0, int(np.ceil((edge - seen - least) / 2)))
-            seen += 2 * n + least
-            words.append(min(n, ow.LONG) | (0x8000 if i % 2 else 0))
-        if self.lit:                                                        # held on for aiming when the listener starts
-            words = [0x8000 | ow.LONG, 50, 0x8000 | ow.LONG] + words
-        return np.array(words, np.uint16)
-
-
 def hear(words, seed=0):
     """Feed it in uneven pieces, as USB does. -> (messages, listener)"""
     got, r, at = [], np.random.default_rng(seed), 0
@@ -78,7 +33,7 @@ def test_sizes():
     for setting in ow.SETTINGS:
         for size in (0, 1, ow.room(setting), ow.room(setting) + 1, 4000):
             m = os.urandom(size)
-            air = Air(1, ppm=40, wobble=0.02)
+            air = ow.Air(1, ppm=40, wobble=0.02)
             plan = ow.bursts(m, 7, setting, 1)
             assert all(len(p) <= 800 and max(b - a for a, b in p) < 65536 for _, p, _ in plan)
             air.send(plan)
@@ -88,7 +43,7 @@ def test_sizes():
 def test_clock_ratio():
     for setting in ow.SETTINGS:
         for ppm in (-180, -100, -60, 0, 60, 100, 180):
-            air = Air(2, ppm=ppm, wobble=0.06 if setting != "fast" else 0.03)
+            air = ow.Air(2, ppm=ppm, wobble=0.06 if setting != "fast" else 0.03)
             k = ow.code(setting)
             air.send([("", k.pulses(k.burst([k.blocks.make(i, False, os.urandom(50)) for i in range(3)])), 0)])
             seen = ow.clock_ratio(*ow.edges(air.runs()[1:]), k.step_us)[0] * 1e6
@@ -96,7 +51,7 @@ def test_clock_ratio():
 
 
 def test_repeats_are_ignored_and_the_same_text_twice_is_not():
-    air = Air(3, ppm=-60)
+    air = ow.Air(3, ppm=-60)
     for n in (1, 2, 3):                                                     # back to back, with only the pause between bursts
         air.send(ow.bursts(b"hello", n))
     got, ear = hear(air.runs())
@@ -104,7 +59,7 @@ def test_repeats_are_ignored_and_the_same_text_twice_is_not():
 
 
 def test_light_on_at_the_start():
-    air = Air(4, ppm=60, lit=True)
+    air = ow.Air(4, ppm=60, lit=True)
     air.send(ow.bursts("héllo 🚀".encode(), 1))
     assert hear(air.runs())[0] == ["héllo 🚀".encode()]
 
@@ -112,7 +67,7 @@ def test_light_on_at_the_start():
 def test_starting_in_the_middle():
     """The listener is switched on part way through: the repeats fill in what it missed"""
     m = os.urandom(1000)
-    air = Air(5, ppm=100)
+    air = ow.Air(5, ppm=100)
     air.send(ow.bursts(m, 1))
     words, r = air.runs(), np.random.default_rng(5)
     for _ in range(12):
@@ -123,7 +78,7 @@ def test_starting_in_the_middle():
 
 def test_times_that_never_reached_the_laptop():
     m = os.urandom(900)
-    air = Air(6)
+    air = ow.Air(6)
     air.send(ow.bursts(m, 1))
     words, got = air.runs(), []
     ear = ow.Listener(lambda data, s: got.append(data))
@@ -160,7 +115,7 @@ def test_wrong_pieces_never_make_a_message():
 
 def test_edges_that_bounce():
     """A flash near the threshold can flicker as it starts and ends"""
-    m, air, r = os.urandom(300), Air(10, ppm=60), np.random.default_rng(10)
+    m, air, r = os.urandom(300), ow.Air(10, ppm=60), np.random.default_rng(10)
     air.send(ow.bursts(m, 1))
     out = []
     for w in air.runs().tolist():
@@ -198,11 +153,11 @@ def test_slow_laser():
     """The fast settings work once the listener has learned the laser from the training blocks"""
     for n, slow in enumerate(((2, 2, 0.5), (3, 2, 0.4))):
         m = os.urandom(600)
-        air = Air(8 + n, ppm=-50, wobble=0.03, slow=slow)
+        air = ow.Air(8 + n, ppm=-50, wobble=0.03, slow=slow)
         air.send(ow.bursts(m, 1, "fast"))
         got, ear = hear(air.runs())
         assert got == [m] and ear.taught, slow
-    air = Air(9, ppm=50, wobble=0.03, slow=(3, 3, 0.5))                     # the safe setting needs no training
+    air = ow.Air(9, ppm=50, wobble=0.03, slow=(3, 3, 0.5))                     # the safe setting needs no training
     air.send(ow.bursts(m, 1))
     assert hear(air.runs())[0] == [m]
 
@@ -222,7 +177,7 @@ KINDS = ("safe", 0.02), ("safe", 0.06), ("quick", 0.02), ("quick", 0.06), ("fast
 def trial(a):
     setting, ppm, drift, wobble, loss, seed = a
     r = np.random.default_rng([seed, ppm + 1000, int(loss * 1000)])
-    air, sent = Air([seed, 1], ppm, drift, wobble, loss, lit=seed % 2), []
+    air, sent = ow.Air([seed, 1], ppm, drift, wobble, loss, lit=seed % 2), []
     for n in range(5):                                                      # some back to back, some after a while
         sent.append(r.bytes(int(r.integers(1, 1200))))
         if n % 2:

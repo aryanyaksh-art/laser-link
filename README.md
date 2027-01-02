@@ -124,7 +124,7 @@ Follow the **[picture build guide](docs/build-guide.md)**: one wire, then an LED
 | [`software/pico/`](software/pico) | The MicroPython program for the Pico |
 | [`web/`](web) | A browser page that sends and receives with nothing installed. Not yet run on the real Picos |
 | [`tests/`](tests) | [Results](tests/RESULTS.md), the reviewer notebook, and the light, circuit and Pico simulations |
-| [`docs/`](docs) | [Build guide](docs/build-guide.md), [paper summaries](docs/paper-summaries.md), article outline, video scripts and images |
+| [`docs/`](docs) | [Build guide](docs/build-guide.md), [two laptops](docs/two-laptops.md), [paper summaries](docs/paper-summaries.md), article outline, video scripts and images |
 | [`ml/`](ml) | A neural network for timing errors. A straight line did as well, so the link uses the line |
 | [`PROJECT_LOG.md`](PROJECT_LOG.md) | What was done, learned and decided, day by day |
 
@@ -141,6 +141,7 @@ Follow the **[picture build guide](docs/build-guide.md)**: one wire, then an LED
 | [`link.py`](software/link.py) | Talks to the Pico and runs the link |
 | [`talk.py`](software/talk.py), [`photo.py`](software/photo.py) | Send messages, files and pictures |
 | [`oneway.py`](software/oneway.py) | Two Picos: one only sends, the other only listens. `python oneway.py listen` and `python oneway.py send hello` |
+| [`send_page.py`](software/send_page.py), [`listen_page.py`](software/listen_page.py) | The same two jobs as pages in the browser, on one or [two laptops](docs/two-laptops.md). Try both with `--demo` |
 | [`compare_codes.py`](software/compare_codes.py) | Runs every method on the same beam |
 | [`check_parts.py`](software/check_parts.py) | Tests each build step |
 | [`dashboard.py`](software/dashboard.py) | Live voltage and flash readings from the Pico in the browser, with a button that holds the laser on for aiming. Try `python dashboard.py --demo` |

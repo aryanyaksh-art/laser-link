@@ -7,7 +7,8 @@ Pico replies:  R<recording of the receiver pin, in base64>
 Laptop sends:  V        Pico replies: V<voltage on GP26 (pin 31), in millivolts>
 
 For two Picos:
-Laptop sends:  N        Pico replies: N2 (the version of this file. Files from before two Picos do not answer)
+Laptop sends:  N        Pico replies: N3 (the version of this file. Files from before two Picos do not answer)
+Laptop sends:  B        Pico replies: B, and blinks its green light, to show which Pico it is
 Laptop sends:  T<number of pulse words, 4 hex digits><pulse words, in base64>      Pico replies: T, once it is being sent
 Laptop sends:  L        Pico listens until the next line comes, which it then obeys (an empty one just stops it), and sends:
     F<light and dark times, 2 bytes each, in base64>        as they come. See _pack in laser_link.py
@@ -21,7 +22,7 @@ import gc
 import select
 import sys
 import time
-from machine import ADC
+from machine import ADC, Pin
 try:
     from laser_link import RING, Link, _pack
 except ImportError:
@@ -30,6 +31,7 @@ except ImportError:
 link = Link()
 link.reserve()
 meter = ADC(26)
+light = Pin("LED", Pin.OUT)         # the green one on the Pico: on while it listens
 packed = bytearray(2 * 510)         # a multiple of 3
 typed = select.poll()
 typed.register(sys.stdin, select.POLLIN)
@@ -52,6 +54,7 @@ def millivolts():
 def listen():
     """Pass on every light and dark time until the laptop sends a line. -> that line"""
     link.listen()
+    light.on()
     sent = seen = 0
     quiet = True
     changed = told = time.ticks_us()
@@ -77,6 +80,7 @@ def listen():
             print("V%d" % millivolts())
             told = now
     link.deaf()
+    light.off()
     print("L")
     return read()
 
@@ -94,7 +98,12 @@ while True:
     elif line == "V":
         print("V%d" % millivolts())
     elif line == "N":
-        print("N2")
+        print("N3")
+    elif line == "B":
+        print("B")
+        for i in range(12):
+            light.toggle()
+            time.sleep_ms(120)
     elif line[:1] == "T":
         try:
             gc.collect()

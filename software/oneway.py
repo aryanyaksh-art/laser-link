@@ -29,7 +29,7 @@ import numpy as np
 import blocks
 import codec
 import edgecode
-from link import Pico
+from link import Pico, find_picos
 
 # step sizes in edgecode.STEPS. Good up to about 200, 60 and 35 ns of wobble
 SETTINGS = {"safe": 5, "quick": 2, "fast": 0}
@@ -83,12 +83,15 @@ class Sender:
     def __init__(self, beam):
         self.beam, self.number = beam, int.from_bytes(os.urandom(2), "big")     # random, so that a restart is not taken for a repeat
 
-    def send(self, message, setting="safe", rounds=ROUNDS):
-        """-> what was sent. Whether it arrived, only the other side knows"""
-        self.number = (self.number + 1) % 65536
+    def send(self, message, setting="safe", rounds=ROUNDS, again=False, on_burst=lambda share: None):
+        """-> what was sent. Whether it arrived, only the other side knows.
+        again: the same message as the last one, so a receiver that has it ignores this, and one that missed a part gets it"""
+        if not again:
+            self.number = (self.number + 1) % 65536
         plan, t = bursts(message, self.number, setting, rounds), time.time()
-        for _, pulses, _ in plan:
+        for i, (_, pulses, _) in enumerate(plan):
             self.beam.transmit(pulses)
+            on_burst((i + 1) / len(plan))
         time.sleep(plan[-1][2] / 1e6)                       # the last one is still in the air
         air = sum(us for _, _, us in plan)
         return {"number": self.number, "flashes": sum(len(p) for _, p, _ in plan), "air_us": air,
@@ -276,6 +279,51 @@ class Listener:
                 del self.open[next(iter(self.open))]
 
 
+class Air:
+    """Simulated light from a sending Pico to a listening one. ppm: how much slower the sender's clock runs. drift: extra ppm per second.
+    wobble: us. loss: share of flashes lost. slow: (rise, fall, level) of the laser"""
+
+    def __init__(self, seed=0, ppm=0, drift=0, wobble=0.06, loss=0, lit=False, slow=None):
+        self.r = np.random.default_rng(seed)
+        self.ppm, self.drift, self.wobble, self.loss, self.lit, self.slow = ppm, drift, wobble, loss, lit, slow
+        self.on, self.off, self.now = [], [], 0.0                           # now: the sender's clock, in us
+
+    def wait(self, us):
+        self.now += us
+
+    def send(self, plan, gap=0):
+        for _, pulses, _ in plan:
+            on, period = np.array(pulses).T * 0.2
+            start = self.now + np.concatenate(([0], np.cumsum(period[:-1])))
+            self.on.append(start)
+            self.off.append(start + on)
+            self.now = start[-1] + period[-1] + gap
+
+    def runs(self):
+        """What the listening Pico passes on"""
+        on, off = np.concatenate(self.on), np.concatenate(self.off)
+        on, off = (t * (1 + self.ppm * 1e-6) + self.drift * 1e-6 * t * (t / 1e6) / 2 for t in (on, off))
+        if self.slow:
+            rise, fall, level = self.slow
+            lit, dark = off - on, np.append(1e3, on[1:] - off[:-1])
+            on = on + rise * np.log((1 - level * np.exp(-dark / fall)) / (1 - level))
+            off = off + fall * np.log((1 - np.exp(-lit / rise)) / level)
+        on, off = (t + self.r.normal(0, self.wobble, len(t)) for t in (on, off))
+        keep = self.r.random(len(on)) >= self.loss
+        on, off = on[keep], off[keep]
+        t = np.column_stack((on, off)).ravel()
+        t = ((t + self.r.uniform(1000, 9000)) / CYCLE_US).tolist()       # the two never start together
+        words, seen = [], 0
+        for i, edge in enumerate(t):                                        # it looks every 2 cycles, counted from the edge before
+            least = 3 + (i + 1) % 2
+            n = max(0, int(np.ceil((edge - seen - least) / 2)))
+            seen += 2 * n + least
+            words.append(min(n, LONG) | (0x8000 if i % 2 else 0))
+        if self.lit:                                                        # held on for aiming when the listener starts
+            words = [0x8000 | LONG, 50, 0x8000 | LONG] + words
+        return np.array(words, np.uint16)
+
+
 def main():
     ap = argparse.ArgumentParser(description="One Pico sends by laser, another one listens")
     ap.add_argument("job", choices=("aim", "listen", "send"))
@@ -286,8 +334,7 @@ def main():
     a = ap.parse_args()
     port = a.port
     if not port:
-        from serial.tools import list_ports
-        ports = [p.device for p in list_ports.comports() if p.vid == 0x2E8A]
+        ports = [p for p, _ in find_picos()]
         if len(ports) != 1:
             sys.exit(f"There are {len(ports)} Picos here: {', '.join(ports)}. Say which one: --port {ports[0]}" if ports
                      else "No Pico found. Plug it in with a data USB cable")
