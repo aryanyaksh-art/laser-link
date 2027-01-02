@@ -2,19 +2,25 @@
  "follows at once": {
   "10": {
    "on-off keying": {
-    "kbps": 88.71003018240673,
+    "kbps": 88.7110002952659,
+    "arrived": 60,
+    "sent": 60,
+    "wrong": 0
+   },
+   "run-length (2,7)": {
+    "kbps": 132.72251308900525,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
    },
    "edge 0.2 us (finest bit 88% data)": {
-    "kbps": 334.47334318787966,
+    "kbps": 334.20955546301286,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
    },
    "edge 1.0 us": {
-    "kbps": 200.0542553453846,
+    "kbps": 200.03106991470568,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
@@ -22,19 +28,25 @@
   },
   "8": {
    "on-off keying": {
-    "kbps": 110.88511252542483,
+    "kbps": 110.89117573079909,
+    "arrived": 60,
+    "sent": 60,
+    "wrong": 0
+   },
+   "run-length (2,7)": {
+    "kbps": 165.90314136125653,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
    },
    "edge 0.2 us (finest bit 88% data)": {
-    "kbps": 394.9237018949943,
+    "kbps": 394.41924803316107,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
    },
    "edge 1.0 us": {
-    "kbps": 226.5839508621195,
+    "kbps": 226.0510454024862,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
@@ -42,19 +54,25 @@
   },
   "5": {
    "on-off keying": {
-    "kbps": 177.46275513552536,
+    "kbps": 177.41229988627416,
+    "arrived": 60,
+    "sent": 60,
+    "wrong": 0
+   },
+   "run-length (2,7)": {
+    "kbps": 265.4450261780105,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
    },
    "edge 0.2 us (finest bit 88% data)": {
-    "kbps": 538.7898932208656,
+    "kbps": 539.1598943399923,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
    },
    "edge 1.0 us": {
-    "kbps": 278.7628865979381,
+    "kbps": 279.2763327767545,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
@@ -62,19 +80,25 @@
   },
   "4": {
    "on-off keying": {
-    "kbps": 221.8090342338401,
+    "kbps": 221.77265022691233,
+    "arrived": 60,
+    "sent": 60,
+    "wrong": 0
+   },
+   "run-length (2,7)": {
+    "kbps": 331.80628272251306,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
    },
    "edge 0.2 us (finest bit 88% data)": {
-    "kbps": 616.6855829042677,
+    "kbps": 615.1610971344717,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
    },
    "edge 1.0 us": {
-    "kbps": 304.3833909930733,
+    "kbps": 304.55938006848083,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
@@ -82,19 +106,25 @@
   },
   "3": {
    "on-off keying": {
-    "kbps": 295.73244088632237,
+    "kbps": 295.703334317553,
+    "arrived": 60,
+    "sent": 60,
+    "wrong": 0
+   },
+   "run-length (2,7)": {
+    "kbps": 442.4083769633508,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
    },
    "edge 0.2 us (finest bit 88% data)": {
-    "kbps": 715.1037422915234,
+    "kbps": 716.8083344539361,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
    },
    "edge 1.0 us": {
-    "kbps": 333.13621131480386,
+    "kbps": 333.523832234881,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
@@ -102,19 +132,25 @@
   },
   "2.4": {
    "on-off keying": {
-    "kbps": 369.68172372306685,
+    "kbps": 369.6534225751064,
+    "arrived": 60,
+    "sent": 60,
+    "wrong": 0
+   },
+   "run-length (2,7)": {
+    "kbps": 553.0104712041887,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
    },
    "edge 0.2 us (finest bit 88% data)": {
-    "kbps": 792.86546338164,
+    "kbps": 792.1312460111875,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
    },
    "edge 1.0 us": {
-    "kbps": 332.7890776918091,
+    "kbps": 333.0527785190812,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
@@ -122,19 +158,25 @@
   },
   "2": {
    "on-off keying": {
-    "kbps": 443.58410709012765,
+    "kbps": 443.57440479445313,
+    "arrived": 60,
+    "sent": 60,
+    "wrong": 0
+   },
+   "run-length (2,7)": {
+    "kbps": 663.6125654450262,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
    },
    "edge 0.2 us (finest bit 88% data)": {
-    "kbps": 857.4781270266474,
+    "kbps": 853.6735440432501,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
    },
    "edge 1.0 us": {
-    "kbps": 368.5949136446458,
+    "kbps": 366.5794504019631,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
@@ -144,19 +186,25 @@
  "time constant 2 us": {
   "10": {
    "on-off keying": {
-    "kbps": 88.70614994313708,
+    "kbps": 88.71488095889063,
+    "arrived": 60,
+    "sent": 60,
+    "wrong": 0
+   },
+   "run-length (2,7)": {
+    "kbps": 132.72251308900525,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
    },
    "edge 0.2 us (finest bit 88% data)": {
-    "kbps": 334.7229447158523,
+    "kbps": 334.382350105716,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
    },
    "edge 1.0 us": {
-    "kbps": 200.13223727709632,
+    "kbps": 200.14556938601794,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
@@ -164,19 +212,25 @@
   },
   "8": {
    "on-off keying": {
-    "kbps": 110.89723959928256,
+    "kbps": 110.89845245256193,
+    "arrived": 60,
+    "sent": 60,
+    "wrong": 0
+   },
+   "run-length (2,7)": {
+    "kbps": 165.90314136125653,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
    },
    "edge 0.2 us (finest bit 88% data)": {
-    "kbps": 395.0592627900826,
+    "kbps": 393.76660619684753,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
    },
    "edge 1.0 us": {
-    "kbps": 226.01388625750874,
+    "kbps": 225.1144720410712,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
@@ -184,19 +238,25 @@
   },
   "5": {
    "on-off keying": {
-    "kbps": 177.41618004067973,
+    "kbps": 177.42588116927854,
+    "arrived": 60,
+    "sent": 60,
+    "wrong": 0
+   },
+   "run-length (2,7)": {
+    "kbps": 265.4450261780105,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
    },
    "edge 0.2 us (finest bit 88% data)": {
-    "kbps": 540.925084439431,
+    "kbps": 541.9300156885743,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
    },
    "edge 1.0 us": {
-    "kbps": 279.6932752248028,
+    "kbps": 280.02637329255367,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
@@ -204,19 +264,25 @@
   },
   "4": {
    "on-off keying": {
-    "kbps": 221.77022505084966,
+    "kbps": 221.80660826196805,
+    "arrived": 60,
+    "sent": 60,
+    "wrong": 0
+   },
+   "run-length (2,7)": {
+    "kbps": 331.80628272251306,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
    },
    "edge 0.2 us (finest bit 88% data)": {
-    "kbps": 615.4878324472932,
+    "kbps": 615.7602523352441,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
    },
    "edge 1.0 us": {
-    "kbps": 303.89876035379933,
+    "kbps": 304.44165056013213,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
@@ -224,19 +290,25 @@
   },
   "3": {
    "on-off keying": {
-    "kbps": 295.7356753032275,
+    "kbps": 295.74214434929075,
+    "arrived": 60,
+    "sent": 60,
+    "wrong": 0
+   },
+   "run-length (2,7)": {
+    "kbps": 442.4083769633508,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
    },
    "edge 0.2 us (finest bit 88% data)": {
-    "kbps": 718.1746111660269,
+    "kbps": 715.1602967406825,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
    },
    "edge 1.0 us": {
-    "kbps": 333.3826502934359,
+    "kbps": 333.2963551874176,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
@@ -244,19 +316,25 @@
   },
   "2.4": {
    "on-off keying": {
-    "kbps": 369.67363723860365,
+    "kbps": 369.66959412903435,
+    "arrived": 60,
+    "sent": 60,
+    "wrong": 0
+   },
+   "run-length (2,7)": {
+    "kbps": 553.0104712041887,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
    },
    "edge 0.2 us (finest bit 88% data)": {
-    "kbps": 792.4944639629417,
+    "kbps": 793.7291634339131,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
    },
    "edge 1.0 us": {
-    "kbps": 333.7598591230575,
+    "kbps": 331.9461324101695,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
@@ -264,13 +342,19 @@
   },
   "2": {
    "on-off keying": {
-    "kbps": 443.55500147632955,
+    "kbps": 443.5938098102477,
+    "arrived": 60,
+    "sent": 60,
+    "wrong": 0
+   },
+   "run-length (2,7)": {
+    "kbps": 663.6125654450262,
     "arrived": 60,
     "sent": 60,
     "wrong": 0
    },
    "edge 0.6 us": {
-    "kbps": 504.79028054690576,
+    "kbps": 507.360860411968,
     "arrived": 60,
     "sent": 60,
     "wrong": 0

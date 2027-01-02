@@ -136,7 +136,7 @@ Follow the **[picture build guide](docs/build-guide.md)**: one wire, then an LED
 |---|---|
 | [`edgecode.py`](software/edgecode.py), [`finer.py`](software/finer.py) | The edge code, and a version with finer steps for very steady beams |
 | [`codec.py`](software/codec.py) | The gap code |
-| [`onoff.py`](software/onoff.py) | On-off keying, for comparison |
+| [`onoff.py`](software/onoff.py), [`runlength.py`](software/runlength.py) | On-off keying, and the stronger run-length code of hard disks, for comparison |
 | [`blocks.py`](software/blocks.py), [`finebit.py`](software/finebit.py) | Blocks and repair |
 | [`receive.py`](software/receive.py) | Finds the flashes in a recording |
 | [`link.py`](software/link.py) | Talks to the Pico ([how](docs/pico-protocol.md)) and runs the link |

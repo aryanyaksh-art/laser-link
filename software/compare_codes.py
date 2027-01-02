@@ -1,4 +1,4 @@
-"""Edge code and gap code against on-off keying and pulse-position modulation (PPM) on the same laser, sensor and recording.
+"""Edge code and gap code against on-off keying, the run-length code of hard disks, and pulse-position modulation (PPM), on the same laser, sensor and recording.
 
 python compare_codes.py --rounds 50 --note "30 cm, no film"
 python compare_codes.py --shortest 10 8 5 4 3 2.4 --rounds 50     flashes shorter than the laser is rated for
@@ -8,6 +8,7 @@ They take turns, so a drifting beam affects both. Results go to a new file in
 ../measurements, with a few raw recordings, so anyone can check them later.
 """
 import argparse
+import itertools
 import json
 import os
 import time
@@ -20,6 +21,7 @@ import edgecode
 import finer
 import onoff
 import ppm
+import runlength
 from link import BURST, EdgeLink, GapLink, NoSignal, gap_pulses
 from receive import find_flashes
 from talk import connect, options
@@ -40,7 +42,7 @@ def interval(good, n, together=1):
 
 def compare(link, rounds, steps, edge_steps=(), ppms=(), keep=3, progress=None, edge_fix=lambda on, off: (on, off)):
     """steps: gap code speeds to test. edge_steps: edge code speeds to test, -1 for 0.1 us (finer.py). ppms: kinds of PPM to test.
-    edge_fix: what the edge code's beam test learned. PPM gets it too."""
+    edge_fix: what the edge code's beam test learned. PPM and the run-length code get it too."""
     def gap(step):
         def send(data, c=codec.get(step)):
             return gap_pulses(c.burst(c.split(b"".join(data))), step), lambda x, rate: c.decode(np.diff(link.fix(*find_flashes(x, rate))) / c.step_us)[0]
@@ -48,6 +50,9 @@ def compare(link, rounds, steps, edge_steps=(), ppms=(), keep=3, progress=None, 
 
     def ook(data):
         return onoff.pulses(onoff.burst(blocks.get().split(b"".join(data)))), lambda x, rate: onoff.decode(x, rate, len(data))
+
+    def run(data):
+        return runlength.pulses(blocks.get().split(b"".join(data))), lambda x, rate: runlength.decode(*edge_fix(*edgecode.find_edges(x, rate)), len(data))
 
     def edge_code(step):
         return edgecode.get(step) if step >= 0 else finer.get(-step)
@@ -65,6 +70,7 @@ def compare(link, rounds, steps, edge_steps=(), ppms=(), keep=3, progress=None, 
 
     # the gap code has its own small blocks. The others share the same ones. -> data bytes per block, blocks per burst, how to send
     ways = {**{f"gap {s * codec.TICK_US:.1f} us": gap(s) for s in steps}, "on-off keying": (blocks.get().payload, EdgeLink.per_burst, ook),
+            "run-length (2,7)": (blocks.get().payload, EdgeLink.per_burst, run),
             **{p.name: position(p) for p in ppms}, **{f"edge {edge_code(s).name}": edge(s, edge_code(s)) for s in edge_steps}}
     tally = {w: dict(sent=0, arrived=0, bits=0, wrong=0, air_us=0.0, lit_us=0.0) for w in ways}
     raw = {}
@@ -106,7 +112,8 @@ def show(tally):
 def save(a, tally, raw, extra, folder=None):
     folder = folder or os.path.join(HERE, "..", "measurements")
     os.makedirs(folder, exist_ok=True)
-    name = os.path.join(folder, time.strftime("%Y-%m-%d_%H%M%S") + ("_demo" if a.demo else ""))
+    start = os.path.join(folder, time.strftime("%Y-%m-%d_%H%M%S") + ("_demo" if a.demo else ""))
+    name = next(n for n in itertools.chain([start], (f"{start}_{i}" for i in itertools.count(2))) if not os.path.exists(n + ".json"))    # two can end in the same second
     with open(name + ".json", "x") as f:
         json.dump(dict(when=time.strftime("%Y-%m-%d %H:%M"), simulated=a.demo or "://" in (a.port or ""), note=a.note, rounds=a.rounds, **extra, results=tally), f, indent=1)
     np.savez_compressed(name + ".npz", **raw)
@@ -114,14 +121,14 @@ def save(a, tally, raw, extra, folder=None):
 
 
 def set_shortest(us):
-    """Nothing is on or off for less than this, in on-off keying and in the edge code"""
+    """Nothing is on or off for less than this, in on-off keying, the run-length code and the edge code"""
     onoff.SLOT_US = edgecode.SHORTEST_US = us
     edgecode.get.cache_clear()
     finer.get.cache_clear()
 
 
 def shorter(beam, a, folder=None):
-    """On-off keying against the edge code, with flashes as short as each of a.shortest. 10 us is what the laser is rated for.
+    """On-off keying and the run-length code against the edge code, with flashes as short as each of a.shortest. 10 us is what the laser is rated for.
     The edge code sends most of its time in the steps, so on-off keying gains more from a laser that can go faster."""
     try:
         for us in a.shortest:
@@ -153,16 +160,17 @@ def main():
     ap = options("Compare the edge code and the gap code with on-off keying and PPM")
     ap.add_argument("--rounds", type=int, default=50, help="bursts sent each way (default 50)")
     ap.add_argument("--note", default="", help="what was set up: distance, film, room light")
-    ap.add_argument("--shortest", nargs="+", type=whole_ticks_us, metavar="US", help="only on-off keying and the edge code, with flashes as short as this, in us. One or more, such as 10 5 3. The laser is rated for 10")
+    ap.add_argument("--shortest", nargs="+", type=whole_ticks_us, metavar="US", help="only on-off keying, the run-length code and the edge code, with flashes as short as this, in us. One or more, such as 10 5 3. The laser is rated for 10")
     a = ap.parse_args()
     edge = connect(a)
     if a.shortest:
         done = list(shorter(edge.beam, a))
-        print(f"\n{'shortest':>8} {'on-off keying':>20} {'best edge code':>20} {'times':>6}")
+        print(f"\n{'shortest':>8} {'on-off keying':>20} {'run-length (2,7)':>20} {'best edge code':>20} {'times on-off':>13} {'times run-length':>17}")
         for us, tally in done:
-            ook, best = tally["on-off keying"], max((t for w, t in tally.items() if w != "on-off keying"), key=lambda t: t["kbps"])
+            ook, run, best = tally["on-off keying"], tally["run-length (2,7)"], max((t for w, t in tally.items() if w.startswith("edge")), key=lambda t: t["kbps"])
+            times = lambda t: best["kbps"] / t["kbps"] if t["kbps"] else float("nan")
             cell = lambda t: f"{t['kbps']:.0f} kbit/s, {t['share']:.0%}"
-            print(f"{us:5g} us {cell(ook):>20} {cell(best):>20} {best['kbps'] / ook['kbps'] if ook['kbps'] else float('nan'):6.1f}")
+            print(f"{us:5g} us {cell(ook):>20} {cell(run):>20} {cell(best):>20} {times(ook):13.1f} {times(run):17.1f}")
         return
     link = GapLink(edge.beam)
     try:

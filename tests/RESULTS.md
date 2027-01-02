@@ -86,18 +86,16 @@ The cost: with 16 repair bytes a blocked beam is survived for about 40 flashes i
 
 **Is 16 fair to on-off keying?** Yes, at the losses compared here. It gives on-off keying its best speed with no flashes lost (89 kbit/s against 84 with 24 bytes) and with 1% lost (98% of blocks arrive, about 87 kbit/s, against 84). With 2% lost it does better with 24 (93% of blocks against 55%, about 79 kbit/s), while the edge code still gets every block through with 16. Each figure is 600 blocks.
 
-**Is plain on-off keying a strong enough opponent?** It is the ordinary way, but not the fastest known code. CDs, DVDs and hard disks use finer bits that never change twice in a row too soon. By arithmetic, not a test, with the same 10 us rule and the same share for repair:
+**Is plain on-off keying a strong enough opponent?** It is the ordinary way, but not the fastest known code. CDs, DVDs and hard disks cut time into finer cells, and keep the light from changing twice too soon. So the comparison now also runs the (2,7) code from hard disks, with the same 10 us rule, blocks and repair (`software/runlength.py`). EFMPlus, the code of DVDs, has the same speed. Simulated, 14 ns of wobble:
 
-| Code | Speed | The edge code at 334.3 is |
+| Code | Speed | The edge code at 334 is |
 |---|---|---|
-| Plain on-off keying | 88.7 kbit/s | 3.8 times as fast |
-| (1,7) code, hard disks | 118 kbit/s | 2.8 times |
-| EFM, CDs | 125 kbit/s | 2.7 times |
-| EFMPlus, DVDs | 133 kbit/s | 2.5 times |
+| Plain on-off keying | 89 kbit/s | 3.8 times as fast |
+| Run-length code (2,7) | 133 kbit/s | 2.5 times as fast |
 
-The edge code belongs to the same family, with much finer steps. At 0.2 us steps no code can pass 416 kbit/s, even without noise or repair. Run `python link/stronger_onoff.py`.
+With 1% of flashes lost, 100% of the run-length code's blocks arrive, and 94% of on-off keying's (120 blocks each). It has not run on the real laser yet. The edge code belongs to the same family, with much finer steps. At 0.2 us steps no code can pass 416 kbit/s, even without noise or repair (`python link/stronger_onoff.py`).
 
-**What if the laser can go faster than 10 us?** In simulation both gain, and on-off keying gains more: 3 times at 5 us and 1.9 times at 2 us. The table is in [what to measure next](../docs/next-measurements.md#shorter-flashes-in-simulation).
+**What if the laser can go faster than 10 us?** In simulation all gain, and the edge code the least. It is 3 times as fast as on-off keying at 5 us and 1.9 times at 2 us, and 2 and 1.3 times as fast as the run-length code. The table is in [what to measure next](../docs/next-measurements.md#shorter-flashes-in-simulation).
 
 The same comparison on the emulated Pico (`software/compare_codes.py`, 60 ns wobble):
 
@@ -260,7 +258,7 @@ The Pico now records the sensor pin up to 25 million times a second, and the lap
 |---|---|---|
 | 0.4 us | 205 fJ | 148 fJ |
 | 0.6 us | 132 fJ | 77 fJ |
-| 0.8 us | 132 fJ | 59 fJ |
+| 0.8 us | 121 fJ | 59 fJ |
 | 1.0 us | 121 fJ | 50 fJ |
 
 These use 200 blocks per point (`link/with_repair.py`), so they differ a little from the table above.
@@ -396,11 +394,12 @@ Follow the [build guide](../docs/build-guide.md). It has pictures and a check fo
 ## Run the simulations again
 
 - Edge code: in `software/`, run `python test_edgecode.py`. In `link/`, run `python edge_limits.py`, `python edge_blocked.py`, `python repair_amount.py` and `python edge_wrong.py` (one to two minutes each)
-- Easiest: open `tests/check_our_results.ipynb` in Google Colab and choose Run all. It holds all the code it needs, runs the tests, and compares its numbers with ours. Run from an empty folder on 2026-12-30, 21 of 21 matched. It has not been run on Colab itself yet. After changing the code, rebuild it with `python tests/make_notebook.py`
+- Easiest: open `tests/check_our_results.ipynb` in Google Colab and choose Run all. It holds all the code it needs, runs the tests, and compares its numbers with ours. Run from an empty folder on 2027-01-02, 21 of 21 matched. It has not been run on Colab itself yet. After changing the code, rebuild it with `python tests/make_notebook.py`
 - Emulator: in `emulator/`, run `npm install`, download the v1.22.0 Pico firmware (.uf2) from micropython.org, then `npx tsx run.ts <firmware.uf2> ../../software/pico/laser_link.py test_edge.py`
 - Browser page: `python web/test_web.py` and `node web/test_page.mjs`. For emulated Picos, start `two.ts` in `emulator/` with `--ppm=60 --jitter=30 --drop=0.02`, wait until both say ready, then add `--emulated`. For every setting use `--jitter=4` and `--emulated=fine`. For `auto` use `--jitter=4` or `150` and `--emulated=auto`. For a blocked beam use `--drop=1` and `--emulated=blocked`
 - Circuit: in `circuit/`, run `npm install`, then `node circuit.mjs driver` (or `power`, `light`, `laser`, `cap`, `wire`)
 - Repair code: in `software/`, run `python test_codec.py`
+- Both pages at random, as long as you like: in `software/`, run `python stress_pages.py --minutes 10`
 - Parts checker: in `software/`, run `python test_check_parts.py`
 - Receiver, on-off keying, false flashes and blocked beams: in `software/`, run `python test_link.py`
 - All patterns, no hardware: in `software/`, run `python compare_codes.py --demo`
