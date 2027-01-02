@@ -45,7 +45,7 @@ class Tab {
     t.id = (await call("Target.attachToTarget", {targetId, flatten: true})).sessionId;
     await t.call("Runtime.enable"); await t.call("Page.enable");
     await t.call("Emulation.setDeviceMetricsOverride", {width: 1100, height: 700, deviceScaleFactor: 2, mobile: false});
-    await t.call("Page.addScriptToEvaluateOnNewDocument", {source: before || `(${webSerial})(${JSON.stringify(link.url + wire)})`});
+    await t.call("Page.addScriptToEvaluateOnNewDocument", {source: before || `(${webSerial})(${JSON.stringify(link.url + wire)}, ${emulated ? 20 : 1})`});
     await t.call("Page.navigate", {url: pathToFileURL(PAGE).href});
     await t.until("document.readyState === 'complete' && $('message').textContent", x => x);
     return t;

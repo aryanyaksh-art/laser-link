@@ -285,6 +285,22 @@ With the improved decoder, 98% or more of blocks arrive in every one of these te
 
 The straight-line fix is now in the laptop app (`software/link.py`). It learns from 12 known bursts at the start, and is only used if it helps on bursts it has not seen. With a simulated laser that switches on up to 0.4 us late, it brings the wobble back to 31 ns, where the laser's own wobble is 30 ns.
 
+## The browser page
+
+[`web/`](../web) sends and listens from a browser. Checked on 2027-01-02, **not yet on the real Picos**.
+
+| Test | Result |
+|---|---|
+| Same bursts as the Python, flash for flash (`web/test_web.py`) | Pass. 264 of 264, at all three settings |
+| Same answer as the Python on damaged bursts: flashes lost, blocked, false, or cut off at the ends | Pass. 150 of 150, also when part or all of a burst could not be read |
+| Same messages heard as the Python, with 0, 2 and 5% of flashes lost and two clocks that disagree | Pass. 15 of 15 runs |
+| Typed text to shown text in two Chrome windows, with stand-in Picos (`web/test_page.mjs`) | Pass. Also with 5% of flashes lost, a card in the beam, and a Pico pulled out |
+| The same with two emulated Picos running the real Pico program, 2% of flashes lost, 30 ns of wobble | Pass. 5 short messages and one of 1,000 characters |
+| The same with every flash blocked | Pass. Nothing was shown |
+
+- **Speed:** a 1,000-character message takes 0.32 s of light at the safe setting. Working it out took the page's code 0.24 to 0.41 s on a busy laptop, and the Python 3.9 s. It runs in the background, so a slow burst does not hold up the cable.
+- The stand-in and emulated Picos replace the browser's USB connection too. The browser's own list of Picos has not been tried.
+
 ## Problems found and fixed
 
 1. Python alone is too slow to feed the laser (about 60 us per flash, and 20 to 83 us is needed). The code now uses the Pico's DMA hardware.
@@ -342,6 +358,7 @@ Follow the [build guide](../docs/build-guide.md). It has pictures and a check fo
 - Edge code: in `software/`, run `python test_edgecode.py`. In `link/`, run `python edge_limits.py`, `python edge_blocked.py`, `python repair_amount.py` and `python edge_wrong.py` (one to two minutes each)
 - Easiest: open `tests/check_our_results.ipynb` in Google Colab and choose Run all. It holds all the code it needs, runs the tests, and compares its numbers with ours. Run from an empty folder on 2026-12-30, 21 of 21 matched. It has not been run on Colab itself yet. After changing the code, rebuild it with `python tests/make_notebook.py`
 - Emulator: in `emulator/`, run `npm install`, download the v1.22.0 Pico firmware (.uf2) from micropython.org, then `npx tsx run.ts <firmware.uf2> ../../software/pico/laser_link.py test_edge.py`
+- Browser page: `python web/test_web.py` and `node web/test_page.mjs`. For emulated Picos, start `two.ts` in `emulator/` with `--ppm=60 --jitter=30 --drop=0.02`, wait until both say ready, then add `--emulated`. For a blocked beam use `--drop=1` and `--emulated=blocked`
 - Circuit: in `circuit/`, run `npm install`, then `node circuit.mjs driver` (or `power`, `light`, `laser`, `cap`)
 - Repair code: in `software/`, run `python test_codec.py`
 - Parts checker: in `software/`, run `python test_check_parts.py`

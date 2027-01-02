@@ -11,6 +11,7 @@ A laser data link, built for about $150, that carries data in the timing of its 
 | [40](#day-40-wed-2026-12-30) | Edge code up to 288 kbit/s in simulation |
 | [41](#day-41-thu-2026-12-31) | **First message by laser, and 334 kbit/s measured** |
 | [42](#day-42-fri-2027-01-01) | **Blocking the beam stops the message** |
+| [43](#day-43-sat-2027-01-02) | A browser page that sends and listens |
 
 Speeds include repair data unless it says otherwise, and count laser time only. Everything before Day 41 is simulated. Full numbers are in [the test results](tests/RESULTS.md).
 
@@ -104,3 +105,11 @@ One more message failed just as the card was coming out. So the message travels 
 - Started on two Picos: one sends, one receives, each on its own laptop.
 
 **Next:** build the sender on its own breadboard, then repeat the comparison further apart.
+
+## Day 43: Sat 2027-01-02
+
+**A page that works on any computer with Chrome, Edge or Firefox**
+- Plug in a Pico, open [the page](web), and press Send or Listen. Nothing to install, and no internet needed.
+- It makes the same bursts as the Python, and reads 150 damaged ones the same way. Typed messages went from one browser window to another through two emulated Picos with 2% of flashes lost. [Details](tests/RESULTS.md#the-browser-page).
+- Not yet run on the real Picos.
+- Looked into the Pico carrying the page itself, as a USB drive. That needs specially built firmware and wipes the Pico, so the page stays a folder.
