@@ -1,6 +1,6 @@
 """What if the laser may flash faster than its 50 kHz rating? Simulated.
 
-On-off keying and the edge code, with nothing on or off for less than each time. 14 ns of wobble, no flashes lost, 20 bursts of 3 blocks each.
+On-off keying, the run-length code of hard disks and the edge code, with nothing on or off for less than each time. 14 ns of wobble, no flashes lost, 20 bursts of 3 blocks each.
 Two lasers: one that follows at once, and one that takes time to switch (time constant 2 us). Which is closer to ours has not been measured.
 Run: python tests/link/shorter_flashes.py (about 5 minutes) -> shorter_flashes.json
 """
@@ -27,5 +27,5 @@ with open(os.path.join(HERE, "shorter_flashes.json"), "w") as f:
 for laser, rows in out.items():
     print(f"\nA laser that {laser}" if laser.startswith("follows") else f"\nA laser with a {laser}")
     for us, t in rows.items():
-        plain, best = t["on-off keying"]["kbps"], max(x["kbps"] for way, x in t.items() if way.startswith("edge"))
-        print(f"   {us:4} us: on-off keying {plain:4.0f} kbit/s, edge code {best:4.0f}, {best / plain:.1f} times")
+        plain, run, best = t["on-off keying"]["kbps"], t["run-length (2,7)"]["kbps"], max(x["kbps"] for way, x in t.items() if way.startswith("edge"))
+        print(f"   {us:4} us: on-off keying {plain:4.0f} kbit/s, run-length {run:4.0f}, edge code {best:4.0f}: {best / plain:.1f} and {best / max(run, 1):.1f} times")

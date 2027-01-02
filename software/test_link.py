@@ -9,7 +9,9 @@ import numpy as np
 
 import blocks
 import codec
+import edgecode
 import onoff
+import runlength
 from link import START_US, recording, BURST, Demo, GapLink, NoSignal, Pico, gap_pulses
 from receive import find_flashes
 
@@ -68,6 +70,24 @@ def test_on_off_keying():
         bits = onoff.burst(blocks.get().split(b"".join(data)))
         got = onoff.decode(*beam.record(onoff.pulses(bits)), 3)
         assert [got[i][1] for i in range(3)] == data
+
+
+def test_run_length_code():
+    """The (2,7) code: nothing on or off for less than 10 us, 1.5 times as fast as on-off keying, and it stands up to the same trouble.
+    It is there to be a strong opponent, so it must not get weaker without notice"""
+    b = blocks.get()
+    for least, kw in ((1, dict(noise=0.1)), (1, dict(wobble=0.3)), (1, dict(slow=(2, 2, 0.5))), (0.97, dict(drop=0.01)), (0.97, dict(false=1))):
+        beam, arrived = Demo(**{"drop": 0, "seed": 2, **kw}), 0
+        for _ in range(20):
+            data = [os.urandom(b.payload) for _ in range(3)]
+            pulses = np.array(runlength.pulses(b.split(b"".join(data))))
+            assert pulses[:, 0].min() >= 50 and (pulses[:, 1] - pulses[:, 0])[:-1].min() >= 50
+            assert abs(3 * b.payload * 8 / (pulses[:-1, 1].sum() + pulses[-1, 0]) / 0.2 * 1000 - 132.7) < 0.2
+            got = runlength.decode(*edgecode.find_edges(*beam.record(pulses.tolist())), 3)
+            assert all(d == data[i] for i, (_, d) in got.items()), "wrong data"
+            arrived += len(got)
+        assert arrived / 60 >= least, (kw, arrived)
+    assert runlength.decode(np.arange(30) * 20.0, np.arange(30) * 20.0 + 10, 3) == {} == runlength.decode([], [], 3)
 
 
 def test_on_off_zeros_at_the_end():

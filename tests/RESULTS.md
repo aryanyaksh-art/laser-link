@@ -86,18 +86,16 @@ The cost: with 16 repair bytes a blocked beam is survived for about 40 flashes i
 
 **Is 16 fair to on-off keying?** Yes, at the losses compared here. It gives on-off keying its best speed with no flashes lost (89 kbit/s against 84 with 24 bytes) and with 1% lost (98% of blocks arrive, about 87 kbit/s, against 84). With 2% lost it does better with 24 (93% of blocks against 55%, about 79 kbit/s), while the edge code still gets every block through with 16. Each figure is 600 blocks.
 
-**Is plain on-off keying a strong enough opponent?** It is the ordinary way, but not the fastest known code. CDs, DVDs and hard disks use finer bits that never change twice in a row too soon. By arithmetic, not a test, with the same 10 us rule and the same share for repair:
+**Is plain on-off keying a strong enough opponent?** It is the ordinary way, but not the fastest known code. CDs, DVDs and hard disks cut time into finer cells, and keep the light from changing twice too soon. So the comparison now also runs the (2,7) code from hard disks, with the same 10 us rule, blocks and repair (`software/runlength.py`). EFMPlus, the code of DVDs, has the same speed. Simulated, 14 ns of wobble:
 
-| Code | Speed | The edge code at 334.3 is |
+| Code | Speed | The edge code at 334 is |
 |---|---|---|
-| Plain on-off keying | 88.7 kbit/s | 3.8 times as fast |
-| (1,7) code, hard disks | 118 kbit/s | 2.8 times |
-| EFM, CDs | 125 kbit/s | 2.7 times |
-| EFMPlus, DVDs | 133 kbit/s | 2.5 times |
+| Plain on-off keying | 89 kbit/s | 3.8 times as fast |
+| Run-length code (2,7) | 133 kbit/s | 2.5 times as fast |
 
-The edge code belongs to the same family, with much finer steps. At 0.2 us steps no code can pass 416 kbit/s, even without noise or repair. Run `python link/stronger_onoff.py`.
+With 1% of flashes lost, 100% of the run-length code's blocks arrive, and 94% of on-off keying's (120 blocks each). It has not run on the real laser yet. The edge code belongs to the same family, with much finer steps. At 0.2 us steps no code can pass 416 kbit/s, even without noise or repair (`python link/stronger_onoff.py`).
 
-**What if the laser can go faster than 10 us?** In simulation both gain, and on-off keying gains more: 3 times at 5 us and 1.9 times at 2 us. The table is in [what to measure next](../docs/next-measurements.md#shorter-flashes-in-simulation).
+**What if the laser can go faster than 10 us?** In simulation all gain, and the edge code the least. It is 3 times as fast as on-off keying at 5 us and 1.9 times at 2 us, and 2 and 1.3 times as fast as the run-length code. The table is in [what to measure next](../docs/next-measurements.md#shorter-flashes-in-simulation).
 
 The same comparison on the emulated Pico (`software/compare_codes.py`, 60 ns wobble):
 
