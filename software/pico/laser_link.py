@@ -218,8 +218,8 @@ class Link:
         rate: samples per second. -> bytes, 8 samples each"""
         n = microseconds * (rate // 1000) // 32000 + 1
         buf = self.samples
-        if n > len(buf) or count > len(self.words):
-            raise ValueError("burst too long")
+        if n > len(buf) or not 0 < count <= len(self.words):
+            raise ValueError("burst too long, or empty")
         rec = rp2.StateMachine(5, _rec, freq=rate, in_base=self.rx_pin)
         d = self.rx_dma
         # treq 13 = PIO1 state machine 1 receive
@@ -243,8 +243,8 @@ class Link:
     def transmit(self, pulses):
         """Send pulse words (bytes, 4 for each flash). Returns once they are on their way, so the next burst
         can be loaded while this one is in the air. End each burst with a long dark time to keep them apart."""
-        if len(pulses) > 4 * 800:
-            raise ValueError("burst too long")
+        if not 0 < len(pulses) <= 4 * 800:
+            raise ValueError("burst too long, or empty")
         self.turn ^= 1
         buf = self.out[self.turn]
         buf[:len(pulses)] = pulses

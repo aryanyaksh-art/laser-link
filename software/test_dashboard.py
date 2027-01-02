@@ -223,7 +223,7 @@ def test_real_connection():
                 raise OSError("ClearCommError failed")
             return len(self.out)
         def write(self, line):
-            self.out += {b"?": b"READY\r\n", b"V": b"V321\r\n"}[line.strip()]
+            self.out += b"".join({b"?": b"READY\r\n", b"V": b"V321\r\n"}[w] for w in line.split())
         def read(self, n):
             got, self.out = self.out[:n], self.out[n:]
             return got
@@ -246,7 +246,7 @@ def test_real_connection():
             sys.modules["serial"] = real
         else:
             del sys.modules["serial"]
-    assert cable.closed == 4                        # each connection opens it twice: a check, then the link
+    assert cable.closed == 2                        # once when it was pulled out, and once at the end
 
 
 def test_problem_is_explained():

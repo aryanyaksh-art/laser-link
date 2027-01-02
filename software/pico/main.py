@@ -35,6 +35,16 @@ typed = select.poll()
 typed.register(sys.stdin, select.POLLIN)
 
 
+def read():
+    """The next line from the laptop"""
+    try:
+        line = sys.stdin.readline().strip()
+    except (UnicodeError, MemoryError):
+        return ""
+    # a program that was stopped while it was sending leaves half a command. The next one always asks "?" first
+    return "?" if line[-1:] == "?" else line
+
+
 def millivolts():
     return sum(meter.read_u16() for _ in range(200)) * 3300 // (200 * 65535)
 
@@ -68,14 +78,14 @@ def listen():
             told = now
     link.deaf()
     print("L")
-    return sys.stdin.readline().strip()
+    return read()
 
 
 gc.collect()
 print("READY")
 line = ""
 while True:
-    line = line or sys.stdin.readline().strip()
+    line = line or read()
     if line == "L":
         line = listen()
         continue
@@ -99,6 +109,8 @@ while True:
         try:
             gc.collect()
             count = (len(line) - 11) // 8
+            if count < 1 or len(line) % 8 != 3:     # a count below 1 would send the Pico's whole memory as flashes
+                raise ValueError("part of the burst is missing")
             if count > len(link.words):
                 raise ValueError("burst too long")
             for i in range(count):

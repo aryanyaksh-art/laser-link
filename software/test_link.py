@@ -2,6 +2,8 @@
 import base64
 import os
 import random
+import sys
+import types
 
 import numpy as np
 
@@ -144,6 +146,76 @@ def test_lost_usb_data():
     except OSError:
         return
     raise AssertionError("a short recording was accepted")
+
+
+class Cable:
+    """A serial port with a Pico on it that runs main.py, or not"""
+    timeout = 0.1
+
+    def __init__(self, typed=b"", left=b"", running=True, saved=True, answers=True):
+        self.typed, self.out = typed, left              # half a command on the Pico, half an answer on its way
+        self.running, self.saved, self.answers, self.ran, self.closed = running, saved, answers, [], False
+
+    def write(self, data):
+        for c in data.replace(b"\r\n", b"\n"):
+            c = bytes([c])
+            if not self.answers:
+                pass
+            elif c == b"\x03":
+                self.running, self.typed, self.out = False, b"", self.out + b"\r\n>>> "
+            elif c == b"\x04" and not self.running:
+                self.out += b"\r\nMPY: soft reboot\r\n" + (b"READY\r\n" if self.saved else b">>> ")
+                self.running, self.typed = self.saved, b""
+            elif c != b"\n":
+                self.typed += c
+            else:
+                line, self.typed = self.typed.strip(), b""
+                if not self.running:
+                    self.out += b"\r\n>>> "
+                elif line == b"?":
+                    self.out += b"READY\r\n"
+                elif line == b"V":
+                    self.out += b"V1234\r\n"
+                elif line:                              # a burst with part of it missing
+                    self.ran.append(line)
+                    self.out += b"R" + b"A" * 9000 + b"\r\n"
+
+    @property
+    def in_waiting(self):
+        return len(self.out)
+
+    def read(self, n):
+        some, self.out = self.out[:n], self.out[n:]
+        return some
+
+    def close(self):
+        self.closed = True
+
+
+def test_wakes_a_pico_left_in_the_middle_of_something():
+    """A killed program, Thonny, or a stopped main.py must not need the cable pulled out"""
+    real, patience = sys.modules.get("serial"), Pico.PATIENCE
+    Pico.PATIENCE = 0.3
+    def connect(**kw):
+        cable = Cable(**kw)
+        sys.modules["serial"] = types.SimpleNamespace(serial_for_url=lambda *a, **k: cable)
+        return Pico("COM3"), cable
+    try:
+        for kw in ({}, {"typed": b"S007d004da8004c002f00"}, {"typed": b"S00"}, {"left": b"AAAA"}, {"left": b"A" * 30000},
+                   {"typed": b"S007d0", "left": b"AAAA"}, {"running": False}, {"typed": b"import o", "running": False}):
+            pico, cable = connect(**kw)
+            assert pico.volts() == 1.234 and not cable.out, kw
+            assert cable.timeout == Cable.timeout       # put back
+        for kw in ({"running": False, "saved": False}, {"answers": False}):
+            cable = None
+            try:
+                connect(**kw)
+                raise AssertionError("connected to nothing")
+            except OSError as e:
+                assert "main.py" in str(e)
+    finally:
+        Pico.PATIENCE = patience
+        sys.modules.pop("serial") if real is None else sys.modules.update(serial=real)
 
 
 if __name__ == "__main__":
