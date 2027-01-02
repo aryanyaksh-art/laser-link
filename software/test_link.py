@@ -92,7 +92,10 @@ def test_messages_arrive():
         link = GapLink(Demo(seed=4, **kw)).tune()
         for size in (0, 1, 36, 37, 700):
             m = os.urandom(size)
-            assert link.send(m)[0] == m, (kw, size)
+            got = link.send(m)[0]
+            if got is None:                                 # at 1 us of wobble about 1 in 750 does not arrive, and says so. Twice in a row would be wrong
+                got = link.send(m)[0]
+            assert got == m, (kw, size)
     try:
         GapLink(Demo(drop=1)).tune()
         raise AssertionError("a dead beam was not noticed")

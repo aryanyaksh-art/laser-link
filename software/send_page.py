@@ -4,7 +4,7 @@ runs listen_page.py.
 python send_page.py          opens the page. The Pico can be unplugged and plugged back in at any time
 python send_page.py --demo   no hardware: simulated light to  python listen_page.py --demo  on the same computer
 
-Nothing comes back over the light, so this page never knows what arrived. It sends everything 3 times.
+Nothing comes back over the light, so this page never knows what arrived. After each message it sends twice as many spare parts (spare.py), which fill any holes.
 "Send again" repeats the last one: a receiver that already has it takes no notice, and one that missed a part gets it.
 Pictures are made smaller first, and cut up so that the other page can show every part as it arrives. Files go as they are.
 """
@@ -84,7 +84,7 @@ class SendPage(station.Station):
         message, kind, jpeg, shown = item
         self.tell(state="sending", text="", n=self.now["n"] + 1, **{**self.blank(), "kind": kind, "picture": jpeg and self.put(jpeg), **shown})
         st = self.sender.send(message, self.setting, self.rounds, again, lambda share: self.tell(share=share), kind,
-                              lambda: self.enough or self.stopped, self.slow)
+                              lambda: self.enough or self.stopped or not self.watched(), self.slow)
         self.tell(state="cut" if self.enough else "sent", busy=False,
                   stats={"flashes": st["flashes"], "air": st["air_us"] / 1000, "rounds": self.rounds, "seconds": st["seconds"]})
 
@@ -111,7 +111,7 @@ class SendPage(station.Station):
 def main():
     ap = station.options("Type a message, or drop a picture or file, and the laser sends it", 8767)
     ap.add_argument("--setting", choices=SETTINGS, default="safe", help="the faster ones need a steady beam (default safe)")
-    ap.add_argument("--rounds", type=int, default=ROUNDS, help=f"times to send each message (default {ROUNDS})")
+    ap.add_argument("--rounds", type=int, default=ROUNDS, help=f"light for each message, in times what it takes to send it once. The rest is spare parts (default {ROUNDS})")
     ap.add_argument("--slow", type=float, default=1, help="0.1 takes ten times as long, to watch a picture arrive or film it (0.02 at least)")
     a = ap.parse_args()
     station.run(SendPage(station.DemoSender if a.demo else station.Finder(a.port), a.demo, a.setting, max(1, a.rounds), min(1, max(0.02, a.slow))), a, "send_page")

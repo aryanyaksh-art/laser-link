@@ -179,7 +179,7 @@ def test_wrong_pieces_never_make_a_message():
     head = (5).to_bytes(2, "big") + (2).to_bytes(2, "big") + bytes(4)
     ear._block(0, False, head + b"abc")
     ear._block(1, True, head + b"def")                                      # the check of the whole does not match
-    ear._block(7, False, head + b"x")                                       # a number that cannot be
+    ear._block(2 + 170, False, head + b"x")                                       # a number that cannot be
     assert not ear.open and not ear.done
 
 
@@ -244,6 +244,44 @@ def test_the_training_says_what_comes():
     ear.take("runs", air.runs())
     ear.take("quiet")
     assert got == [bytes(4000)], ear.stats
+
+
+def test_a_third_of_the_bursts_lost():
+    """Spare parts bring back what is missing, whichever bursts it was in. Repeats could not: a part would be lost all 3 times"""
+    r = np.random.default_rng(13)
+    for setting, size in (("safe", 9000), ("quick", 9001), ("fastest", 9002)):
+        m, air = bytes(size - 500) + r.bytes(400) + bytes(100), ow.Air(13, ppm=40, wobble=STEADY.get(setting, 0.02))
+        plan = ow.bursts(m, 1, setting)
+        sent = [b for b in plan if b[0] == "message"]
+        assert len(plan) == ow.count(size, setting)
+        keep = r.permutation(len(sent)) >= len(sent) // 3
+        keep[-len(sent) // 3] = False
+        air.send([b for b in plan if b[0] != "message"] + [b for b, k in zip(sent, keep) if k])
+        got, ear = hear(air.runs())
+        assert got == [m] and ear.share == 1, (setting, size)
+
+
+def test_a_bump_does_not_lose_the_message():
+    """For a moment nothing can be read, far longer than PATIENCE. What comes after is still read"""
+    r = np.random.default_rng(14)
+    for setting in ("fast", "fastest"):
+        m, air = r.bytes(9000), ow.Air(14, ppm=40, wobble=STEADY.get(setting, 0.02))
+        plan = ow.bursts(m, 1, setting)
+        for i in range(ow.TRAINING + 2, ow.TRAINING + 2 + 12):
+            plan[i] = "bump", [(int(on), int(on + off)) for on, off in zip(r.integers(50, 120, 200), r.integers(50, 120, 200))], 0
+        air.send(plan, 1000)
+        assert hear(air.runs())[0] == [m], setting
+
+
+def test_listening_from_the_middle():
+    """A slow laser can only be understood after training, so a long message is trained for again and again"""
+    usual, ow.AFRESH = ow.AFRESH, 40
+    m = np.random.default_rng(15).bytes(12000)
+    plan, air = ow.bursts(m, 1, "fast"), ow.Air(15, ppm=40, wobble=0.014, slow=(5, 4, 0.4))
+    assert len(plan) == ow.count(len(m), "fast") and sum(b[0] == "training" for b in plan) > ow.TRAINING
+    air.send(plan[ow.TRAINING + 10:])
+    ow.AFRESH = usual
+    assert hear(air.runs())[0] == [m]
 
 
 def test_speed_is_counted_honestly():

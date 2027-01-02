@@ -2,7 +2,8 @@
 
 The laser needs 20 us from one flash to the next, so a frame is 20 us plus the room to move in. With fine positions this is
 far faster than the textbook kind with positions 10 us apart. It uses the same blocks, repair, recording and timing fix as the
-edge code. It is also told when the burst starts, which the edge code has to find out by itself.
+edge code. It is also told when the burst starts, which the edge code has to find out by itself. With steps of 0.2 us or finer
+the edge code has one more repair code, for the last bit of each step (finebit.py), which PPM has not.
 """
 import numpy as np
 
@@ -14,7 +15,7 @@ FLASH, SPACE = 50, 100                  # ticks of 0.2 us: 10 us of light, and 2
 
 class PPM:
     def __init__(self, bits=5, step=1):
-        """step: ticks between positions"""
+        """step: ticks between positions. Halves and quarters are allowed, as in finer.py"""
         self.bits, self.step, self.places = bits, step, 1 << bits
         self.frame = SPACE + (self.places - 1) * step
         self.name = f"{self.places}-PPM {step * codec.TICK_US:.1f} us"
@@ -30,7 +31,7 @@ class PPM:
 
     @staticmethod
     def pulses(starts):
-        return [(FLASH, int(p)) for p in np.append(np.diff(starts), SPACE)]
+        return [(FLASH, p) for p in np.append(np.diff(starts), SPACE).tolist()]
 
     def decode(self, on, off, starts, count):
         """on, off: edge times in us. starts: what was sent, used only to learn when the burst started.

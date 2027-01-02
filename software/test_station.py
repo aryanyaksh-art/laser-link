@@ -125,7 +125,7 @@ def test_send_again_repairs_but_never_repeats():
     with Both() as b:
         text = "part of this gets lost. " * 60
         each = len(bursts(text.encode(), 1, "safe", 1))
-        b.mouth.block = lambda n: n % each == 1         # the same burst each of the 3 times
+        b.mouth.block = lambda n: n == 1 or n > each    # the first burst, and every spare part
         b.send(text)
         bad = b.screen.wait(lambda s: s["state"] == "failed")
         assert None in bad["parts"] and all(p in text for p in bad["parts"] if p) and bad["parts"] != [text]
@@ -325,7 +325,7 @@ def test_a_picture_fills_in():
         got = lambda: np.asarray(Image.open(io.BytesIO(b.screen.ask("/picture", "GET")[1])).convert("RGB")).astype(int)
         assert b.screen.ask("/picture", "GET")[0] == b.screen.ask("/save", "GET")[0] == 404
         n = oneway.count(len(picture.pack(photo(), oneway.room("safe"))), "safe", 1)
-        b.mouth.block = lambda i: (i - 1) % n % 4 == 1  # a quarter of it never gets through: the same bursts each time
+        b.mouth.block = lambda i: (i - 1) % 4 == 1 or i > n     # a quarter of it never gets through, and no spare parts
         assert attach(b.typing, "holiday.png", photo()) == (204, "")
         b.typing.wait(lambda s: s["state"] == "sending" and s["picture"] and s["kind"] == "picture")
         some = b.screen.wait(lambda s: s["state"] == "failed")
@@ -345,6 +345,36 @@ def test_a_picture_fills_in():
         b.send("words again")                           # and the picture goes away
         now = b.screen.wait(lambda s: s["parts"] == ["words again"])
         assert now["picture"] is None and not now["whole"] and now["kind"] == "text"
+
+
+def test_half_a_picture_never_passes_for_a_whole_one():
+    """One picture arrives, the next one only in part. After aiming, the page shows the first one again, as it was"""
+    with Both() as b:
+        got = lambda: b.screen.ask("/picture", "GET")[1]
+        attach(b.typing, "one.png", photo())
+        b.screen.wait(lambda s: s["state"] == "arrived")
+        b.typing.wait(lambda s: s["state"] == "sent" and not s["busy"])
+        whole = got()
+        start = b.mouth.bursts
+        b.mouth.block = lambda i: i > start + 12
+        attach(b.typing, "two.png", photo(640, 480))
+        b.screen.wait(lambda s: s["state"] == "failed" and s["picture"])
+        assert got() != whole
+        b.typing.wait(lambda s: s["state"] == "sent" and not s["busy"])
+        b.typing.ask("/laser/on")
+        b.screen.wait(lambda s: s["state"] == "aiming")
+        b.typing.ask("/laser/off")
+        b.screen.wait(lambda s: s["state"] == "arrived" and s["whole"])
+        assert got() == whole == b.screen.ask("/save", "GET")[1]
+
+
+def test_closing_the_page_stops_the_light():
+    with Both() as b:
+        attach(b.typing, "a.bin", os.urandom(60000))
+        b.typing.wait(lambda s: s["state"] == "sending" and s["share"] > 0.02)
+        b.typing.close()
+        until(lambda: b.mouth.closed)
+        assert b.mouth.bursts < 0.7 * oneway.count(60000)
 
 
 def test_files_arrive_exactly():
