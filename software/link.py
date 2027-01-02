@@ -320,7 +320,9 @@ class GapLink:
         self.fix.learn(runs)
         if runs:
             off = np.concatenate([np.diff(self.fix(a, w)) - g for a, w, g in runs])
-            self.wobble_ns = float(np.sqrt(np.mean(off ** 2) / 2) * 1000)       # two flashes make a gap
+            # of the starts only, and two of them make a gap. Near 0 on one Pico: it sends and records by the same clock, so a
+            # steady start always lands on the same sample
+            self.wobble_ns = float(np.sqrt(np.mean(off ** 2) / 2) * 1000)
 
     def tune(self):
         """Test the beam and choose the fastest step that works well."""
