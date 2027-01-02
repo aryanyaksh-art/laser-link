@@ -4,7 +4,7 @@ One page that sends or receives messages, pictures and files with a Laser Link P
 
 <p align="center"><img src="../docs/images/web-page.png" alt="Two browser windows. One sent HELLO EARTH, the other shows HELLO EARTH, arrived by light" width="100%"></p>
 
-**Checked with emulated and stand-in Picos. Not yet run on the real ones.** The picture is from a stand-in run.
+**Checked with emulated and stand-in Picos. Not yet run on the real ones: [try it, step by step](try-it.md).** The picture is from a stand-in run.
 
 ## Use it on a new computer
 
@@ -26,12 +26,12 @@ One page that sends or receives messages, pictures and files with a Laser Link P
 |---|---|
 | `Some of this page is missing` | The page was opened from inside the zip. Extract the whole folder first |
 | `This browser can't reach the Pico` | Use Chrome, Edge or Firefox on a computer, and open `index.html` from the folder or from an `https://` address |
-| No Pico in the list | Another USB cable. Some only charge |
+| No Pico in the list | Another USB cable. Some only charge. A new Pico only shows up once it has [MicroPython](../docs/build-guide.md#set-up-once) |
 | `Another program or tab is using this Pico` | Close Thonny, the Python pages, or the other tab |
 | `This computer has more than one Pico` | After a replug the browser can't tell them apart. Press **Choose the Pico** |
 | The laser does not turn on | This page may have the listening Pico. Press **Blink** to check, and **Change** to pick again |
-| `This Pico has old Laser Link files` or `no Laser Link program` | Copy `laser_link.py` and `main.py` to it, as in the [build guide](../docs/build-guide.md#set-up-once) |
-| `too old for this speed setting` | `faster`, `fastest` and `auto` need the newest two files on the Pico. Copy them, or take `?setting=` out of the address |
+| `This Pico has old Laser Link files` or `no Laser Link program` | On a computer with Python, run `python put_program.py` in the `software` folder, with the Pico plugged in. It puts the newest files on it. Then press **Choose the Pico**. A new Pico needs [MicroPython](../docs/build-guide.md#set-up-once) first |
+| `too old for this speed setting` | `faster`, `fastest` and `auto` need the newest two files on the Pico. Run `python put_program.py`, or take `?setting=` out of the address |
 | `Unplugged` | Plug it back in. The page carries on by itself. Your words are still there, and so is what had arrived |
 | Dots in the message, dark parts in a picture, dark squares for a file, or nothing arrives | Something was in the beam. Press **Send again**: only the missing parts are filled in |
 | `Too big` | A file can be up to 1 MB. Pictures of any size are made to fit |
