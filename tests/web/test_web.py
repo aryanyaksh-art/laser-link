@@ -60,7 +60,7 @@ def test_sends_the_same_pulses(setting):
             assert [g[:2] for g in got] == [[k, [list(x) for x in p]] for k, p, _ in plan] and many == len(plan), (setting, size)
             assert np.allclose([g[2] for g in got], [us for *_, us in plan], rtol=1e-12)
             n += len(plan)
-            assert size < 90000 or setting == "safe" or sum(b[0] == "training" for b in plan) > ow.TRAINING
+            assert size < 90000 or setting in ("safe", ow.AUTO) or sum(b[0] == "training" for b in plan) > ow.TRAINING
     return f"{n} bursts identical"
 
 
@@ -119,10 +119,8 @@ def same_numbers():
         assert np.allclose(page().ask("edges", runs=runs), (on, off), atol=1e-6)
         flicker = np.insert(runs, 9, [runs[9] & 0x8000 | 15, ~runs[9] & 0x8000 | 20])
         assert np.allclose(page().ask("edges", runs=flicker), ow.edges(flicker), atol=1e-6)
-        assert np.allclose(page().ask("ratio", on=on, off=off, step=1.0), ow.clock_ratio(on, off, 1.0), atol=1e-9)
-        for before in (6e-5, -1e-4):                                        # one that is near, and one that is not
-            for step in (0.2, 1.0):
-                assert np.allclose(page().ask("ratio", on=on, off=off, step=step, before=before), ow.clock_ratio(on, off, step, before), atol=1e-9)
+        for step in (0.05, 0.2, 1.0):
+            assert np.allclose(page().ask("ratio", on=on, off=off, step=step), ow.clock_ratio(on, off, step), atol=1e-9)
     ear = ow.Listener(lambda *a: None)
     air = ow.Air(30, wobble=0.03, slow=(3, 2, 0.4))
     air.send(ow.bursts(b"x", 1, "fast", 1)[:ow.TRAINING])
@@ -223,8 +221,8 @@ def test_a_bumped_laser_to_both(setting):
 
 def test_a_third_lost_both_ways(setting, kind):
     """Python sends and the page listens, then the other way round, with 30% of the message's bursts lost on the way"""
-    r, room, notes = np.random.default_rng([ow.NAMES.index(setting), ow.KINDS.index(kind)]), ow.room(setting), []
-    inside = r.bytes(90000 if setting in ("fast", "fastest") else 9000)                  # the long one is trained for again on the way
+    r, room, notes = np.random.default_rng([[*ow.NAMES, ow.AUTO].index(setting), ow.KINDS.index(kind)]), ow.room(setting), []
+    inside = r.bytes(90000 if setting in ("fast", "fastest") else 20000 if setting == ow.AUTO else 9000)                  # the long one is trained for again on the way
     m = {"text": ("Hello \u00e9 \U0001F680 " * 300).encode(), "file": send_page.file_message("a.bin", inside), "picture": packed_by_python("photo", room)[0]}[kind]
     random = [r.bytes(ow.room("safe")) for _ in range(200)]
     theirs = page().ask("send", message=m.hex(), number=8, setting=setting, rounds=ow.ROUNDS, kind=kind, random=[x.hex() for x in random])[1]
@@ -332,13 +330,13 @@ def test_files_are_the_same():
 
 
 CASES = {
-    test_sends_the_same_pulses: [(s,) for s in ow.SETTINGS],
+    test_sends_the_same_pulses: [(s,) for s in [*ow.SETTINGS, ow.AUTO]],
     test_reads_damaged_bursts_the_same: [(s, d) for s in ow.SETTINGS for d in DAMAGE],
     test_same_numbers_along_the_way: [()],
     test_fills_holes_the_same: [(s,) for s in ow.SETTINGS],
     test_hears_the_same: [(n, loss) for n in range(len(KINDS) * (6 if LONG else 1)) for loss in (0, 0.02, 0.05)],
     test_a_bumped_laser_to_both: [(s,) for s in ow.NAMES[1:]],
-    test_a_third_lost_both_ways: [(s, k) for s in ow.SETTINGS for k in ow.KINDS],
+    test_a_third_lost_both_ways: [(s, k) for s in [*ow.SETTINGS, ow.AUTO] for k in ow.KINDS],
     test_other_light_is_nothing_to_both: [()],
     test_packs_pictures_the_same: [(name,) for name in PICTURES],
     test_draws_pictures_the_same: [()],

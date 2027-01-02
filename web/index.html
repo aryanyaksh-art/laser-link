@@ -127,7 +127,7 @@ const AIMED = 3, LIT = 0.5;             // volts: aimed well enough, and light t
 const MOST = 5000;                      // letters in one message
 const GIVE_UP = 3000;                   // ms without a new piece before a message counts as over
 const setting = new URLSearchParams(location.search).get("setting"), edge = edgecodeModule(), ow = onewayModule(edge), pic = pictureModule();
-const SETTING = setting in ow.SETTINGS ? setting : "safe";
+const SETTING = setting === ow.AUTO || Object.hasOwn(ow.SETTINGS, setting) ? setting : "safe";
 let now = {state: "home"}, shown = [], drawn = null, key = "";
 let kept = null;                        // the last message that came in, as show() wants it. It stays on screen until the next one
 let job = null, pico = null, lit = false, turn = 0;        // turn: goes up whenever the page starts something else

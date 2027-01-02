@@ -11,7 +11,7 @@ const jobs = {
     return [blocks(got.blocks), got.rebuilt];
   },
   edges({runs}) { return ow.edges(runs); },
-  ratio({on, off, step, before}) { return ow.clockRatio(on, off, step, before); },
+  ratio({on, off, step}) { return ow.clockRatio(on, off, step); },
   learn({runs, on, off}) {
     const fix = new edge.EdgeFix().learn(runs);
     return [fix.slow, fix.longer, fix.line !== null, ...fix.apply(on, off)];

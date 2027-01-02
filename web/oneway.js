@@ -2,11 +2,11 @@
 // edge: what edgecodeModule() returns
 function onewayModule(edge) {
   "use strict";
-  const SETTINGS = {safe: 5, quick: 2, fast: 0, faster: -1, fastest: -2}, NAMES = Object.keys(SETTINGS), KINDS = ["text", "file", "picture"];
+  const SETTINGS = {safe: 5, quick: 2, fast: 0, faster: -1, fastest: -2}, NAMES = Object.keys(SETTINGS), AUTO = "auto", FIRST = "faster", SHORT = 30, KINDS = ["text", "file", "picture"];
   const ROUNDS = 3, PER_BURST = 3, REPAIR = 24, HEAD = 8, TRAINING = 8, AFRESH = 250, PAUSE = 5000, GROUP = 85, SPARES = 2 * GROUP;
   const WIDEST = 2e-4, CYCLE_US = 1 / 125, LONG = 0x7FFF, MOST_RUNS = 6000, FORGET = 64, MOST_BLOCKS = (1 << 14) - 1;
   const MOST_FLASHES = 850, VARIED = 5, PATIENCE = 6, MOST_US = 250000;              // no burst is that long
-  const code = setting => edge.get(SETTINGS[setting], REPAIR), room = setting => code(setting).payload - HEAD;
+  const code = setting => edge.get(SETTINGS[setting], REPAIR), room = setting => code(setting === AUTO ? "safe" : setting).payload - HEAD;
   const join = list => { const out = new Uint8Array(list.reduce((n, a) => n + a.length, 0)); let at = 0; for (const a of list) { out.set(a, at); at += a.length; } return out; };
   const count = (a, test) => a.reduce((n, x) => n + (test(x) ? 1 : 0), 0);
 
@@ -57,28 +57,41 @@ function onewayModule(edge) {
   // ---- sending
   const randomBytes = n => crypto.getRandomValues(new Uint8Array(n));
   const perBurst = setting => Math.max(PER_BURST, code(setting).group), trained = k => k.fine || k.step < 4;
-  function turns(total, rounds) {                                   // blocks in each round: first the message itself, then as many spares
-    const spares = Math.min((rounds - 1) * total, mostSpares(total), (1 << 15) - total), out = [total];
+  function turns(total, times) {                                    // blocks in each round: first the message itself, then as many spares
+    const spares = Math.min((times - 1) * total, mostSpares(total), (1 << 15) - total), out = [total];
     for (let n = 0; n < spares; n += total) out.push(Math.min(total, spares - n));
     return out;
   }
-  function howMany(size, setting = "safe", rounds = ROUNDS) {       // bursts that a message of this many bytes takes
-    const n = turns(Math.max(1, Math.ceil(size / room(setting))), rounds).reduce((t, n) => t + Math.ceil(n / perBurst(setting)), 0);
-    return n + (trained(code(setting)) ? TRAINING * Math.ceil(n / AFRESH) : 0);
+  // -> [setting, number of the first block, blocks] of each round, for a message of this many blocks
+  function rounds(total, setting, times) {
+    const auto = setting === AUTO, out = [];
+    let first = 0;
+    turns(total, times).forEach((n, i) => {
+      if (total === 1) first = 0;                                   // its spares would all be the same, so it is sent again
+      out.push([auto ? i === 0 && total >= SHORT && times > 1 ? FIRST : "safe" : setting, first, n]);
+      first += n;
+    });
+    if (out[0][0] !== out[out.length - 1][0]) out.push(["safe", 0, Math.max(0, Math.floor(0.4 * total) - 20)]);      // light that the fast try saved
+    return out;
+  }
+  function howMany(size, setting = "safe", times = ROUNDS) {        // bursts that a message of this many bytes takes
+    const many = {};
+    for (const [s, , n] of rounds(Math.max(1, Math.ceil(size / room(setting))), setting, times)) many[s] = (many[s] || 0) + Math.ceil(n / perBurst(s));
+    return Object.entries(many).reduce((t, [s, n]) => t + n + (trained(code(s)) ? TRAINING * Math.ceil(n / AFRESH) : 0), 0);
   }
   // gives {what, pulses, us} for every burst. what: "training" or "message"
-  function* plan(message, number, setting = "safe", rounds = ROUNDS, kind = "text", random = randomBytes) {
-    const k = code(setting), size = room(setting), per = perBurst(setting);
+  function* plan(message, number, setting = "safe", times = ROUNDS, kind = "text", random = randomBytes) {
+    const size = room(setting);
     const burst = (what, codec, some) => {
       const steps = codec.burst(some), pulses = codec.pulses(steps), last = pulses[pulses.length - 1];
       last[1] = last[0] + PAUSE;
       return {what, pulses, us: codec.airUs(steps) + PAUSE * edge.TICK_US};
     };
-    function* training() {
+    function* training(s) {
       const slow = code("safe");
       for (let i = 0; i < TRAINING; i++) {
         const data = new Uint8Array(slow.payload);
-        data[4] = NAMES.indexOf(setting);                           // "a message of 0 blocks", and the setting to expect
+        data[4] = NAMES.indexOf(s);                           // "a message of 0 blocks", and the setting to expect
         data.set(random(slow.payload - HEAD), HEAD);
         yield burst("training", slow, [slow.blocks.make(i, true, data)]);
       }
@@ -87,33 +100,34 @@ function onewayModule(edge) {
     if (total > MOST_BLOCKS) throw new RangeError("too long for one message");
     head.setUint16(0, number); head.setUint16(2, KINDS.indexOf(kind) << 14 | total); head.setUint32(4, edge.crc32(message));
     const parts = Array.from({length: total}, (_, i) => message.subarray(i * size, (i + 1) * size));
-    let first = 0, sent = 0;
-    for (const n of turns(total, rounds)) {
-      if (total === 1) first = 0;                                   // its spares would all be the same, so it is sent again
+    const sent = {};
+    for (const [s, first, n] of rounds(total, setting, times)) {
+      const k = code(s), per = perBurst(s);
       for (let i = first; i < first + n; i += per) {
-        if (sent++ % AFRESH === 0 && trained(k)) yield* training(); // somebody may have bumped the laser
+        sent[s] = (sent[s] || 0) + 1;
+        if (sent[s] % AFRESH === 1 && trained(k)) yield* training(s);       // somebody may have bumped the laser
         const some = Array.from({length: Math.min(per, first + n - i)}, (_, j) => i + j);
         yield burst("message", k, some.map(j => k.blocks.make(j, j === total - 1, [...new Uint8Array(head.buffer), ...j < total ? parts[j] : spare(parts, j - total)])));
       }
-      first += n;
     }
   }
 
   // ---- receiving
-  // -> [by how much the sender's clock looks slow, how well the edges line up, 0 to 1]. before: what it was for the last burst
-  function clockRatio(on, off, stepUs, before = null) {
+  // -> [by how much the sender's clock looks slow, how well the edges line up, 0 to 1]
+  function clockRatio(on, off, stepUs) {
     const t0 = on[0], span = off[off.length - 1] - t0, most = WIDEST * span / stepUs;
     if (most < 0.25) return [0, 1];
-    const n = 2 * Math.ceil(4 * most) + 1, by = 2 * most / (n - 1);
-    const sizes = (first, by, n) => {
-      const [a, b] = [on, off].map(t => edge.sweep(t.map(x => (x - t0) / stepUs), t.map(x => (x - t0) / span), first, by, n));
-      return Array.from({length: n}, (_, k) => Math.hypot(a[0][k], a[1][k]) + Math.hypot(b[0][k], b[1][k]));
+    const steps = [on, off].map(t => t.map(x => (x - t0) / stepUs)), shares = [on, off].map(t => t.map(x => (x - t0) / span));
+    const best = (shares, first, by, n) => {                        // -> [which of n ratios lines the edges up best, how well]
+      const [a, b] = steps.map((t, i) => edge.sweep(t, shares[i], first, by, n));
+      let k = 0, most = -1;
+      for (let i = 0; i < n; i++) { const size = Math.hypot(a[0][i], a[1][i]) + Math.hypot(b[0][i], b[1][i]); if (size > most) { most = size; k = i; } }
+      return [k, most];
     };
-    const [from, apart, many] = before === null ? [-most, by, n] : [before * span / stepUs - 1, 0.25, 9];
-    const first = from + apart * edge.argmax(sizes(from, apart, many)) - 0.25, near = sizes(first, 0.025, 21), k = edge.argmax(near);
-    const together = near[k] / (on.length + off.length);
-    if (before !== null && together < 0.75) return clockRatio(on, off, stepUs);        // above that, no other ratio can be as good
-    return [(first + 0.025 * k) * stepUs / span, together];
+    const n = 2 ** Math.ceil(Math.log2(16 * most + 16)), k = Math.floor(4 * most) + 1;
+    const first = (best(shares.map(s => s.map(x => edge.round(x * n) / n)), -k / 4, 0.25, 2 * k + 1)[0] - k) / 4 - 0.25;
+    const [near, size] = best(shares, first, 0.025, 21);
+    return [(first + 0.025 * near) * stepUs / span, size / (on.length + off.length)];
   }
 
   // light and dark times of one burst, light first -> [times the light came on, times it went off] in us
@@ -186,7 +200,7 @@ function onewayModule(edge) {
     }
     attempt(setting, on, off) {
       const k = code(setting), [a, b] = setting === "safe" ? [on, off] : this.fix.apply(on, off);
-      const [clock, together] = clockRatio(a, b, k.stepUs, this.clock);
+      const [clock, together] = clockRatio(a, b, k.stepUs);
       if (k.step > 1 && together < 0.25) return false;
       const right = t => a[0] + (t - a[0]) * (1 - clock);
       const got = [...k.decode(a.map(right), b.map(right), true).blocks.values()].filter(v => v.data.length >= HEAD).sort((x, y) => x.index - y.index);
@@ -263,6 +277,6 @@ function onewayModule(edge) {
     if (!over && out[out.length - 1] === null) out.pop();
     return out;
   }
-  return {SETTINGS, KINDS, ROUNDS, code, room, howMany, plan, clockRatio, edges, Listener, textSoFar};
+  return {SETTINGS, AUTO, KINDS, ROUNDS, code, room, howMany, plan, clockRatio, edges, Listener, textSoFar};
 }
 if (typeof module !== "undefined") module.exports = onewayModule;

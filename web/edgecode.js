@@ -266,7 +266,7 @@ function edgecodeModule() {
   }
 
   // ---- edgecode.py
-  const SHORTEST_US = 10, LEVELS = 16, PARTS = 95, FLASHES = 48, FRAMES = 4, PAIRS = 47, MARGIN = 4, MOVES = 40, MOST = 7, SIZE = 190;
+  const SHORTEST_US = 10, LEVELS = 16, PARTS = 95, FLASHES = 48, FRAMES = 4, PAIRS = 47, MARGIN = 4, MOVES = 40, MOST = 7, FEW = 5, FAR = 12, SIZE = 190;
   const LOSS = -Math.log(0.02), FALSE = -Math.log(0.02), JUMP = 45, ODD = 7;
   const FINE = {0: 1008, 0.5: 816, 1: 312}, FINE_BLOCKS = 3;
   const GRAY = range(LEVELS).map(i => i ^ i >> 1), UNGRAY = range(LEVELS).map(i => GRAY.indexOf(i));
@@ -530,6 +530,39 @@ function edgecodeModule() {
     }
     costAt(n, p, t) { return this.cost[n][p > 0 && p <= n ? 1 : 0][t]; }
 
+    // What place() does, but quick, for frames that kept both their long flashes, lost at most FEW others, and show nothing that
+    // could be a false flash. -> the long flash before each: [places, flashes lost before each]
+    frames([on, off]) {
+      const {base, sync, levels, margin, slack, top} = this, F = FLASHES, W = FEW + 1, out = new Map(), row = new Float64Array((F + 1) * W), way = new Int8Array(F * W);
+      for (let e = 0, a = -1, odd = false; e < on.length; e++) {
+        const lit = off[e] - on[e], long = lit > sync - Math.floor(margin / 2);
+        odd ||= long ? lit > sync + slack : lit < base - slack || lit > base + levels - 1 + slack;
+        if (!long) continue;
+        const first = a, m = e - a, lost = F - m, good = a >= 0 && !odd && lost >= 0 && lost <= FEW;       // flashes first + 1 to first + m
+        a = e;
+        odd = lit > sync + slack;
+        if (!good) continue;
+        row.fill(Infinity);
+        row[0] = 0;
+        for (let i = 0; i < m; i++) {
+          const t = clip(on[first + i + 1] - off[first + i], 0, top - 1);
+          for (let k = 0; k <= lost; k++) {                         // k: flashes lost in this frame so far. j: just before this one
+            const place = i + 1 + k;
+            if (i === m - 1 ? place !== F : place >= F) continue;
+            for (let j = 0; j <= k; j++) {
+              const c = this.costAt(j, place % F, t), x = row[i * W + k - j] + c;
+              if (c <= LOSS * j + FAR && x < row[(i + 1) * W + k]) { row[(i + 1) * W + k] = x; way[i * W + k] = j; }      // beyond that, something may be false here
+            }
+          }
+        }
+        if (row[m * W + lost] === Infinity) continue;
+        const gone = new Array(m).fill(0);
+        for (let i = m - 1, k = lost; i >= 0; i--) { gone[i] = way[i * W + k]; k -= gone[i]; }
+        let so = 0;
+        out.set(first, [gone.map((g, i) => (i + 1 + (so += g)) % F), gone]);
+      }
+      return out;
+    }
     place([on, off]) {
       const n = on.length, {base, sync, levels, margin, slack, top, cost} = this, F = FLASHES;
       const best = new Float64Array(n * F), lost = new Int8Array(n * F), came = new Int8Array(n * F), skip = new Uint8Array(n * F);
@@ -561,7 +594,18 @@ function edgecodeModule() {
           }
         }
       };
-      for (let e = 1; e < n; e++) {
+      const frames = this.frames([on, off]), solved = new Map(), at = e => best.subarray(e * F, e * F + F);
+      for (let e = 0; e < n - 1;) {
+        // the long flash itself must be a sure one: the right place, after a wait that makes sense
+        if (frames.has(e) && argmin(at(e)) === 0 && (e === 0 || solved.has(e) || best[e * F] < Math.min(...at(e - 1)) + FAR)) {
+          const done = e + frames.get(e)[0].length;
+          best.fill(Infinity, (done - 1) * F, (done + 1) * F);
+          best[done * F] = best[e * F];
+          solved.set(done, e);
+          e = done;
+          continue;
+        }
+        e++;
         const row = e * F, before = best.subarray(row - F, row), q = argmin(before), jump = before[q] + JUMP;
         k = kind(e);
         reach(0, e, 1);
@@ -579,6 +623,12 @@ function edgecodeModule() {
       let p = argmin(best.slice((n - 1) * F).map((c, i) => c + Math.min(LOSS * mod(-i, F), JUMP)));
       const places = new Array(n).fill(-1), gone = new Array(n).fill(0);
       for (let e = n - 1; e >= 0;) {
+        if (p === 0 && solved.has(e)) {
+          const a = solved.get(e);
+          frames.get(a).forEach((list, i) => list.forEach((x, k) => { (i ? gone : places)[a + 1 + k] = x; }));
+          e = a;
+          continue;
+        }
         const at = e * F + p;
         places[e] = p; gone[e] = lost[at];
         p = came[at]; e -= 1 + skip[at];
