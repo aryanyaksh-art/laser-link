@@ -4,6 +4,8 @@ const sleep = ms => new Promise(done => setTimeout(done, ms));
 
 class PicoProblem extends Error {}                      // its message can be shown to people
 
+class NoProgram extends PicoProblem {}
+
 class Pico {
   static able = "serial" in navigator;
   static async allowed() {                              // the Picos this page has been let use before, and that are plugged in
@@ -11,15 +13,20 @@ class Pico {
   }
   static choose() { return navigator.serial.requestPort(PICO); }      // the browser asks. Only works right after a click
 
-  constructor(port) { Object.assign(this, {port, text: "", waiting: null, hear: null, heard: 0, gone: false, writer: null, reader: null}); }
+  constructor(port) { Object.assign(this, {port, text: "", waiting: null, hear: null, heard: 0, gone: false, restarting: false, restarted: false, writer: null, reader: null}); }
 
   async open() {
-    try {
-      await this.port.open({baudRate: 115200, bufferSize: 1 << 16});
-    } catch {
-      throw new PicoProblem("Another program or tab is using this Pico. Close it, then try again.");
+    const {port} = this;
+    for (let n = 0; ; n++) {                            // just after it is plugged in, the computer may need a moment
+      try { await port.open({baudRate: 115200, bufferSize: 1 << 16}); break; } catch {
+        if (!this.port) throw new Error("closed");
+        if (n === 5) throw new PicoProblem("Another program or tab is using this Pico. Close it, then try again." +
+          (/Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent) ? " On Linux, your user may also need to join the dialout group." : ""));
+        await sleep(300);
+      }
     }
-    await this.port.setSignals({dataTerminalReady: true}).catch(() => {});      // the Pico says nothing until it knows somebody listens
+    if (!this.port) { await port.close(); throw new Error("closed"); }       // close() was called meanwhile
+    await port.setSignals({dataTerminalReady: true}).catch(() => {});      // the Pico says nothing until it knows somebody listens
     this.writer = this.port.writable.getWriter();
     this.reading = this.read();
     try {
@@ -38,8 +45,10 @@ class Pico {
     this.port = null;
     try { if (this.hear && !this.gone) await this.hush(); } catch {}
     this.gone = true;
+    this.line("");                                      // whoever waits for an answer gets none
     try { await this.reader.cancel(); } catch {}
     await this.reading;
+    try { await Promise.race([this.writer.abort(), sleep(500)]); } catch {}        // a Pico that does not read would keep the port busy
     try { this.writer.releaseLock(); } catch {}
     try { await port.close(); } catch {}
   }
@@ -75,6 +84,12 @@ class Pico {
 
   line(line) {
     const w = this.waiting;
+    if (line.includes("soft reboot")) this.restarted = true;
+    if (w && w.start === "READY" && line.startsWith(">>>") && (this.restarted || !this.restarting)) {        // MicroPython's own prompt: no program is running
+      this.waiting = null;
+      w.done(new NoProgram("This Pico has no Laser Link program on it. Put the two files on it first."));
+      return;
+    }
     if (w && (this.gone || line.startsWith(w.start))) { this.waiting = null; w.done(this.gone ? null : line.slice(w.start.length)); return; }
     if (w && line[0] === "E" && w.start !== "READY") { this.waiting = null; w.done(new PicoProblem("The Pico could not do that: " + line.slice(1).trim())); return; }
     if (this.hear && !this.gone) this.item(line);
@@ -86,8 +101,8 @@ class Pico {
     const timer = setTimeout(() => { const w = this.waiting; this.waiting = null; if (w) w.done(new PicoProblem("The Pico does not answer.")); }, wait);
     try {
       if (this.gone) throw new Error("unplugged");
-      await this.writer.write(new TextEncoder().encode(text));
-      const got = await answer;
+      const sent = this.writer.write(new TextEncoder().encode(text));
+      const got = await Promise.race([answer, sent.then(() => answer)]);        // a Pico that stopped reading never lets the writing end
       if (got === null) throw new Error("unplugged");
       if (got instanceof Error) throw got;
       return got;
@@ -100,12 +115,16 @@ class Pico {
   // Get its attention, whatever the last program left behind: half a command, or a Pico that is still listening
   async wake() {
     for (const first of ["", "\x03\x03\x02\x04"]) {     // the second time, start the Pico's program again
+      this.restarting = first !== "";
       for (let n = 0; n < 6; n++) {
         try {
-          await this.ask((n ? "" : first) + "\n?\n", "READY", 1000);
+          await this.ask((n ? "" : first) + "\n?\r\n", "READY", 1000);          // MicroPython's own prompt only answers to \r
           await sleep(100);                             // answers to asking twice
           return;
-        } catch (e) { if (!(e instanceof PicoProblem)) throw e; }
+        } catch (e) {
+          if (e instanceof NoProgram && !this.restarted) break;
+          if (e instanceof NoProgram || !(e instanceof PicoProblem)) throw e;
+        }
       }
     }
     throw new PicoProblem("This Pico does not answer. Are the Laser Link files on it?");

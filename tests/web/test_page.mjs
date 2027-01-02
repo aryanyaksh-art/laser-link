@@ -16,7 +16,7 @@ const emulated = option("emulated"), pictures = option("pictures"), sleep = ms =
 const PAGE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "web", "index.html");
 const browser = [process.env.CHROME, "C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/chromium"].find(p => p && fs.existsSync(p));
-const link = await picos(emulated && {sender: 8801, listener: 8802}), {air} = link;
+const link = await picos(emulated && {sender: 8801, listener: 8802}), {air, wires} = link;
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), "laser-link-page-"));
 const chrome = spawn(browser, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${folder}`, "--no-first-run", "--hide-scrollbars", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", ...(process.env.CI ? ["--no-sandbox"] : []), "about:blank"]);
 
@@ -40,14 +40,14 @@ socket.onmessage = ({data}) => {
   else if (m.method === "Runtime.exceptionThrown") problems.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
 };
 class Tab {
-  static async open(wire, before = "") {
+  static async open(wire, before = "", page = PAGE) {
     const t = new Tab(), {targetId} = await call("Target.createTarget", {url: "about:blank", newWindow: true});      // a tab behind another one gets slow timers
     t.id = (await call("Target.attachToTarget", {targetId, flatten: true})).sessionId;
     await t.call("Runtime.enable"); await t.call("Page.enable");
     await t.call("Emulation.setDeviceMetricsOverride", {width: 1100, height: 700, deviceScaleFactor: 2, mobile: false});
     await t.call("Page.addScriptToEvaluateOnNewDocument", {source: before || `(${webSerial})(${JSON.stringify(link.url + wire)}, ${emulated ? 20 : 1})`});
-    await t.call("Page.navigate", {url: pathToFileURL(PAGE).href});
-    await t.until("document.readyState === 'complete' && $('message').textContent", x => x);
+    await t.call("Page.navigate", {url: pathToFileURL(page).href});
+    await t.until("document.readyState === 'complete' && document.getElementById('message').textContent", x => x);
     return t;
   }
   call(method, params) { return call(method, params, this.id); }
@@ -66,7 +66,7 @@ class Tab {
   state(s) { return this.until("now.state", eval(`x => x === ${JSON.stringify(s)}`)); }
   press(id) { return this.get(`$(${JSON.stringify(id)}).click()`); }
   async send(words) {
-    await this.until("now.state", x => ["ready", "sent"].includes(x));
+    await this.until("now.state", x => ["ready", "sent", "lit"].includes(x));
     await this.get(`$("typed").value = ${JSON.stringify(words)}; $("typed").oninput(); $("send").click()`);
   }
   async picture(name) {
@@ -123,6 +123,8 @@ const tests = {
       await listener.state("aiming");
       await sender.press("laser");
       await sender.state("ready"); await listener.state("waiting");
+      await sender.press("laser"); await sender.state("lit");
+      await sender.send("sent with the laser still on"); await listener.shows("sent with the laser still on"); await sender.state("sent");
     },
     async "5% of flashes lost, in a shakier beam"() {
       Object.assign(air, {loss: 0.05, wobble: 0.08});
@@ -144,7 +146,9 @@ const tests = {
       assert.match(await listener.text(), /^word0 .* \u00b7\u00b7\u00b7 .*word\d+/);
       await listener.picture("partly");
       air.card = () => false;
-      await sender.send(TEXT); await listener.shows(TEXT); await sender.state("sent");
+      const number = await listener.get("now.n");
+      await sender.press("again"); await listener.shows(TEXT); await sender.state("sent");
+      assert.equal(await listener.get("now.n"), number);                // the same message, filled in, not a new one
     },
     async "a card in the beam all the time: nothing is shown"() {
       const before = [await listener.text(), await listener.get("now.n")];
@@ -156,8 +160,12 @@ const tests = {
       await sender.send("card out"); await listener.shows("card out"); await sender.state("sent");
     },
     async "unplugged and plugged back in"() {
-      await listener.get("unplug()"); await listener.shows("Unplugged");
-      await listener.get("plug()"); await listener.shows("Waiting for a message");
+      const last = await listener.text();
+      await listener.get("unplug()"); await listener.state("unplugged");
+      assert.equal(await listener.text(), last);                        // what has arrived stays on the screen
+      assert.match(await listener.get("$('line').textContent"), /Unplugged/);
+      await listener.get("plug()"); await listener.state("waiting");
+      assert.equal(await listener.text(), last);
       await sender.get("unplug()"); await sender.shows("Unplugged");
       await sender.get("plug()"); await sender.shows("Ready to send");
       await sender.send("still here"); await listener.shows("still here"); await sender.state("sent");
@@ -169,11 +177,77 @@ const tests = {
       assert.equal(await sender.get("$('typed').value"), TEXT);
       await sender.get("plug()"); await sender.shows("Ready to send");
     },
+    async "a Pico that stops reading: the page says so and keeps the words"() {
+      await sender.get("stuck = true, 0"); await sender.send("do not lose me"); await sender.shows("The Pico is not ready");
+      assert.equal(await sender.get("$('typed').value"), "do not lose me");
+      await sender.get("stuck = false, unplug(), plug()"); await sender.shows("Ready to send");
+    },
+    async "light that cannot be read: the page says so"() {
+      air.wobble = 2.5;
+      await sender.send(TEXT); await listener.until("$('line').textContent", x => /too weak or too shaky/.test(x)); await sender.state("sent");
+      air.wobble = 0.03;
+      await sender.send("clear again"); await listener.shows("clear again"); await sender.state("sent");
+    },
+    async "typing: Enter sends, Shift+Enter starts a line, and too much is not cut off"() {
+      const key = (modifiers = 0) => sender.call("Input.dispatchKeyEvent", {type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r", modifiers});
+      await sender.get("$('typed').focus()");
+      await sender.call("Input.insertText", {text: "two"}); await key(8); await sender.call("Input.insertText", {text: "lines"}); await key();
+      await listener.shows("two\nlines"); await sender.state("sent");
+      await sender.get("$('typed').value = 'x'.repeat(MOST + 3), $('typed').oninput()");
+      assert.equal(await sender.get("$('over').textContent"), "3 letters too long");
+      assert.equal(await sender.get("$('send').disabled"), true);
+      const most = "0123456789 abcdefgh ".repeat(250);
+      await sender.send(most); await listener.shows(most); await sender.state("sent");
+    },
     async "swapping jobs"() {
       await sender.press("back"); await listener.press("back");
       await sender.shows("Laser Link"); await listener.shows("Laser Link");
       await sender.press("sender"); await listener.press("listener");
+      await listener.shows("Waiting for a message");
       await sender.send("swapped"); await listener.shows("swapped"); await sender.state("sent");
+    },
+    async "going back while it connects lets go of the Pico"() {
+      await sender.press("back"); await sender.shows("Laser Link");
+      wires.sender.mode = "silent"; await sender.press("sender"); await sender.shows("Connecting"); await sleep(300);
+      await sender.press("back"); await sender.shows("Laser Link");
+      wires.sender.mode = ""; await sender.press("sender"); await sender.shows("Ready to send");
+    },
+    async "a Pico without the program: the page says so"() {
+      await sender.press("back"); wires.sender.mode = "bare"; await sender.press("sender");
+      await sender.until("$('line').textContent", x => /no Laser Link program/.test(x));
+      wires.sender.mode = ""; await sender.press("back");
+    },
+    async "opened from inside a zip, without the other files: it says what to do"() {
+      const alone = path.join(folder, "index.html");
+      fs.copyFileSync(PAGE, alone);
+      const t = await Tab.open("", "", alone);
+      assert.match(await t.get("document.body.innerText"), /extract the whole folder/);
+      problems.length = 0;
+    },
+    async "every state fits a phone, upright and sideways, and a small window"() {
+      const t = await Tab.open("sender"), long = "A rather long message, as people like to send. ".repeat(3);
+      const states = {home: ["", "{state: 'home'}"], choosing: ["send", "{state: 'choosing'}"], ready: ["send", "{state: 'ready'}"], lit: ["send", "{state: 'lit'}"],
+        sent: ["send", `{state: 'sent', parts: ['${long}'], text: 'Sent 3 times. The other computer shows it when it arrives.', bits: ['579 flashes', '17 ms in the air'], retry: 'Send again'}`],
+        problem: ["listen", `{state: 'problem', parts: ['${long}'], text: 'Another program or tab is using this Pico. Close it, then try again. On Linux, your user may also need to join the dialout group.', retry: 'Choose the Pico'}`],
+        aiming: ["listen", "{state: 'aiming', volts: 1.23, text: 'Not aimed yet. Move the laser until this is above 3 V.'}"],
+        arrived: ["listen", `{state: 'arrived', parts: ['${TEXT}'], text: 'Arrived by light', bits: ['6 blocks, all checked']}`]};
+      const wrong = [];
+      for (const [width, height] of [[320, 568], [375, 667], [667, 375], [640, 360], [1920, 1080]]) {
+        await t.call("Emulation.setDeviceMetricsOverride", {width, height, deviceScaleFactor: 2, mobile: width < 700});
+        for (const [name, [job, state]] of Object.entries(states)) {
+          await t.get(`job = ${JSON.stringify(job)}, show(${state}), $("typed").value = ${JSON.stringify(name === "ready" ? "one\ntwo\nthree\nfour" : "")}, ready(), new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+          const bad = await t.get(`(() => {
+            const seen = ["back", "message", "line", "sender", "listener", "again", "typed", "send", "laser", "safety"].map(id => [id, $(id).getBoundingClientRect()]).filter(([, r]) => r.width && r.height), bad = [];
+            if (document.documentElement.scrollWidth > innerWidth) bad.push("wider than the window");
+            for (const [id, r] of seen) if (r.left < 0 || r.top < 0 || r.right > innerWidth + 16 || r.bottom > innerHeight) bad.push(id + " is cut off");
+            for (const [a, r] of seen) for (const [b, q] of seen) if (a < b && r.left < q.right - 1 && q.left < r.right - 1 && r.top < q.bottom - 1 && q.top < r.bottom - 1) bad.push(a + " is over " + b);
+            return bad;
+          })()`);
+          wrong.push(...bad.map(b => `${width}x${height} ${name}: ${b}`));
+          if (width < 700 && height !== 568) await t.picture(`${width}-${name}`);
+        }
+      }
+      assert.deepEqual(wrong, []);
     },
     async "no Pico chosen, and a browser without Web Serial"() {
       const t = await Tab.open("sender");
@@ -202,7 +276,8 @@ try {
   }
   if (problems.length) { bad++; console.log("FAIL errors on the page:", problems); }
 } finally {
-  await call("Browser.close").catch(() => {});
+  await Promise.race([call("Browser.close").catch(() => {}), sleep(3000)]);
+  setTimeout(() => chrome.kill(), 3000);
   link.close(); socket.close();
   await new Promise(done => { if (chrome.exitCode !== null) done(); else chrome.on("exit", done); });
   try { fs.rmSync(folder, {recursive: true, force: true, maxRetries: 5, retryDelay: 200}); } catch {}

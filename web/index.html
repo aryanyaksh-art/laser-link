@@ -35,11 +35,11 @@ button { font: inherit; color: var(--ink); background: none; border: 0; padding:
 button:active:not(:disabled) { opacity: .6; transition: none; }
 button:disabled { opacity: .35; cursor: default; }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-form { flex: none; display: flex; align-items: center; width: 100%; max-width: 480px; margin: 0 auto; background: var(--fill); border-radius: 24px; padding: 2px; }
+form { flex: none; display: flex; align-items: flex-end; width: 100%; max-width: 480px; margin: 0 auto; background: var(--fill); border-radius: 24px; padding: 2px; }
 form:focus-within { outline: 1px solid #636366; }
-input { flex: 1; min-width: 0; font: inherit; color: var(--ink); background: none; border: 0; padding: 10px 6px 10px 20px; }
-input:focus-visible { outline: 0; }
-input::placeholder { color: var(--dim); opacity: 1; }
+textarea { flex: 1; min-width: 0; font: inherit; color: var(--ink); background: none; border: 0; padding: 10px 6px 10px 20px; resize: none; max-height: 30vh; scrollbar-width: thin; }
+textarea:focus-visible { outline: 0; }
+textarea::placeholder { color: var(--dim); opacity: 1; }
 #back { color: var(--dim); font-size: 15px; margin-right: -16px; }
 @media (hover: hover) { #back:hover { color: var(--ink); } }
 #laser { flex: none; align-self: center; margin-top: 10px; min-height: 44px; color: var(--dim); font-size: 15px; }
@@ -47,12 +47,15 @@ input::placeholder { color: var(--dim); opacity: 1; }
 #laser.on { color: var(--ink); background: var(--fill); }
 #laser.on::before { background: #ff453a; box-shadow: none; }
 @media (hover: hover) { #laser:hover:not(:disabled) { color: var(--ink); } }
+#over { flex: none; margin-top: 8px; text-align: center; font-size: 13px; }
+#over:empty { display: none; }
 #safety { flex: none; margin-top: 10px; text-align: center; color: var(--dim); font-size: 13px; }
 #spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .in { animation: in .6s cubic-bezier(.2, 0, .2, 1) both; }
 .busy { animation: breathe 2.4s ease-in-out infinite; }
 @keyframes in { from { opacity: 0; } }
 @keyframes breathe { 50% { opacity: .55; } }
+@media (max-height: 420px) { body { padding-top: 8px; padding-bottom: 8px; } #stage { padding: 4px 0; } #line, #pick { margin-top: 12px; } #laser, #safety { margin-top: 2px; } textarea { max-height: 64px; } }
 @media (prefers-reduced-motion: reduce) { .in, .busy { animation: none; } button { transition: none; } }
 </style>
 </head>
@@ -65,9 +68,10 @@ input::placeholder { color: var(--dim); opacity: 1; }
   <button id="again" hidden></button>
 </main>
 <form autocomplete="off" hidden>
-  <input id="typed" aria-label="Message to send by light" placeholder="Send a message by light" maxlength="1000" enterkeyhint="send">
+  <textarea id="typed" rows="1" aria-label="Message to send by light" placeholder="Send a message by light" enterkeyhint="send"></textarea>
   <button id="send" disabled>Send</button>
 </form>
+<p id="over" role="status"></p>
 <button id="laser" hidden>Turn laser on</button>
 <p id="safety">Never look into the laser or its reflection.</p>
 <div id="spoken" role="status"></div>
@@ -75,29 +79,39 @@ input::placeholder { color: var(--dim); opacity: 1; }
 <script src="oneway.js"></script>
 <script src="pico.js"></script>
 <script>
+if (typeof edgecodeModule + typeof onewayModule + typeof Pico !== "functionfunctionfunction") {
+  document.getElementById("message").className = "quiet";
+  document.getElementById("message").textContent = "Some of this page is missing";
+  document.getElementById("line").textContent = "If it came in a zip file, extract the whole folder first. Then open index.html in it.";
+  throw new Error("edgecode.js, oneway.js and pico.js must be next to this page");
+}
+</script>
+<script>
 const $ = id => document.getElementById(id), box = $("message");
 const STATE = {
-  home: ["Laser Link", "Plug a Laser Link Pico into this computer, then choose what this computer does."],
+  home: ["Laser Link", "Plug a Laser Link Pico into this computer, then choose what this computer does. A second computer with its own Pico does the other."],
   unable: ["This browser can\u2019t reach the Pico", "Open this page in Chrome, Edge or Firefox on a computer."],
-  choosing: ["Choose the Pico", "Pick it in the list that the browser shows, then press Connect."],
+  choosing: ["Choose the Pico", "Pick it in the list that the browser shows, then press Connect. It may be called \u201cBoard in FS mode\u201d or \u201cUSB Serial Device\u201d."],
   connecting: ["Connecting", ""],
   unplugged: ["Unplugged", "Plug the Pico in. It reconnects by itself."],
   problem: ["The Pico is not ready", ""],
   ready: ["Ready to send", "Aim first: turn the laser on, and move it until the other computer says it is aimed."],
-  lit: ["Laser on", "Move it until the other computer says it is aimed."],
+  lit: ["Laser on", "Move it until the other computer says it is aimed. Sending turns it off."],
   sending: ["Sending", ""],
   sent: ["", ""],
   waiting: ["Waiting for a message", ""],
   aiming: ["", ""],
   arriving: ["", ""],
   arrived: ["", ""],
-  partly: ["", "Part of the message did not arrive. Send it again."],
+  partly: ["", "Part of the message did not arrive. Send it again from the other computer."],
 };
 const AIMED = 3, LIT = 0.5;             // volts: aimed well enough, and light that is held on
+const MOST = 5000;                      // letters in one message
 const GIVE_UP = 3000;                   // ms without a new piece before a message counts as over
 const setting = new URLSearchParams(location.search).get("setting"), edge = edgecodeModule(), ow = onewayModule(edge);
 const SETTING = setting in ow.SETTINGS ? setting : "safe";
 let now = {state: "home"}, shown = [], key = "";
+let kept = null;                        // the last message that came in. It stays on screen until the next one
 let job = null, pico = null, lit = false, turn = 0;        // turn: goes up whenever the page starts something else
 
 // ---- showing
@@ -111,7 +125,7 @@ function split(parts) {
 // Draws the message. Only what is new since last time fades in.
 function decoded(parts) {
   const next = split(parts), old = shown;
-  if (!/quiet|home/.test(box.className) && next.length === old.length && next.every((t, i) => t === old[i])) return;
+  if (!/quiet|home/.test(box.className) && next.length === old.length && next.every((t, i) => t === old[i])) return false;
   let a = 0, z = 0;
   while (a < old.length && a < next.length && old[a] === next[a]) a++;
   while (z < old.length - a && z < next.length - a && old[old.length - 1 - z] === next[next.length - 1 - z]) z++;
@@ -124,6 +138,7 @@ function decoded(parts) {
     return s;
   }));
   shown = next;
+  return true;
 }
 
 function quiet(text, look, busy) {
@@ -144,7 +159,7 @@ function fit() {
   if (!shown.length) return;
   const height = $("stage").clientHeight, long = box.textContent.length > 160;
   const rest = [$("line"), $("again")].reduce((h, e) => h + (e.hidden ? 0 : e.offsetHeight + parseFloat(getComputedStyle(e).marginTop)), 0);
-  const all = height - 48 - rest, calm = Math.min(all, height * .6);
+  const all = height - 2 * parseFloat(getComputedStyle($("stage")).paddingTop) - rest, calm = Math.min(all, height * .6);
   const set = (size, whole) => {
     box.className = long && size < 38 ? "prose" : "";
     box.style.cssText = `font-size:${size}px;letter-spacing:${size > 60 ? "-.012em" : "0"};overflow-wrap:${whole ? "normal" : "anywhere"}`;
@@ -180,13 +195,19 @@ function show(s) {
   $("laser").className = s.state === "lit" ? "on" : "";
   const next = s.state + (s.n || "") + (s.volts >= AIMED);
   if (s.state === "aiming") quiet(s.volts.toFixed(2) + " V", "quiet volts" + (s.volts >= AIMED ? " aimed" : ""));
-  else if (parts.length) { decoded(parts); fit(); }
+  else if (parts.length) { if (decoded(parts)) fit(); }
   else if (next !== key || last.state !== s.state) quiet(title, s.state === "home" ? "home" : "quiet", ["connecting", "sending"].includes(s.state));
   if (next !== key) $("spoken").textContent = s.state === "arrived" ? "Message arrived: " + parts.join("") : [...new Set([title, words])].filter(Boolean).join(". ");
   key = next;
   ready();
 }
-const ready = () => { $("send").disabled = !["ready", "sent"].includes(now.state) || !$("typed").value.trim(); };
+function ready() {
+  const box = $("typed"), over = box.value.length - MOST;
+  $("send").disabled = !["ready", "sent", "lit"].includes(now.state) || !box.value.trim() || over > 0;
+  $("over").textContent = over > 0 && !document.forms[0].hidden ? num(over) + (over === 1 ? " letter" : " letters") + " too long" : "";
+  box.style.height = "auto";
+  if (box.value) box.style.height = box.scrollHeight + "px";
+}
 const num = n => n.toLocaleString("en-US");
 
 // ---- the Pico
@@ -201,9 +222,9 @@ async function start(port) {
     }
     if (mine !== turn) return;
     show({state: "connecting"});
-    const p = await new Pico(port).open();
-    if (mine !== turn) { await p.close(); return; }
-    pico = p;
+    pico = new Pico(port);
+    await pico.open();
+    if (mine !== turn) return;
     if (job === "send") { show({state: "ready"}); $("typed").focus(); } else await listen(mine);
   } catch (e) {
     if (mine !== turn) return;
@@ -221,27 +242,29 @@ function trouble(e) {
   turn++;
   let_go();
   if (now.state === "sending" && !$("typed").value) $("typed").value = now.parts[0];      // it still needs sending
-  show(e instanceof PicoProblem ? {state: "problem", text: e.message, retry: "Choose the Pico"} : {state: "unplugged", retry: "Choose the Pico"});
+  const parts = job === "listen" && kept ? kept.parts : [];
+  if (e instanceof PicoProblem) show({state: "problem", parts, text: e.message, retry: "Choose the Pico"});
+  else show({state: "unplugged", parts, text: (parts.length ? "Unplugged. " : "") + STATE.unplugged[1], retry: "Choose the Pico"});
 }
 function choose(what) { job = what; start(); }
 
 // ---- sending
 let number = crypto.getRandomValues(new Uint16Array(1))[0];            // random, so that a restart is not taken for a repeat
-async function send(text) {
+async function send(text, again) {                                       // again: same number, so a listener that has some of it only fills the gaps
   const mine = turn, p = pico, message = new TextEncoder().encode(text);
   try {
     if (lit) await dark();
     if (mine !== turn) return;
     show({state: "sending", parts: [text], n: number, text: "Sending"});
     await sleep(0);
-    number = (number + 1) % 65536;
+    if (!again) number = (number + 1) % 65536;
     const plan = ow.bursts(message, number, SETTING);
     for (const b of plan) await p.transmit(b.pulses);
     await sleep(plan[plan.length - 1].us / 1000);                       // the last one is still in the air
     if (mine !== turn) return;
     const us = plan.reduce((t, b) => t + b.us, 0), flashes = plan.reduce((t, b) => t + b.pulses.length, 0);
     show({state: "sent", parts: [text], n: number, text: "Sent " + ow.ROUNDS + " times. The other computer shows it when it arrives.",
-      bits: [num(flashes) + " flashes", (us / 1000).toFixed(0) + " ms of laser time"]});
+      bits: [num(flashes) + " flashes", (us / 1000).toFixed(0) + " ms in the air"], retry: "Send again"});
   } catch (e) {
     if (mine === turn) trouble(e);
   }
@@ -267,10 +290,12 @@ function background() {
   const edge = edgecodeModule(), ow = onewayModule(edge);
   const ear = new ow.Listener((data, s) => postMessage({done: new TextDecoder("utf-8", {ignoreBOM: true}).decode(data), s}),
     (number, total, parts) => postMessage({number, total, have: parts.size, parts: ow.textSoFar(parts, total), over: ow.textSoFar(parts, total, true)}));
-  let read = 0;
+  let bursts = 0, read = 0;
   onmessage = e => {
     ear.take(e.data[0], e.data[1]);
-    if (ear.stats.bursts - ear.stats.unread !== read) { read = ear.stats.bursts - ear.stats.unread; postMessage({read}); }
+    const s = ear.stats;
+    if (s.bursts !== bursts) postMessage({read: s.bursts - s.unread > read});
+    bursts = s.bursts; read = s.bursts - s.unread;
   };
   ow.code("fast");                                                     // slow to set up, so do it before it is needed
 }
@@ -279,13 +304,14 @@ async function listen(mine) {
   if (ear) ear.terminate();
   const code = URL.createObjectURL(new Blob([edgecodeModule, "\n", onewayModule, "\n(", background, ")()"], {type: "text/javascript"}));
   ear = new Worker(code);
-  let volts = 0, bright = 0, last = null, heard = -1e9, n = 0;
-  const waiting = () => show({state: "waiting", bits: ["Sensor " + volts.toFixed(2) + " V"]});
+  let volts = 0, bright = 0, last = null, heard = -1e9, n = 0, bad = 0;       // bad: bursts in a row that could not be read
+  const waiting = () => show({state: "waiting", parts: kept ? kept.parts : [], bits: ["Sensor " + volts.toFixed(2) + " V"],
+    text: bad >= 3 ? "Light is arriving, but too weak or too shaky to read. Aim again." : kept ? "Waiting for the next message" : ""});
   ear.onerror = e => { if (mine === turn) trouble(new PicoProblem("This page could not start reading: " + e.message)); };
   ear.onmessage = ({data: m}) => {
     if (mine !== turn) return;
     heard = performance.now();
-    if (m.read) return;
+    if (m.read !== undefined) { bad = m.read ? 0 : bad + 1; return; }
     if (m.done === undefined) {
       if (last === null || last.number !== m.number) n++;
       last = m;
@@ -293,7 +319,7 @@ async function listen(mine) {
       return;
     }
     last = null;
-    show({state: "arrived", n, parts: [m.done || " "], text: "Arrived by light", bits: [m.s.blocks === 1 ? "1 block, checked" : num(m.s.blocks) + " blocks, all checked"]});
+    show(kept = {state: "arrived", n, parts: [m.done || " "], text: "Arrived by light", bits: [m.s.blocks === 1 ? "1 block, checked" : num(m.s.blocks) + " blocks, all checked"]});
   };
   waiting();
   await pico.listen((kind, value) => {
@@ -302,7 +328,8 @@ async function listen(mine) {
     bright = volts >= LIT && performance.now() - heard > 1000 ? bright + 1 : 0;       // light that is no message
     if (bright >= 3) show({state: "aiming", volts, text: volts >= AIMED ? "Aimed. Turn the laser off on the other computer, then send." : "Not aimed yet. Move the laser until this is above 3 V."});
     else if (["waiting", "aiming"].includes(now.state)) waiting();
-    else if (now.state === "arriving" && last && performance.now() - heard > GIVE_UP) show({state: "partly", n, parts: last.over});
+    else if (now.state === "arriving" && last && performance.now() - heard > GIVE_UP) show(kept = {state: "partly", n, parts: last.over});
+    else if (["arrived", "partly"].includes(now.state) && bad >= 3) waiting();
   });
   while (mine === turn) {
     await sleep(1000);
@@ -313,8 +340,11 @@ async function listen(mine) {
 // ---- buttons
 $("sender").onclick = () => choose("send");
 $("listener").onclick = () => choose("listen");
-$("again").onclick = async () => { try { await start(await Pico.choose()); } catch (e) { if (e.name !== "NotFoundError") trouble(e); } };
-$("back").onclick = async () => { turn++; job = null; await let_go(); if (ear) ear.terminate(); show({state: "home"}); };
+$("again").onclick = async () => {
+  if (now.state === "sent") { send(now.parts[0], true); return; }
+  try { await start(await Pico.choose()); } catch (e) { if (e.name !== "NotFoundError") trouble(e); }
+};
+$("back").onclick = async () => { turn++; job = kept = null; await let_go(); if (ear) ear.terminate(); show({state: "home"}); };
 $("laser").onclick = async () => {
   if (!lit) { light(); return; }
   const mine = turn;
@@ -322,6 +352,7 @@ $("laser").onclick = async () => {
   if (mine === turn) show({state: "ready"});
 };
 $("typed").oninput = ready;
+$("typed").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); document.forms[0].requestSubmit(); } };
 document.forms[0].onsubmit = e => {
   e.preventDefault();
   if ($("send").disabled) return;
@@ -330,9 +361,10 @@ document.forms[0].onsubmit = e => {
   send(text);
 };
 document.addEventListener("visibilitychange", () => { if (document.hidden && lit) $("laser").onclick(); });      // nobody is looking at the switch
-new ResizeObserver(fit).observe($("stage"));
+const room = new ResizeObserver(fit);
+for (const e of ["stage", "line", "again"]) room.observe($(e));
 if (Pico.able) {
-  navigator.serial.addEventListener("connect", e => { if (job && !pico && now.state === "unplugged") start(e.target); });
+  navigator.serial.addEventListener("connect", e => { if (job && !pico && ["unplugged", "problem"].includes(now.state)) start(e.target); });
   navigator.serial.addEventListener("disconnect", e => { if (pico && pico.port === e.target) trouble(new Error("unplugged")); });
   show({state: "home"});
 } else show({state: "unable"});

@@ -33,7 +33,8 @@ class Air {
     this.listening("Q");
   }
 }
-function pretend(air, say) {
+// mode: "" works, "silent" says nothing, "bare" is MicroPython with no program on it
+function pretend(air, say, w) {
   let text = "", timer = null;
   const stop = () => { if (timer) { clearInterval(timer); timer = air.listening = null; say("L"); } };
   return data => {
@@ -41,6 +42,8 @@ function pretend(air, say) {
     const lines = text.split("\n");
     text = lines.pop();
     for (const line of lines.map(l => l.trim())) {
+      if (w.mode === "silent") continue;
+      if (w.mode === "bare") { if (line.includes("\x04")) say("MPY: soft reboot"); say(">>> " + line); continue; }
       stop();
       if (line === "?") say("READY");
       else if (line === "N") say("N2");
@@ -57,16 +60,16 @@ function pretend(air, say) {
   };
 }
 
-// tcp: {sender: port, listener: port} for emulated Picos. -> {url, air, close}
+// tcp: {sender: port, listener: port} for emulated Picos. -> {url, air, wires, close}
 export async function picos(tcp) {
   const air = new Air(), wires = {};
   for (const name of ["sender", "listener"]) {
-    const w = wires[name] = {page: null};
+    const w = wires[name] = {page: null, mode: ""};
     const out = b => { if (w.page) w.page.write(b); };
     if (tcp) {
       const s = net.connect(tcp[name], "127.0.0.1").on("data", out).on("error", e => { console.error(name, e.message); process.exit(1); });
       w.type = b => s.write(b);
-    } else w.type = pretend(air, line => out(line + "\r\n"));
+    } else w.type = pretend(air, line => out(line + "\r\n"), w);
   }
   const server = http.createServer(async (q, r) => {
     r.setHeader("Access-Control-Allow-Origin", "*");
@@ -83,7 +86,7 @@ export async function picos(tcp) {
     }
   });
   await new Promise(done => server.listen(0, "127.0.0.1", done));
-  return {url: `http://127.0.0.1:${server.address().port}/`, air, close: () => { server.closeAllConnections(); server.close(); }};
+  return {url: `http://127.0.0.1:${server.address().port}/`, air, wires, close: () => { server.closeAllConnections(); server.close(); }};
 }
 
 // Runs in the page before anything else: Web Serial with one Pico to choose, at the other end of `wire`.
@@ -109,7 +112,7 @@ export function webSerial(wire, slow) {
         async pull(c) { try { const {value, done} = await body.read(); if (done) c.close(); else c.enqueue(value); } catch {} },
         cancel() { stop.abort(); },
       });
-      port.writable = new WritableStream({async write(b) { if (!plugged) throw lost(); await fetch(wire, {method: "POST", body: b}); }});
+      port.writable = new WritableStream({async write(b) { if (!plugged) throw lost(); if (window.stuck) await new Promise(() => {}); await fetch(wire, {method: "POST", body: b}); }});
     },
     async close() {
       if (port.readable?.locked || port.writable?.locked) throw new TypeError("still locked");
