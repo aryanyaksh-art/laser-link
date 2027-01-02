@@ -3,13 +3,15 @@
 // usage: npx tsx run.ts <uf2> <script.py>... [--delay=ns] [--jitter=ns] [--drop=prob] [--false=prob]
 // --false adds a 3 us blip 5 us after that share of flashes
 // --volts=1.0 puts that voltage on GP26
+// --save saves the scripts on the Pico and restarts it, as a real one has them, instead of typing them in
 // --tcp=port hands the Pico's USB serial to a network port, so talk.py can use it
 import fs from 'fs';
-import net from 'net';
+import path from 'path';
 import { decodeBlock } from 'uf2';
 import * as rp from 'rp2040js';
 import { bootromB1 } from './bootrom';
-const { Simulator, USBCDC, ConsoleLogger, LogLevel } = rp as any;
+import { Port, flashWriter, saving } from './usb';
+const { Simulator, ConsoleLogger, LogLevel } = rp as any;
 const opt = (k: string, d: number) => { const a = process.argv.find(x => x.startsWith(`--${k}=`)); return a ? +a.split('=')[1] : d; };
 const files = process.argv.slice(2).filter(a => !a.startsWith('--'));
 const delay = opt('delay', 0), jitter = opt('jitter', 0), drop = opt('drop', 0), blip = opt('false', 0);
@@ -38,23 +40,18 @@ mcu.gpio[15].addListener((s: any) => {
   else { const a = sim.clock.createAlarm(() => mcu.gpio[16].setInputValue(high)); a.schedule(d); }
 });
 mcu.adc.channelValues[0] = Math.round(opt('volts', 0) / 3.3 * 4095);
-const cdc = new USBCDC(mcu.usbCtrl);
+const save = process.argv.includes('--save'), flash = save ? flashWriter(mcu) : () => {};
+const usb = new Port(mcu, opt('tcp', 0));
 let out = '', sent = false;
-const queue: number[] = [];
-const tcp = opt('tcp', 0);
-let client: net.Socket | null = null;
-if (tcp) net.createServer(c => {
-  client = c;
-  c.on('data', d => { const idle = !queue.length; for (const b of d) queue.push(b); if (idle) pump(); });
-  c.on('error', () => {}); c.on('close', () => { client = null; });
-}).listen(tcp, '127.0.0.1');
-cdc.onDeviceConnected = () => { cdc.sendSerialByte(13); };
-cdc.onSerialData = (v: Uint8Array) => {
-  const t = Buffer.from(v).toString('latin1'); out += t;
-  if (!sent && out.includes('>>>')) { sent = true; out = ''; for (const c of Buffer.from('\x01' + code + '\x04')) queue.push(c); pump(); }
-  else if (sent) { client?.write(Buffer.from(v)); process.stdout.write(t.replace(/[\x04]/g, '')); if (out.includes('ALL DONE') || /Traceback[\s\S]*\x04>/.test(out)) { console.log(`\n[emulator] flashes=${edges} shortest flash=${(minHigh/1000).toFixed(2)}us`); process.exit(0); } }
+usb.onText = t => {
+  out = (out + t).slice(-5000);
+  if (!sent && out.includes('>>>')) { sent = true; out = ''; usb.type(save ? saving(files.slice(1).map(f => ({ name: path.basename(f), text: fs.readFileSync(f, 'utf8').replace(/\r/g, '') }))) : Buffer.from('\x01' + code + '\x04')); }
+  else if (sent) {
+    if (out.includes('READY')) usb.booted();
+    process.stdout.write(t.replace(/[\x04]/g, ''));
+    if (!save && (out.includes('ALL DONE') || /Traceback[\s\S]*\x04>/.test(out))) { console.log(`\n[emulator] flashes=${edges} shortest flash=${(minHigh/1000).toFixed(2)}us`); process.exit(0); }
+  }
 };
-function pump() { for (let i = 0; i < 32 && queue.length; i++) cdc.sendSerialByte(queue.shift()!); if (queue.length) setTimeout(pump, 2); }
 mcu.core.PC = 0x10000000;
 
 // rp2040js runs its PIO blocks on a separate timer and ignores clock dividers.
@@ -91,7 +88,7 @@ function pioCycles(n: number) {
 function execute() {
   for (let i = 0; i < 300000; i++) {
     if (mcu.core.waiting) pioCycles(Math.max(1, Math.min(200, Math.ceil(sim.clock.nanosToNextAlarm / 8) || 1)));
-    else pioCycles(mcu.core.executeInstruction());
+    else { flash(); pioCycles(mcu.core.executeInstruction()); }
   }
   setImmediate(execute);
 }

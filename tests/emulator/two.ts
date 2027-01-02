@@ -5,18 +5,19 @@
 //   python oneway.py listen --port socket://127.0.0.1:8802
 //   python oneway.py send hello --port socket://127.0.0.1:8801
 import fs from 'fs';
-import net from 'net';
+import path from 'path';
 import { decodeBlock } from 'uf2';
 import * as rp from 'rp2040js';
 import { bootromB1 } from './bootrom';
-const { Simulator, USBCDC, ConsoleLogger, LogLevel } = rp as any;
+import { Port, flashWriter, saving } from './usb';
+const { Simulator, ConsoleLogger, LogLevel } = rp as any;
 const opt = (k: string, d: number) => { const a = process.argv.find(x => x.startsWith(`--${k}=`)); return a ? +a.split('=')[1] : d; };
 const files = process.argv.slice(2).filter(a => !a.startsWith('--'));
 const uf2 = fs.readFileSync(files[0]);
-const code = files.slice(1).map(f => fs.readFileSync(f, 'utf8')).join('\n').replace(/\r/g, '');
+const typed = saving(files.slice(1).map(f => ({ name: path.basename(f), text: fs.readFileSync(f, 'utf8').replace(/\r/g, '') })));
 
 class Pico {
-  sim = new Simulator(); mcu = this.sim.rp2040; ready = false;
+  sim = new Simulator(); mcu = this.sim.rp2040; ready = false; flash: () => void;
   private acc = [[0, 0, 0, 0], [0, 0, 0, 0]]; private hold = [[0, 0, 0, 0], [0, 0, 0, 0]];
   constructor(readonly name: string, port: number) {
     const { mcu } = this;
@@ -26,23 +27,15 @@ class Pico {
       const b = decodeBlock(new Uint8Array(uf2.subarray(i, i + 512)));
       mcu.flash.set(b.payload, b.flashAddress - 0x10000000);
     }
-    const cdc = new USBCDC(mcu.usbCtrl), queue: number[] = [];
-    let client: net.Socket | null = null, out = '', sent = false;
-    const pump = () => { for (let i = 0; i < 32 && queue.length; i++) cdc.sendSerialByte(queue.shift()!); if (queue.length) setTimeout(pump, 2); };
-    const type = (d: Uint8Array) => { const idle = !queue.length; for (const b of d) queue.push(b); if (idle) pump(); };
-    net.createServer(c => {
-      client = c;
-      c.on('data', type); c.on('error', () => {}); c.on('close', () => { if (client === c) client = null; });
-    }).listen(port, '127.0.0.1');
-    cdc.onDeviceConnected = () => cdc.sendSerialByte(13);
-    cdc.onSerialData = (v: Uint8Array) => {
-      if (client) client.write(Buffer.from(v));
+    const usb = new Port(mcu, port);
+    let out = '', sent = false;
+    usb.onText = t => {
       if (this.ready) return;
-      out += Buffer.from(v).toString('latin1');
-      if (!sent && out.includes('>>>')) { sent = true; out = ''; type(Buffer.from('\x01' + code + '\x04')); }
-      else if (sent && out.includes('READY')) { this.ready = true; console.log(name, 'ready'); }
-      else if (/Traceback[\s\S]*\x04>/.test(out)) { console.log(name, out); process.exit(1); }
+      out += t;
+      if (!sent && out.includes('>>>')) { sent = true; out = ''; usb.type(typed); }
+      else if (sent && out.includes('READY')) { this.ready = true; usb.booted(); console.log(name, 'ready'); }
     };
+    this.flash = flashWriter(mcu);
     mcu.core.PC = 0x10000000;
     for (const pio of mcu.pio) pio.run = () => {};              // stepped below instead: see run.ts
   }
@@ -74,7 +67,7 @@ class Pico {
     const { clock } = this.sim;
     while (clock.nanos < until) {
       if (this.mcu.core.waiting) this.pio(Math.max(1, Math.min(200, Math.ceil(clock.nanosToNextAlarm / 8) || 1)));
-      else this.pio(this.mcu.core.executeInstruction());
+      else { this.flash(); this.pio(this.mcu.core.executeInstruction()); }
     }
   }
 }

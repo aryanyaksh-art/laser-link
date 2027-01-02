@@ -89,10 +89,45 @@ def pulse_words(pulses):
 class Pico:
     def __init__(self, port):
         import serial
-        self.s = serial.serial_for_url(port, 115200, timeout=20)
+        self.s = serial.serial_for_url(port, 115200, timeout=20, write_timeout=10)
         self.got = b""                          # read from the Pico but not used yet
-        self.s.write(b"?\n")
-        self._reply(b"READY")
+        try:
+            self._wake()
+        except BaseException:
+            self.s.close()
+            raise
+
+    PATIENCE = 6        # seconds without an answer before the Pico's program is started again
+
+    def _wake(self):
+        """Get the Pico's attention, whatever the last program left behind.
+
+        A program killed while it was sending leaves half a command on the Pico, and the next thing typed becomes its
+        other half. One killed while it was receiving leaves half an answer. So end the line first, ask until the answer
+        comes, and throw away what came before it. If nothing helps, start the Pico's program again."""
+        usual, self.s.timeout = self.s.timeout, 0.1
+        try:
+            for first in (b"", b"\x03\x03\x02\x04"):           # stop what runs, and start main.py as after plugging in
+                self.s.write(first)
+                seen, end, last, ask = b"", time.time() + self.PATIENCE, time.time() + 4 * self.PATIENCE, 0
+                while time.time() < end:
+                    if time.time() > ask:
+                        self.s.write(b"\n?\r\n")          # the MicroPython prompt only answers to \r
+                        ask = time.time() + 1
+                    new = self.s.read(4096)
+                    seen = (seen + new)[-9000:]
+                    if len(new) == 4096:                        # still busy with a long answer to somebody else
+                        end = max(end, min(time.time() + 3, last))
+                    if b"READY\r\n" in seen:
+                        end = time.time() + 2
+                        while self.s.read(4096) and time.time() < end:     # answers to asking twice
+                            pass
+                        return
+                    if b">>>" in (seen.partition(b"soft reboot")[2] if first else seen):     # no program is running
+                        break
+        finally:
+            self.s.timeout = usual
+        raise OSError("No answer from the Pico. Is main.py saved on it?")
 
     def _line(self):
         """One line, read in big pieces: byte-by-byte reading is so slow that Windows drops some of a long reply"""

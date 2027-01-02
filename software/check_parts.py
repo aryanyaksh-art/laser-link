@@ -147,15 +147,18 @@ def connect(port):
         raise SetupProblem("No Pico found on USB.\n  - Use a USB cable that carries data: some only charge\n"
                            "  - A new Pico needs MicroPython first. Hold BOOTSEL while plugging it in, then drop the .uf2 file on it")
     try:
-        with serial.serial_for_url(port, 115200, timeout=1) as s:
-            check_program(s)
-        beam = Pico(port)
+        try:
+            beam = Pico(port)
+        except serial.SerialException:
+            raise
+        except OSError:                                 # it does not answer: find out why
+            with serial.serial_for_url(port, 115200, timeout=1) as s:
+                check_program(s)
+            beam = Pico(port)
     except serial.SerialException as e:
         if "denied" in str(e).lower() or "busy" in str(e).lower():
             raise SetupProblem(f"Another program is using the Pico on {port}. Close Thonny and run this again")
         raise SetupProblem(f"Could not open {port}. Check the port name and the cable")
-    ask_pico(beam.s, 0.5)       # a second READY left over would be mistaken for a recording
-    beam.s.timeout = 20
     print("Connected to the Pico on", port)
     return beam
 
