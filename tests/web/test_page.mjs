@@ -41,12 +41,12 @@ socket.onmessage = ({data}) => {
   else if (m.method === "Runtime.exceptionThrown") problems.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
 };
 class Tab {
-  static async open(wire, before = "", page = PAGE) {
+  static async open(wire, before = "", page = PAGE, known = []) {
     const t = new Tab(), {targetId} = await call("Target.createTarget", {url: "about:blank", newWindow: true});      // a tab behind another one gets slow timers
     t.id = (await call("Target.attachToTarget", {targetId, flatten: true})).sessionId;
     await t.call("Runtime.enable"); await t.call("Page.enable");
     await t.call("Emulation.setDeviceMetricsOverride", {width: 1100, height: 700, deviceScaleFactor: 2, mobile: false});
-    await t.call("Page.addScriptToEvaluateOnNewDocument", {source: before || `(${webSerial})(${JSON.stringify(link.url + wire)}, ${emulated ? 20 : 1})`});
+    await t.call("Page.addScriptToEvaluateOnNewDocument", {source: before || `(${webSerial})(${JSON.stringify(link.url)}, ${JSON.stringify(wire)}, ${JSON.stringify(known)}, ${emulated ? 20 : 1})`});
     await t.call("Page.navigate", {url: page.startsWith("http") ? page : pathToFileURL(page).href});
     await t.until("document.readyState === 'complete' && document.getElementById('message').textContent", x => x);
     return t;
@@ -109,9 +109,9 @@ const tests = {
     await sender.state("sent");
   },
   async "blinking shows which Pico it is, and listening goes on after it"() {
-    await listener.press("blink"); await listener.until("$('blink').disabled", x => !x);
+    await listener.press("blink"); await listener.until("blinking", x => !x);
     if (!emulated) assert.equal(wires.listener.blinks, 1);
-    await sender.press("blink"); await sender.until("$('blink').disabled", x => !x);
+    await sender.press("blink"); await sender.until("blinking", x => !x);
     await sender.send("after the blink"); await listener.shows("after the blink"); await sender.state("sent");
   },
   ...!emulated && {
@@ -206,6 +206,93 @@ const tests = {
       const most = "0123456789 abcdefgh ".repeat(250);
       await sender.send(most); await listener.shows(most); await sender.state("sent");
     },
+    async "the same text again can be told from the first"() {
+      await sender.send("twice"); await listener.shows("twice"); await sender.state("sent"); await sleep(700);
+      await listener.get("window.first = $('message').firstChild, 0");
+      await sender.send("twice"); await listener.until("first.isConnected", x => !x); await sender.state("sent");
+    },
+    async "unplugged while a message comes in: what has come stays, and sending again fills the rest"() {
+      const from = air.sent;
+      air.card = n => n > from;                                         // only the first burst gets through
+      await sender.send(TEXT); await listener.state("arriving"); await listener.get("unplug()");
+      assert.match(await listener.text(), /^word0 .*\u00b7\u00b7\u00b7/);
+      await sender.state("sent"); await sleep(300);
+      await listener.get("plug()"); await listener.state("waiting");
+      const all = (air.sent - from) / 3, next = air.sent;
+      air.card = n => (n - next) % all === 0;                           // now everything but the first
+      await sender.press("again"); await listener.shows(TEXT); await sender.state("sent");
+      air.card = () => false;
+    },
+    async "cut off while the next message is being typed: neither is lost"() {
+      await sender.get("window.pulled = new Promise(r => { const t = setInterval(() => { if (now.state === 'sending') { clearInterval(t); $('typed').value = 'the next one'; unplug(); r(now.state); } }, 1); }), 0");
+      await sender.send("the one that was cut off"); await sender.get("pulled"); await sender.get("plug()"); await sender.state("ready");
+      assert.equal(await sender.get("unsent"), "the one that was cut off");
+      await sender.get("$('again').click(), $('typed').value = 'the next one', unplug()");       // in the same instant
+      assert.equal(await sender.get("unsent"), "the one that was cut off");
+      await sender.get("plug()"); await sender.state("ready");
+      assert.equal(await sender.get("$('typed').value"), "the next one");
+      await sender.press("again"); await listener.shows("the one that was cut off"); await sender.state("sent");
+      assert.equal(await sender.get("$('typed').value"), "the next one");
+      await sender.get("$('typed').value = '', 0");
+    },
+    async "letters that join up stay joined, and long emoji count as one letter"() {
+      const words = "\u0645\u0631\u062d\u0628\u0627 \u0628\u0627\u0644\u0639\u0627\u0644\u0645 \u0928\u092e\u0938\u094d\u0924\u0947";
+      await sender.send(words); await listener.shows(words); await sender.state("sent");
+      assert.deepEqual(await listener.get("[...$('message').children].map(s => s.textContent)"), words.split(/(?= )|(?<= )/));
+      await listener.picture("joined");
+      await sender.get("$('typed').value = '\u{1F469}\u200D\u{1F680}'.repeat(MOST), $('typed').oninput()");
+      assert.equal(await sender.get("$('over').textContent"), "");
+      await sender.get("$('typed').value = '', ready()");
+    },
+    async "keyboard: the focus is never lost"() {
+      const where = "document.activeElement.id", tab = async () => { for (const type of ["keyDown", "keyUp"]) await sender.call("Input.dispatchKeyEvent", {type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9}); };
+      await sender.get("$('back').focus(), $('back').click()"); await sender.shows("Laser Link");
+      assert.equal(await sender.get(where), "sender");
+      await tab(); assert.equal(await sender.get(where), "listener");
+      await sender.get("$('sender').focus(), $('sender').click()"); await sender.shows("Ready to send");
+      assert.equal(await sender.get(where), "typed");
+      await sender.send("focus"); await sender.state("sent"); await sender.get("$('again').focus(), $('again').click()"); await sender.state("sending").catch(() => {}); await sender.state("sent");
+      assert.notEqual(await sender.get(where), "");
+      await sender.get("$('blink').focus(), $('blink').click()"); await sleep(200);
+      assert.equal(await sender.get(where), "blink");
+      await sender.get("unplug()"); assert.equal(await sender.get(where), "again"); await sender.get("plug()"); await sender.shows("Ready to send");
+      assert.equal(await sender.get(where), "typed");
+    },
+    async "screen readers: every message is announced once and can be read again"() {
+      const tree = async () => (await listener.call("Accessibility.getFullAXTree")).nodes.filter(n => !n.ignored && n.role?.value === "StaticText").map(n => n.name.value);
+      await listener.get("window.said = [], new MutationObserver(() => said.push($('spoken').textContent)).observe($('spoken'), {childList: true, characterData: true, subtree: true}), 0");
+      await sender.send("read me"); await listener.shows("read me"); await sender.state("sent");
+      assert.deepEqual((await listener.get("said")).filter(s => /read me/.test(s)).length, 1);
+      await listener.get("unplug(), plug()"); await listener.state("waiting");
+      assert.ok((await tree()).includes("read me"), "the message can be found: " + await tree());
+      const hidden = await listener.get("show({state: 'arrived', parts: ['" + TEXT + "', '" + TEXT + "', '" + TEXT + "']}), [...document.querySelectorAll('[aria-hidden=true]')].some(e => e.tabIndex >= 0 || e.querySelector('[tabindex], button, textarea'))");
+      assert.equal(hidden, false, "something that can have the focus is hidden from screen readers");
+      await listener.get("plug(), 0");
+    },
+    async "two Picos on one computer: a page does not take the other page's Pico"() {
+      const t = await Tab.open("listener", "", PAGE, ["sender"]);       // the browser only knows the sender's, which the other page is using
+      await listener.press("back"); await listener.shows("Laser Link");
+      await t.press("listener"); await t.shows("Waiting for a message");
+      assert.equal(await t.get("asked"), 1);
+      await sender.send("one computer"); await t.shows("one computer"); await sender.state("sent");
+      // both are pulled out and put back, the sender's first. The browser may show them as new ones
+      for (const p of [t]) { await p.get("unplug('listener'), unplug('sender')"); await p.state("unplugged"); }
+      await sender.get("unplug()"); await sender.state("unplugged");
+      await t.get("plug('sender', true)"); await sleep(300);
+      assert.equal(await t.state("unplugged"), "unplugged");
+      assert.match(await t.get("$('line').textContent"), /more than one Pico/);
+      await sender.get("plug()"); await sender.shows("Ready to send");
+      await t.get("plug('listener', true)"); await sleep(300); await t.press("again"); await t.state("waiting");
+      await sender.send("still the right way round"); await t.shows("still the right way round"); await sender.state("sent");
+      await t.press("back"); await t.shows("Laser Link"); await listener.press("listener"); await listener.state("waiting");
+    },
+    async "a Pico with old files: the page says so, and one without Blink still works"() {
+      await sender.press("back"); wires.sender.version = 1; await sender.press("sender");
+      await sender.until("$('line').textContent", x => /old Laser Link files/.test(x));
+      wires.sender.version = 2; await sender.get("plug()"); await sender.shows("Ready to send");
+      assert.equal(await sender.get("$('blink').hidden"), true);
+      wires.sender.version = 3; await sender.get("unplug(), plug()"); await sender.shows("Ready to send");
+    },
     async "swapping jobs"() {
       await sender.press("back"); await listener.press("back");
       await sender.shows("Laser Link"); await listener.shows("Laser Link");
@@ -265,14 +352,15 @@ const tests = {
         aiming: ["listen", "{state: 'aiming', volts: 1.23, text: 'Not aimed yet. Move the laser until this is above 3 V.'}"],
         arrived: ["listen", `{state: 'arrived', parts: ['${TEXT}'], text: 'Arrived by light', bits: ['6 blocks, all checked']}`]};
       const wrong = [];
-      for (const [width, height] of [[320, 568], [375, 667], [667, 375], [640, 360], [1920, 1080]]) {
+      for (const [width, height] of [[320, 568], [375, 667], [667, 375], [640, 360], [1920, 1080], [320, 256]]) {
         await t.call("Emulation.setDeviceMetricsOverride", {width, height, deviceScaleFactor: 2, mobile: width < 700});
         for (const [name, [job, state]] of Object.entries(states)) {
           await t.get(`job = ${JSON.stringify(job)}, show(${state}), $("typed").value = ${JSON.stringify(name === "ready" ? "one\ntwo\nthree\nfour" : "")}, ready(), new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
           const bad = await t.get(`(() => {
             const seen = ["job", "blink", "back", "message", "line", "sender", "listener", "again", "typed", "send", "laser", "safety"].map(id => [id, $(id).getBoundingClientRect()]).filter(([, r]) => r.width && r.height), bad = [];
             if (document.documentElement.scrollWidth > innerWidth) bad.push("wider than the window");
-            for (const [id, r] of seen) if (r.left < 0 || r.top < 0 || r.right > innerWidth + 16 || r.bottom > innerHeight) bad.push(id + " is cut off");
+            if (innerHeight > 300 && document.documentElement.scrollHeight > innerHeight) bad.push("taller than the window");
+            for (const [id, r] of seen) if (r.left < 0 || r.top < 0 || r.right > innerWidth + 16 || r.bottom > Math.max(innerHeight, document.documentElement.scrollHeight)) bad.push(id + " is cut off");
             for (const [a, r] of seen) for (const [b, q] of seen) if (a < b && r.left < q.right - 1 && q.left < r.right - 1 && r.top < q.bottom - 1 && q.top < r.bottom - 1) bad.push(a + " is over " + b);
             return bad;
           })()`);
@@ -305,7 +393,7 @@ let bad = 0;
 try {
   for (const [name, test] of Object.entries(tests)) {
     const start = Date.now();
-    try { await test(); console.log(`ok   ${name}  (${((Date.now() - start) / 1000).toFixed(1)} s)`); } catch (e) { bad++; console.log(`FAIL ${name}\n     ${e.message}`); break; }
+    try { await test(); console.log(`ok   ${name}  (${((Date.now() - start) / 1000).toFixed(1)} s)`); } catch (e) { bad++; console.log(`FAIL ${name}\n     ${e.message}`); if (!process.argv.includes("--all")) break; }
   }
   if (problems.length) { bad++; console.log("FAIL errors on the page:", problems); }
 } finally {

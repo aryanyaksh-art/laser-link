@@ -4,6 +4,7 @@ const sleep = ms => new Promise(done => setTimeout(done, ms));
 
 class PicoProblem extends Error {}                      // its message can be shown to people
 
+class PicoBusy extends PicoProblem {}
 class NoProgram extends PicoProblem {}
 
 class Pico {
@@ -20,7 +21,7 @@ class Pico {
     for (let n = 0; ; n++) {                            // just after it is plugged in, the computer may need a moment
       try { await port.open({baudRate: 115200, bufferSize: 1 << 16}); break; } catch {
         if (!this.port) throw new Error("closed");
-        if (n === 5) throw new PicoProblem("Another program or tab is using this Pico. Close it, then try again." +
+        if (n === 5) throw new PicoBusy("Another program or tab is using this Pico. Close it, then try again." +
           (/Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent) ? " On Linux, your user may also need to join the dialout group." : ""));
         await sleep(300);
       }

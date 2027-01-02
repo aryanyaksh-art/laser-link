@@ -294,12 +294,12 @@ The straight-line fix is now in the laptop app (`software/link.py`). It learns f
 | Same bursts as the Python, flash for flash (`web/test_web.py`) | Pass. 264 of 264, at all three settings |
 | Same answer as the Python on damaged bursts: flashes lost, blocked, false, or cut off at the ends | Pass. 150 of 150, also when part or all of a burst could not be read |
 | Same messages heard as the Python, with 0, 2 and 5% of flashes lost and two clocks that disagree | Pass. 15 of 15 runs |
-| Typed text to shown text in two Chrome windows, with stand-in Picos (`web/test_page.mjs`) | Pass. Also with 5% of flashes lost, a card in the beam, light too shaky to read, a Pico pulled out or not answering, 5,000 letters, and no internet. In Chrome and Edge |
-| Every state of the page at five window sizes, from a small phone to a big screen | Pass. Nothing is cut off or overlaps |
+| Typed text to shown text in two Chrome windows, with stand-in Picos (`web/test_page.mjs`) | Pass. Also with 5% of flashes lost, a card in the beam, light too shaky to read, a Pico pulled out in the middle of a message or not answering, old Pico files, two Picos and two pages on one computer, 5,000 letters, Arabic, Hindi and emoji, keyboard only, and no internet. In Chrome and Edge |
+| Every state of the page at six window sizes, from a phone to a big screen, and zoomed to 400% | Pass. Nothing is cut off or overlaps |
 | The same with two emulated Picos running the real Pico program, 2% of flashes lost, 30 ns of wobble | Pass. 5 short messages and one of 1,000 characters |
 | The same with every flash blocked | Pass. Nothing was shown |
 
-- **Speed:** at the safe setting, 1,000 letters sent 3 times take 0.15 s in the air, and show about 5 ms after the first round has landed. Reading takes about 0.4 of the time in the air, so it keeps up. At the two faster settings the first message of a session shows 0.3 to 1.7 s late, because the page first learns how the laser switches. This is the decoding alone, in Node, with simulated light. The USB cable adds to it.
+- **Speed:** at the safe setting, 1,000 letters sent 3 times take 0.15 s in the air, and show about 5 ms after the first round has landed. Reading takes about 0.4 of the time in the air, so it keeps up. It keeps up with a long stream too: 10,000 random bytes at 15 ns of wobble, with up to 2% of flashes lost, took 0.2 to 0.3 of the time in the air at the safe setting, 0.4 to 0.5 at quick and 0.6 to 0.7 at fast. The Python took 2.3 and 4.2 times the air time at safe and fast on the same busy laptop, with none lost. At the two faster settings the first message of a session shows 0.3 to 1.7 s late, because the page first learns how the laser switches. This is the decoding alone, in Node, with simulated light. The USB cable adds to it.
 - The stand-in and emulated Picos replace the browser's USB connection too. The browser's own list of Picos has not been tried.
 
 ## Problems found and fixed

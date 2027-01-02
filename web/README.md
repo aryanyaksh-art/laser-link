@@ -12,7 +12,7 @@ One page that sends or receives messages with a Laser Link Pico. Nothing to inst
 2. Plug in a Pico that already has the [Laser Link program](../docs/build-guide.md) on it. Use a USB cable that carries data.
 3. Open `index.html` in Chrome, Edge or Firefox. It needs no internet.
 4. Press **Send** or **Listen**, pick the Pico in the list, and press **Connect**.
-5. Two Picos on one computer? Open the page twice. Press **Blink** to see which Pico a page is using.
+5. Two Picos on one computer? Open the page twice, in two windows. Press **Blink** to see which Pico a page is using.
 6. To aim, press **Turn laser on** on the sending computer. Move the laser until the listening computer says it is aimed.
 7. Type a message and press Enter. Shift+Enter starts a new line.
 
@@ -25,8 +25,10 @@ One page that sends or receives messages with a Laser Link Pico. Nothing to inst
 | `Some of this page is missing` | The page was opened from inside the zip. Extract the whole folder first |
 | No Pico in the list | Another USB cable. Some only charge |
 | `Another program or tab is using this Pico` | Close Thonny, the Python pages, or the other tab |
-| `This Pico has no Laser Link program on it` | Copy `laser_link.py` and `main.py` to it, as in the [build guide](../docs/build-guide.md#set-up-once) |
-| `Unplugged` | Plug it back in. The page carries on by itself, and your words are still there |
+| `This computer has more than one Pico` | After a replug the browser can't tell them apart. Press **Choose the Pico** |
+| The laser does not turn on | This page may have the listening Pico. Press **Blink** to check, and **Change** to pick again |
+| `This Pico has old Laser Link files` or `no Laser Link program` | Copy `laser_link.py` and `main.py` to it, as in the [build guide](../docs/build-guide.md#set-up-once) |
+| `Unplugged` | Plug it back in. The page carries on by itself. Your words are still there, and so is what had arrived |
 | Dots in the message, or nothing arrives | Something was in the beam. Press **Send again**: only the missing parts are filled in |
 | `Light is arriving, but too weak or too shaky to read` | Aim again |
 

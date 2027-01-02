@@ -46,7 +46,7 @@ function pretend(air, say, w) {
       if (w.mode === "bare") { if (line.includes("\x04")) say("MPY: soft reboot"); say(">>> " + line); continue; }
       stop();
       if (line === "?") say("READY");
-      else if (line === "N") say("N" + (w.version || 3));
+      else if (line === "N") { if (w.version !== 1) say("N" + (w.version || 3)); }
       else if (line === "B") { w.blinks = (w.blinks || 0) + 1; say("B"); }
       else if (line[0] === "T") {
         const b = Buffer.from(line.slice(5), "base64");
@@ -80,6 +80,8 @@ export async function picos(tcp) {
       for await (const b of q) all.push(b);
       w.type(Buffer.concat(all).toString("latin1"));
       r.end();
+    } else if (w.page) {
+      r.statusCode = 409; r.end();                      // one program at a time, as on a real port
     } else {
       w.page = r;
       r.flushHeaders();
@@ -90,42 +92,51 @@ export async function picos(tcp) {
   return {url: `http://127.0.0.1:${server.address().port}/`, air, wires, close: () => { server.closeAllConnections(); server.close(); }};
 }
 
-// Runs in the page before anything else: Web Serial with one Pico to choose, at the other end of `wire`.
+// Runs in the page before anything else: Web Serial with Picos to choose from.
+// own: the one the person picks. known: those the browser was allowed to use before. Each is a name at the other end of `url`.
 // slow: how many times slower than real ones the Picos run. The page's clock and waits are slowed down as much
-export function webSerial(wire, slow) {
+export function webSerial(url, own, known, slow) {
   if (slow > 1) {
     const now = performance.now.bind(performance), wait = setTimeout;
     performance.now = () => now() / slow;
     window.setTimeout = (f, ms, ...more) => wait(f, ms * slow, ...more);
   }
   window.realSerial = "serial" in navigator;
-  let allowed = false, plugged = true, cut = null;
   const lost = () => new DOMException("The device has been lost.", "NetworkError");
-  const port = {
-    readable: null, writable: null,
-    getInfo: () => ({usbVendorId: 0x2E8A, usbProductId: 5}),
-    setSignals: async () => {},
-    async open({baudRate}) {
-      if (!baudRate || port.readable) throw new DOMException("open", "InvalidStateError");
-      const stop = new AbortController(), body = (await fetch(wire, {signal: stop.signal})).body.getReader();
-      port.readable = new ReadableStream({
-        start(c) { cut = () => { port.readable = port.writable = null; stop.abort(); c.error(lost()); }; },
-        async pull(c) { try { const {value, done} = await body.read(); if (done) c.close(); else c.enqueue(value); } catch {} },
-        cancel() { stop.abort(); },
-      });
-      port.writable = new WritableStream({async write(b) { if (!plugged) throw lost(); if (window.stuck) await new Promise(() => {}); await fetch(wire, {method: "POST", body: b}); }});
-    },
-    async close() {
-      if (port.readable?.locked || port.writable?.locked) throw new TypeError("still locked");
-      port.readable = port.writable = null;
-    },
-  };
+  function make(name) {
+    let cut = null;
+    const port = {
+      name, plugged: true, readable: null, writable: null,
+      getInfo: () => ({usbVendorId: 0x2E8A, usbProductId: 5}),
+      setSignals: async () => {},
+      async open({baudRate}) {
+        if (!baudRate || port.readable) throw new DOMException("open", "InvalidStateError");
+        const stop = new AbortController(), r = await fetch(url + name, {signal: stop.signal});
+        if (!r.ok || !port.plugged) throw new DOMException("Failed to open serial port.", "NetworkError");
+        const body = r.body.getReader();
+        port.readable = new ReadableStream({
+          start(c) { cut = () => { port.readable = port.writable = null; stop.abort(); c.error(lost()); }; },
+          async pull(c) { try { const {value, done} = await body.read(); if (done) c.close(); else c.enqueue(value); } catch {} },
+          cancel() { stop.abort(); },
+        });
+        port.writable = new WritableStream({async write(b) { if (!port.plugged) throw lost(); if (window.stuck) await new Promise(() => {}); await fetch(url + name, {method: "POST", body: b}); }});
+      },
+      async close() {
+        if (port.readable?.locked || port.writable?.locked) throw new TypeError("still locked");
+        port.readable = port.writable = null;
+      },
+      pull() { port.plugged = false; cut?.(); cut = null; },
+    };
+    return port;
+  }
+  const ports = {[own]: make(own)}, allowed = new Set(known);
+  for (const name of known) ports[name] ||= make(name);
   const serial = Object.assign(new EventTarget(), {
-    getPorts: async () => allowed && plugged ? [port] : [],
-    requestPort: async () => { if (window.nothingToChoose) throw new DOMException("No port selected by the user.", "NotFoundError"); allowed = true; return port; },
+    getPorts: async () => Object.values(ports).filter(p => p.plugged && allowed.has(p.name)),
+    requestPort: async () => { if (window.nothingToChoose) throw new DOMException("No port selected by the user.", "NotFoundError"); window.asked = (window.asked || 0) + 1; allowed.add(own); return ports[own]; },
   });
-  const tell = kind => { const e = new Event(kind); Object.defineProperty(e, "target", {value: port}); serial.dispatchEvent(e); };
-  window.unplug = () => { plugged = false; cut?.(); tell("disconnect"); };
-  window.plug = () => { plugged = true; tell("connect"); };
+  const tell = (kind, port) => { const e = new Event(kind); Object.defineProperty(e, "target", {value: port}); serial.dispatchEvent(e); };
+  window.unplug = (name = own) => { const p = ports[name]; p.pull(); tell("disconnect", p); };
+  window.plug = (name = own, other) => { if (other) ports[name] = make(name); ports[name].plugged = true; tell("connect", ports[name]); };      // other: the browser sees a new port
   Object.defineProperty(navigator, "serial", {value: serial});
 }

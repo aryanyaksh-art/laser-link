@@ -51,11 +51,13 @@ textarea::placeholder { color: var(--dim); opacity: 1; }
 #over { flex: none; margin-top: 8px; text-align: center; font-size: 13px; }
 #over:empty { display: none; }
 #safety { flex: none; margin-top: 10px; text-align: center; color: var(--dim); font-size: 13px; }
-#spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .in { animation: in .6s cubic-bezier(.2, 0, .2, 1) both; }
 .busy { animation: breathe 2.4s ease-in-out infinite; }
 @keyframes in { from { opacity: 0; } }
 @keyframes breathe { 50% { opacity: .55; } }
+@media (max-height: 320px) { html, body { height: auto; } body { min-height: 100dvh; } #stage { flex: 1 0 auto; min-height: 180px; } }      /* zoomed in a lot: scroll */
+@media (forced-colors: active) { button, form { border: 1px solid; } }
 @media (max-height: 420px) { body { padding-top: 8px; padding-bottom: 8px; } #stage { padding: 4px 0; } #line, #pick { margin-top: 12px; } #laser, #safety { margin-top: 2px; } textarea { max-height: 64px; } }
 @media (prefers-reduced-motion: reduce) { .in, .busy { animation: none; } button { transition: none; } }
 </style>
@@ -64,18 +66,19 @@ textarea::placeholder { color: var(--dim); opacity: 1; }
 <header><span id="job"></span><span><button id="blink" title="Blink the green light on this page's Pico" hidden>Blink</button><button id="back" hidden>Change</button></span></header>
 <main id="stage">
   <div id="message" dir="auto" aria-hidden="true"></div>
+  <p id="plain" class="unseen" dir="auto"></p>
   <p id="line"></p>
   <div id="pick" hidden><button id="sender">Send</button><button id="listener">Listen</button></div>
   <button id="again" hidden></button>
 </main>
 <form autocomplete="off" hidden>
-  <textarea id="typed" rows="1" aria-label="Message to send by light" placeholder="Send a message by light" enterkeyhint="send"></textarea>
+  <textarea id="typed" rows="1" dir="auto" aria-label="Message to send by light" placeholder="Send a message by light" enterkeyhint="send"></textarea>
   <button id="send" disabled>Send</button>
 </form>
 <p id="over" role="status"></p>
 <button id="laser" hidden>Turn laser on</button>
 <p id="safety">Never look into the laser or its reflection.</p>
-<div id="spoken" role="status"></div>
+<div id="spoken" class="unseen" role="status"></div>
 <script src="edgecode.js"></script>
 <script src="oneway.js"></script>
 <script src="pico.js"></script>
@@ -97,7 +100,7 @@ const STATE = {
   unplugged: ["Unplugged", "Plug the Pico in. It reconnects by itself."],
   problem: ["The Pico is not ready", ""],
   ready: ["Ready to send", "Aim first: turn the laser on, and move it until the other computer says it is aimed."],
-  lit: ["Laser on", "Move it until the other computer says it is aimed. Sending turns it off."],
+  lit: ["Laser on", "Move it until the other computer says it is aimed. Sending turns it off. No light? This may be the other Pico."],
   sending: ["Sending", ""],
   sent: ["", ""],
   waiting: ["Waiting for a message", ""],
@@ -111,15 +114,16 @@ const MOST = 5000;                      // letters in one message
 const GIVE_UP = 3000;                   // ms without a new piece before a message counts as over
 const setting = new URLSearchParams(location.search).get("setting"), edge = edgecodeModule(), ow = onewayModule(edge);
 const SETTING = setting in ow.SETTINGS ? setting : "safe";
-let now = {state: "home"}, shown = [], key = "";
+let now = {state: "home"}, shown = [], drawn = null, key = "";
 let kept = null;                        // the last message that came in. It stays on screen until the next one
 let job = null, pico = null, lit = false, turn = 0;        // turn: goes up whenever the page starts something else
 
 // ---- showing
-// Whole letters and emoji, or whole words when there are very many. null stands for a piece that is missing.
+// Whole letters and emoji, or whole words when there are very many or when letters join up, as in Arabic and Hindi. null stands for a piece that is missing.
+const JOINED = /[\u0600-\u0dff\u0e00-\u109f\u1780-\u18af]/;
 const letters = new Intl.Segmenter(undefined, {granularity: "grapheme"});
 function split(parts) {
-  const many = parts.reduce((n, p) => n + (p || "").length, 0) > 400;
+  const many = parts.reduce((n, p) => n + (p || "").length, 0) > 400 || parts.some(p => JOINED.test(p || ""));
   return parts.flatMap(p => p === null ? [null] : many ? p.match(/\s+|\S+/g) || [] : Array.from(letters.segment(p), s => s.segment));
 }
 
@@ -145,7 +149,7 @@ function decoded(parts) {
 function quiet(text, look, busy) {
   shown = [];
   box.style.cssText = "";
-  box.removeAttribute("tabindex");
+  readable(false);
   if (box.className === look && look.includes("volts")) { box.firstChild.textContent = text; return; }
   box.className = look;
   const s = document.createElement("span");
@@ -161,11 +165,12 @@ function fit() {
   const height = $("stage").clientHeight, long = box.textContent.length > 160;
   const rest = [$("line"), $("again")].reduce((h, e) => h + (e.hidden ? 0 : e.offsetHeight + parseFloat(getComputedStyle(e).marginTop)), 0);
   const all = height - 2 * parseFloat(getComputedStyle($("stage")).paddingTop) - rest, calm = Math.min(all, height * .6);
+  const joined = JOINED.test(box.textContent);                         // these scripts reach further up and down
   const set = (size, whole) => {
     box.className = long && size < 38 ? "prose" : "";
-    box.style.cssText = `font-size:${size}px;letter-spacing:${size > 60 ? "-.012em" : "0"};overflow-wrap:${whole ? "normal" : "anywhere"}`;
+    box.style.cssText = `font-size:${size}px;letter-spacing:${size > 60 && !joined ? "-.012em" : "0"};${joined ? "line-height:1.6;" : ""}overflow-wrap:${whole ? "normal" : "anywhere"}`;
   };
-  box.removeAttribute("tabindex");
+  readable(false);
   for (const [room, least, whole] of [[calm, 28, true], [calm, 28, false], [all, 20, true], [all, 20, false]]) {
     const fits = size => { set(size, whole); return box.offsetHeight <= room && box.scrollWidth <= box.clientWidth + 1; };
     if (!fits(least)) continue;
@@ -175,15 +180,21 @@ function fit() {
   }
   set(20, false);
   box.classList.add("long");
-  box.tabIndex = 0;
+  readable(true);
+}
+// For screen readers. A long message can be scrolled, so it is read where it stands. The letters of a short one are apart, so #plain has it whole
+function readable(long) {
+  if (long) { box.tabIndex = 0; box.removeAttribute("aria-hidden"); } else { box.removeAttribute("tabindex"); box.setAttribute("aria-hidden", "true"); }
+  $("plain").hidden = long;
 }
 
 // s: {state, text, parts, bits, volts, retry}. bits: small facts under the message. retry: what the button under it does
 function show(s) {
-  const last = now;
+  const last = now, focus = document.activeElement;
   now = s;
   const [title, usual] = STATE[s.state], words = s.text || usual, parts = s.parts || [], bits = s.bits || [];
   $("line").replaceChildren(...(words ? [words + (bits.length ? "\n" : "")] : []), ...bits.map(b => Object.assign(document.createElement("span"), {textContent: b})));
+  document.title = (job ? (job === "send" ? "Send" : "Listen") + " \u00b7 " : "") + "Laser Link";
   $("job").textContent = !job || ["home", "unable"].includes(s.state) ? "" : job === "send" ? "This computer sends" : "This computer listens";
   $("back").hidden = !job;
   $("blink").hidden = !pico || pico.version < 3 || !["ready", "sent", "waiting", "arrived", "partly"].includes(s.state);
@@ -197,37 +208,63 @@ function show(s) {
   $("laser").className = s.state === "lit" ? "on" : "";
   const next = s.state + (s.n || "") + (s.volts >= AIMED);
   if (s.state === "aiming") quiet(s.volts.toFixed(2) + " V", "quiet volts" + (s.volts >= AIMED ? " aimed" : ""));
-  else if (parts.length) { if (decoded(parts)) fit(); }
+  else if (parts.length) { if (s.n && s.n !== drawn) { shown = []; drawn = s.n; } if (decoded(parts)) fit(); }
   else if (next !== key || last.state !== s.state) quiet(title, s.state === "home" ? "home" : "quiet", ["connecting", "sending"].includes(s.state));
   if (next !== key) $("spoken").textContent = s.state === "arrived" ? "Message arrived: " + parts.join("") : [...new Set([title, words])].filter(Boolean).join(". ");
+  const plain = parts.length ? parts.map(p => p === null ? " (missing) " : p).join("") : title;
+  if ($("plain").textContent !== plain) $("plain").textContent = plain;
   key = next;
   ready();
+  if (focus && focus !== document.body && !focus.getClientRects().length) {           // what had the focus is gone: on to the next useful thing
+    const next = ["typed", "again", "sender", "back"].map($).find(e => e.getClientRects().length);
+    if (next) next.focus();
+  }
 }
 function ready() {
-  const box = $("typed"), over = box.value.length - MOST;
+  const box = $("typed"), over = box.value.length > MOST ? count(box.value) - MOST : 0;
   $("send").disabled = !["ready", "sent", "lit"].includes(now.state) || !box.value.trim() || over > 0;
   $("over").textContent = over > 0 && !document.forms[0].hidden ? num(over) + (over === 1 ? " letter" : " letters") + " too long" : "";
   box.style.height = "auto";
   if (box.value) box.style.height = box.scrollHeight + "px";
 }
+const count = text => { let n = 0; for (const _ of letters.segment(text)) n++; return n; };
 const num = n => n.toLocaleString("en-US");
 
 // ---- the Pico
+let used = null, several = false;       // the port this page used last, and whether this computer has had more Picos
+function plugged(port) {                // a Pico was plugged in, maybe another page's
+  if (!job || pico || !["unplugged", "problem"].includes(now.state)) return;
+  if (port !== used && several) {
+    show({...now, text: "This computer has more than one Pico. Choose the one for this page."});
+    return;
+  }
+  start(port);
+}
 async function start(port) {
   const mine = ++turn;
   await let_go();
   try {
-    if (!port) {
-      const known = await Pico.allowed();
-      if (known.length === 1) port = known[0];
-      else { show({state: "choosing"}); port = await Pico.choose(); }
+    const known = port ? [] : await Pico.allowed(), only = known.length === 1;
+    if (only) port = known[0];
+    for (let asked = !only; ; asked = true) {
+      if (!port) { show({state: "choosing"}); port = await Pico.choose(); }
+      if (mine !== turn) return;
+      show({state: "connecting"});
+      pico = new Pico(port);
+      const slow = setTimeout(() => { if (mine === turn && now.state === "connecting") show({state: "connecting", text: "Still waiting for the Pico to answer. This can take 15 seconds."}); }, 4000);
+      try { await pico.open(); break; } catch (e) {
+        if (asked || !(e instanceof PicoBusy) || mine !== turn) throw e;     // another page has the only Pico we know, so this page needs another one
+        pico = port = null;
+      } finally { clearTimeout(slow); }
     }
     if (mine !== turn) return;
-    show({state: "connecting"});
-    pico = new Pico(port);
-    await pico.open();
+    used = port;
+    several ||= (await Pico.allowed()).length > 1;
     if (mine !== turn) return;
-    if (job === "send") { show({state: "ready"}); $("typed").focus(); } else await listen(mine);
+    if (job === "send") {
+      show(unsent === null ? {state: "ready"} : {state: "ready", text: "The last message was cut off.", retry: "Send it again"});
+      $("typed").focus();
+    } else await listen(mine);
   } catch (e) {
     if (mine !== turn) return;
     if (e.name === "NotFoundError") show({state: "problem", text: "No Pico was chosen. If the list was empty, use a USB cable that carries data.", retry: "Choose the Pico"});
@@ -249,7 +286,9 @@ function trouble(e) {
   if (!(e instanceof PicoProblem)) console.warn(e);
   turn++;
   let_go();
-  if (now.state === "sending" && !$("typed").value) $("typed").value = now.parts[0];      // it still needs sending
+  if (now.state === "sending") {                                       // it still needs sending
+    if ($("typed").value) unsent = now.parts[0]; else $("typed").value = now.parts[0];
+  }
   const parts = job === "listen" && kept ? kept.parts : [];
   if (e instanceof PicoProblem) show({state: "problem", parts, text: e.message, retry: "Choose the Pico"});
   else show({state: "unplugged", parts, text: (parts.length ? "Unplugged. " : "") + STATE.unplugged[1], retry: "Choose the Pico"});
@@ -258,14 +297,17 @@ function choose(what) { job = what; start(); }
 
 // ---- sending
 let number = crypto.getRandomValues(new Uint16Array(1))[0];            // random, so that a restart is not taken for a repeat
+let unsent = null;                      // a message that was cut off while the next one was being typed
 async function send(text, again) {                                       // again: same number, so a listener that has some of it only fills the gaps
   const mine = turn, p = pico, message = new TextEncoder().encode(text);
   try {
     if (lit) await dark();
     if (mine !== turn) return;
+    if (!again) number = (number + 1) % 65536;
+    unsent = null;
     show({state: "sending", parts: [text], n: number, text: "Sending"});
     await sleep(0);
-    if (!again) number = (number + 1) % 65536;
+    if (mine !== turn) return;
     const plan = ow.bursts(message, number, SETTING);
     for (const b of plan) await p.transmit(b.pulses);
     await sleep(plan[plan.length - 1].us / 1000);                       // the last one is still in the air
@@ -307,12 +349,12 @@ function background() {
   };
   ow.code("fast");                                                     // slow to set up, so do it before it is needed
 }
-let ear = null;
+let ear = null, last = null, n = 0;     // last: the message that is coming in. n: messages so far
 async function listen(mine) {
-  if (ear) ear.terminate();
-  const code = URL.createObjectURL(new Blob([edgecodeModule, "\n", onewayModule, "\n(", background, ")()"], {type: "text/javascript"}));
-  ear = new Worker(code);
-  let volts = 0, bright = 0, last = null, heard = -1e9, n = 0, bad = 0;       // bad: bursts in a row that could not be read
+  // one listener for as long as the page listens, so that a Pico that was unplugged for a moment costs nothing that had arrived
+  ear ||= new Worker(URL.createObjectURL(new Blob([edgecodeModule, "\n", onewayModule, "\n(", background, ")()"], {type: "text/javascript"})));
+  ear.postMessage(["lost"]);
+  let volts = 0, bright = 0, heard = -1e9, bad = 0;       // bad: bursts in a row that could not be read
   const waiting = () => show({state: "waiting", parts: kept ? kept.parts : [], bits: ["Sensor " + volts.toFixed(2) + " V"],
     text: bad >= 3 ? "Light is arriving, but too weak or too shaky to read. Aim again." : kept ? "Waiting for the next message" : ""});
   ear.onerror = e => { if (mine === turn) trouble(new PicoProblem("This page could not start reading: " + e.message)); };
@@ -323,11 +365,12 @@ async function listen(mine) {
     if (m.done === undefined) {
       if (last === null || last.number !== m.number) n++;
       last = m;
+      kept = {state: "partly", n, parts: m.over};
       if (m.have < m.total) show({state: "arriving", n, parts: m.parts, text: Math.floor(100 * m.have / m.total) + "% arrived"});
       return;
     }
     last = null;
-    show(kept = {state: "arrived", n, parts: [m.done || " "], text: "Arrived by light", bits: [m.s.blocks === 1 ? "1 block, checked" : num(m.s.blocks) + " blocks, all checked"]});
+    show(kept = {state: "arrived", n, parts: [m.done || " "], text: "Arrived by light", bits: [m.s.blocks === 1 ? "1 block, checked" : num(m.s.blocks) + " blocks, all checked", new Date().toLocaleTimeString()]});
   };
   waiting();
   stay_awake();
@@ -350,15 +393,17 @@ async function listen(mine) {
 $("sender").onclick = () => choose("send");
 $("listener").onclick = () => choose("listen");
 $("again").onclick = async () => {
-  if (now.state === "sent") { send(now.parts[0], true); return; }
+  if (now.state === "sent" || unsent !== null && now.state === "ready") { send(unsent ?? now.parts[0], true); return; }
   try { await start(await Pico.choose()); } catch (e) { if (e.name !== "NotFoundError") trouble(e); }
 };
-$("back").onclick = async () => { turn++; job = kept = null; await let_go(); if (ear) ear.terminate(); show({state: "home"}); };
+$("back").onclick = async () => { turn++; job = kept = null; await let_go(); if (ear) ear.terminate(); ear = last = unsent = null; show({state: "home"}); };
+let blinking = false;
 $("blink").onclick = async () => {
   const mine = turn;
-  $("blink").disabled = true;
+  if (blinking) return;
+  blinking = true;
   try { await pico.blink(); } catch (e) { if (mine === turn) trouble(e); }
-  $("blink").disabled = false;
+  blinking = false;
 };
 $("laser").onclick = async () => {
   if (!lit) { light(); return; }
@@ -380,7 +425,7 @@ const room = new ResizeObserver(fit);
 for (const e of ["stage", "line", "again"]) room.observe($(e));
 if (location.protocol.startsWith("http") && "serviceWorker" in navigator) navigator.serviceWorker.register("offline.js").catch(() => {});
 if (Pico.able) {
-  navigator.serial.addEventListener("connect", e => { if (job && !pico && ["unplugged", "problem"].includes(now.state)) start(e.target); });
+  navigator.serial.addEventListener("connect", e => { plugged(e.target); });
   navigator.serial.addEventListener("disconnect", e => { if (pico && pico.port === e.target) trouble(new Error("unplugged")); });
   show({state: "home"});
 } else show({state: "unable"});
