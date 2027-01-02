@@ -62,6 +62,14 @@ def test_messages():
             assert c.join(got) == (m, []), (step, size)
 
 
+def test_nearly_empty_block():
+    """A full block, and then one with a single byte. Its 50 shortest gaps were once taken for false flashes, and nothing was read"""
+    m = bytes.fromhex("e8555405951cb239f5c49204cd75b66554847e25bb200b09e99905b88891bbf5ecac042972")
+    for step in c.STEPS:
+        k = c.get(step)
+        assert c.join(k.decode(k.burst(k.split(m)))[0]) == (m, []), step
+
+
 def test_short():
     """One-block messages with exactly two flashes lost must nearly always survive."""
     rng, good, k = random.Random(1), 0, c.get(5)
@@ -99,6 +107,7 @@ def test_grid():
 if __name__ == "__main__":
     test_rs()
     test_messages()
+    test_nearly_empty_block()
     test_short()
     test_grid()
     print("Reed-Solomon, message sizes, short messages and unsteady flashes: ok")
