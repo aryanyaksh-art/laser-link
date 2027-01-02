@@ -122,7 +122,7 @@ The sender uses the `safe` speed unless you choose another. The receiver notices
 
 These numbers are **simulated, not measured**. With the spare parts, the laser works 3 times as long, but a message is there as soon as enough of it has arrived. The distance test below shows which settings your beam can take.
 
-The laptop reads each burst faster than the light brings it, so the page keeps up at every setting. Timed on our laptop with simulated bursts, at the wobble limit of each setting: 10 of 21 ms at `safe`, and 5 to 11 of 16 ms at the others. With 2% of the flashes lost, `faster` and `fastest` fall behind (23 to 24 of 16 ms). Then they catch up afterwards and nothing is lost. The first burst after the training takes about 120 ms, because the laptop then works out how the laser switches.
+The laptop reads each burst faster than the light brings it, so the page keeps up at every setting. Timed on our laptop with simulated bursts, at the wobble limit of each setting: 9 of 21 ms at `safe`, and 5 to 8 of 16 ms at the others. With 2% of the flashes lost, `faster` and `fastest` fall a little behind (17 to 18 of 16 ms). Then they catch up afterwards and nothing is lost. The first burst after the training takes about 120 ms, because the laptop then works out how the laser switches.
 
 ```powershell
 python send_page.py --setting fast

@@ -558,11 +558,11 @@ class EdgeCodec:
         whole, away, self.spread = _snap(on, off, 0.03 if self.fine else 0.1, level)
         # flashes may always look some whole steps long: pick the shift that puts most lengths in range
         lit, dark = whole[:, 1] - whole[:, 0] - self.base, whole[1:, 0] - whole[:-1, 1] - self.base
-        def fits(s):
-            a, d = lit - s, dark + s
-            return ((a >= 0) & (a < self.levels)).sum() + 3 * (a == self.levels - 1 + self.margin).sum() + ((d >= 0) & (d < self.levels)).sum()
         reach = int(2 / self.step_us)
-        whole[:, 1] -= max(sorted(range(-reach, reach + 1), key=abs), key=fits)
+        shifts = np.array(sorted(range(-reach, reach + 1), key=abs))
+        a, d = lit - shifts[:, None], dark + shifts[:, None]
+        fits = ((a >= 0) & (a < self.levels)).sum(1) + 3 * (a == self.levels - 1 + self.margin).sum(1) + ((d >= 0) & (d < self.levels)).sum(1)
+        whole[:, 1] -= shifts[fits.argmax()]                    # the smallest of the best
         places, gone = self._place(whole)
         real = places >= 0
         whole, away, places, gone = whole[real], away[real], places[real], gone[real]
