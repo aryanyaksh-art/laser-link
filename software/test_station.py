@@ -101,6 +101,9 @@ class Both:
             d.stop(s, st)
 
     def send(self, text):
+        end = time.time() + 20
+        while self.out.now["busy"] and time.time() < end:       # a message can arrive while its last spare parts are still being sent
+            time.sleep(0.01)
         n = self.out.now["n"]
         assert send(self.typing, text) == 204
         return self.typing.wait(lambda s: s["n"] > n and s["state"] == "sent")
