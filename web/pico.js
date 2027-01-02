@@ -151,7 +151,7 @@ class Pico {
   // pulses: [on, period] in ticks, also halves and quarters. Returns when the burst is on its way
   transmit(pulses) {
     const halvings = [0, 1, 2].find(h => pulses.every(p => p.every(x => Number.isInteger(x * 2 ** h))));
-    if (halvings && this.version < 4) throw new PicoProblem("The files on this Pico are too old for this speed setting. Open this page without ?setting= in its address, or put the newest ones on it with: python put_program.py");
+    if (halvings && this.version < 4) throw new PicoProblem("The files on this Pico are too old for this speed setting. Choose the speed Safe, Quick or Fast, or put the newest files on it with: python put_program.py");
     pulses = pulses.map(p => p.map(x => x * 2 ** halvings));          // the Pico's own ticks, halved that often
     const words = new Uint8Array(4 * pulses.length), view = new DataView(words.buffer);
     pulses.forEach(([on, period], i) => view.setUint32(4 * i, (period - on - 4) * 65536 + on - 3, true));       // as pulse_words() in link.py

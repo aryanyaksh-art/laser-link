@@ -56,12 +56,12 @@ Use the Pico with the laser on it.
 
 ## 5. Faster
 
-Add one of these to the address of the **sending** page, and press Enter. The listening page needs no change.
+Pick another **Speed** next to the laser button on the sending page. The listening page needs no change.
 
-| Address ends with | What to look for |
+| Speed | What to look for |
 |---|---|
-| `index.html?setting=quick`, then `fast`, `faster` and `fastest` | The fastest one that still arrives every time |
-| `index.html?setting=auto` | A photo arrives sooner than at the normal setting if the beam is good, and still arrives if it is not |
+| Quick, then Fast, Faster and Fastest | The fastest one that still arrives every time |
+| Auto | A photo arrives sooner than at Safe if the beam is good, and still arrives if it is not |
 
 ## Write down
 
