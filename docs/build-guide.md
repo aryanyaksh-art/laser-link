@@ -36,7 +36,7 @@ These small parts come from the kit:
 
 You can do steps 1 and 2 before the parts arrive.
 
-1. Install [Thonny](https://thonny.org), and download [MicroPython 1.22.0 for the Pico](https://micropython.org/resources/firmware/RPI_PICO-20231227-v1.22.0.uf2), the version all our tests used. The program needs 1.22 or newer.
+1. Install [Python](https://www.python.org/downloads/), and download [MicroPython 1.22.0 for the Pico](https://micropython.org/resources/firmware/RPI_PICO-20231227-v1.22.0.uf2), the version all our tests used. The program needs 1.22 or newer.
 2. On the laptop, in the project folder:
 
 ```powershell
@@ -49,12 +49,24 @@ cd software
 
 3. Put MicroPython on the Pico. Hold its BOOTSEL button while you plug it in, then let go. It shows up as a drive called `RPI-RP2`. Drag the `.uf2` file onto it. The drive disappears by itself when it is done.
 4. Put our program on the Pico:
-   1. Open Thonny. At the bottom right, choose **MicroPython (Raspberry Pi Pico)**. The Shell should show `>>>`.
-   2. Open `software/pico/laser_link.py`, choose **File > Save copy**, then **Raspberry Pi Pico**, and keep the same name.
-   3. Do the same with `software/pico/main.py`.
-5. Close Thonny, unplug the Pico and plug it back in. The program now starts by itself.
 
-Run every check below from the `software` folder with Thonny closed. **Unplug the Pico before you change any wires.** The one exception is the test wire in step 2.
+```powershell
+python put_program.py
+```
+
+It copies both files to every Pico that is plugged in, checks them and starts them. **You should see** `Ready`. From now on the program starts by itself. Run this again whenever the files in `software/pico/` have changed.
+
+<details>
+<summary>By hand, with Thonny</summary>
+
+1. Install [Thonny](https://thonny.org) and open it. At the bottom right, choose **MicroPython (Raspberry Pi Pico)**. The Shell should show `>>>`.
+2. Open `software/pico/laser_link.py`, choose **File > Save copy**, then **Raspberry Pi Pico**, and keep the same name.
+3. Do the same with `software/pico/main.py`.
+4. Close Thonny, unplug the Pico and plug it back in.
+
+</details>
+
+Run every check below from the `software` folder, with Thonny closed. **Unplug the Pico before you change any wires.** The one exception is the test wire in step 2.
 
 Each check prints `PASS`, or the name of the problem and what to try, most likely first.
 
@@ -208,7 +220,7 @@ Until now one Pico did both jobs. Here the laser gets its own Pico and its own b
 
 You need a second breadboard and Pico H, the spare laser, two PN2222ABU, two 1k and one 5k.
 
-1. Put our program on the second Pico, as in [Set up once](#set-up-once). Copy both files to the first Pico again too: they have changed since the first five steps. Mark the Picos SENDER and RECEIVER with tape.
+1. Put MicroPython on the second Pico, as in [Set up once](#set-up-once). Then plug in both Picos and run `python put_program.py`. The first one needs it too: the files have changed since the first five steps. Mark the Picos SENDER and RECEIVER with tape.
 2. Build the same driver as in step 4, in the same rows:
 
 | From | To |
