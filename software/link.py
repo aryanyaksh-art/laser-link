@@ -81,6 +81,11 @@ class Demo:
         return on[on < off], off[on < off]
 
 
+def pulse_words(pulses):
+    """(on, period) in ticks -> what the Pico feeds its laser: 3 ticks to raise the pin and leave the loop, 7 in all per flash"""
+    return [(p - on - 4) << 16 | on - 3 for on, p in pulses]
+
+
 class Pico:
     def __init__(self, port):
         import serial
@@ -111,8 +116,7 @@ class Pico:
 
     def record(self, pulses):
         us, rate = recording(pulses)
-        # 3 ticks to raise the pin and leave the loop, 7 in all per flash
-        words = "".join("%08x" % ((p - on - 4) << 16 | on - 3) for on, p in pulses)
+        words = "".join("%08x" % w for w in pulse_words(pulses))
         command = ("S%04x%06x" % (round(rate * 10), us) + words + "\n").encode()
         size = (us * (round(rate * 10) * 100) // 32000 + 1) * 4       # bytes the Pico will send back
         for _ in range(3):
@@ -140,6 +144,44 @@ class Pico:
         """Voltage on GP26 (pin 31). Never touch that wire to 5 V."""
         self.s.write(b"V\n")
         return int(self._reply(b"V", 3)) / 1000
+
+    # ---- two Picos (oneway.py): one only sends, the other only listens
+    def check(self):
+        """Does this Pico have the files for two Picos?"""
+        self.s.write(b"N\n")
+        try:
+            self._reply(b"N", 2)
+        except OSError:
+            raise OSError("This Pico has old files. Copy software/pico/laser_link.py and software/pico/main.py to it again") from None
+
+    def transmit(self, pulses):
+        """Send a burst and do not listen. Returns when it is on its way"""
+        words = np.array(pulse_words(pulses), "<u4").tobytes()
+        self.s.write(b"T%04x" % len(pulses) + base64.b64encode(words) + b"\n")
+        self._reply(b"T", 3)
+
+    def listen(self):
+        """Yields what the sensor sees, until the caller stops: ("runs", light and dark times), ("quiet", None) when nothing
+        changed for 2 ms, ("lost", None) when some times are missing, and ("volts", voltage on GP26) 10 times a second"""
+        self.s.write(b"L\n")
+        try:
+            while True:
+                line = self._line()
+                kind, rest = line[:1], line[1:]
+                if kind == b"F":
+                    try:
+                        yield "runs", np.frombuffer(base64.b64decode(rest, validate=True), "<u2")
+                    except ValueError:                  # a piece went missing
+                        yield "lost", None
+                elif kind == b"V":
+                    yield "volts", int(rest) / 1000
+                elif kind in (b"Q", b"O"):
+                    yield ("quiet" if kind == b"Q" else "lost"), None
+                elif not kind:
+                    raise OSError("No answer from the Pico")
+        finally:
+            self.s.write(b"\n")
+            self._reply(b"L", 3)
 
 
 def find_pico():

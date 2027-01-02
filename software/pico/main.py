@@ -1,29 +1,100 @@
 """Runs on the Pico at power-up. The laptop programs drive it over USB.
+The same two files go on every Pico: one that does both jobs, one that only sends, or one that only listens.
+The laser stays off until the laptop asks for light.
 
 Laptop sends:  S<rate in 100 kHz, 4 hex digits><length in us, 6 hex digits><pulse words, 8 hex digits each>
 Pico replies:  R<recording of the receiver pin, in base64>
 Laptop sends:  V        Pico replies: V<voltage on GP26 (pin 31), in millivolts>
+
+For two Picos:
+Laptop sends:  N        Pico replies: N2 (the version of this file. Files from before two Picos do not answer)
+Laptop sends:  T<number of pulse words, 4 hex digits><pulse words, in base64>      Pico replies: T, once it is being sent
+Laptop sends:  L        Pico listens until the next line comes, which it then obeys (an empty one just stops it), and sends:
+    F<light and dark times, 2 bytes each, in base64>        as they come. See _pack in laser_link.py
+    Q        nothing has changed for 2 ms, and every time has been sent
+    O        the laptop was too slow, and some times are lost
+    V<millivolts>        10 times a second
+    L        it has stopped
 """
 import binascii
 import gc
+import select
 import sys
+import time
 from machine import ADC
 try:
-    from laser_link import Link
+    from laser_link import RING, Link, _pack
 except ImportError:
     pass            # already pasted in
 
 link = Link()
 link.reserve()
 meter = ADC(26)
+packed = bytearray(2 * 510)         # a multiple of 3
+typed = select.poll()
+typed.register(sys.stdin, select.POLLIN)
+
+
+def millivolts():
+    return sum(meter.read_u16() for _ in range(200)) * 3300 // (200 * 65535)
+
+
+def listen():
+    """Pass on every light and dark time until the laptop sends a line. -> that line"""
+    link.listen()
+    sent = seen = 0
+    quiet = True
+    changed = told = time.ticks_us()
+    while not typed.poll(0):
+        now = time.ticks_us()
+        n = link.heard()
+        if n != seen:
+            seen, changed, quiet = n, now, False
+        still = time.ticks_diff(now, changed) > 2000
+        if n - sent > RING - 600:       # the rest may be written over while it is being read
+            print("O")
+            sent = n
+        elif n - sent >= 510 or (still and n > sent):
+            some = min(n - sent, 510)
+            _pack(link.ring, sent, some, packed)
+            sys.stdout.write("F")
+            sys.stdout.write(binascii.b2a_base64(memoryview(packed)[:2 * some]).decode())
+            sent += some
+        elif still and not quiet:
+            print("Q")
+            quiet = True
+        elif time.ticks_diff(now, told) > 100000:
+            print("V%d" % millivolts())
+            told = now
+    link.deaf()
+    print("L")
+    return sys.stdin.readline().strip()
+
+
 gc.collect()
 print("READY")
+line = ""
 while True:
-    line = sys.stdin.readline().strip()
+    line = line or sys.stdin.readline().strip()
+    if line == "L":
+        line = listen()
+        continue
     if line == "?":
         print("READY")
     elif line == "V":
-        print("V%d" % (sum(meter.read_u16() for _ in range(200)) * 3300 // (200 * 65535)))
+        print("V%d" % millivolts())
+    elif line == "N":
+        print("N2")
+    elif line[:1] == "T":
+        try:
+            gc.collect()
+            pulses = binascii.a2b_base64(line[5:])
+            if len(pulses) != 4 * int(line[1:5], 16):
+                raise ValueError("part of the burst is missing")
+            link.transmit(pulses)
+            print("T")
+        except (ValueError, MemoryError, OSError) as e:
+            print("E", e)
     elif line[:1] == "S":
         try:
             gc.collect()
@@ -40,3 +111,4 @@ while True:
             print()
         except (ValueError, IndexError, MemoryError, OSError) as e:
             print("E", e)
+    line = ""

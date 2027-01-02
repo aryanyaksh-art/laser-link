@@ -1,0 +1,327 @@
+"""One Pico sends, another one on another laptop listens. Nothing goes back, so the sender never knows what arrived.
+
+python oneway.py aim                 holds the sender's laser on, for aiming. Ctrl+C turns it off
+python oneway.py listen              shows the sensor's voltage and every message that arrives
+python oneway.py send "hello"        sends a message (--setting fast is faster, --rounds 5 repeats it more)
+
+With two Picos on one laptop, say which is which: --port COM5
+
+How the receiver manages without help from the sender:
+- It times every stretch of light and dark, all the time, so it cannot miss the start of a burst. 0.5 ms of dark ends one.
+- The two Picos' clocks differ a little. Every edge was sent on a time grid, so the receiver tries clock ratios and keeps the
+  one that lines the edges up best (clock_ratio).
+- Every block says which message it belongs to, its number, how many there are, and a check of the whole message. So blocks
+  can come in any order and any number of times, and only a whole, checked message counts.
+- The sender repeats every message a few times, because the receiver cannot ask for what it missed.
+- Training blocks are ordinary blocks. Once the receiver has read a burst it knows exactly what was sent, and learns from
+  that how the laser switches. Only the faster settings need it.
+"""
+import argparse
+import binascii
+import os
+import queue
+import sys
+import threading
+import time
+
+import numpy as np
+
+import blocks
+import codec
+import edgecode
+from link import Pico
+
+# step sizes in edgecode.STEPS. Good up to about 200, 60 and 35 ns of wobble
+SETTINGS = {"safe": 5, "quick": 2, "fast": 0}
+ROUNDS = 3                  # times each message is sent
+PER_BURST = 3               # blocks per burst
+REPAIR = blocks.MORE        # repair bytes per block. Nobody can report a bad beam, so it is always the larger amount
+HEAD = 8                    # bytes at the start of every block: message number (2), blocks in it (2), check of the whole message (4)
+TRAINING = 8                # training bursts of one block in front of each message, for the settings that need them
+PAUSE = 5000                # ticks of dark after a burst: 1 ms
+WIDEST = 2e-4               # the clocks may differ by this much. Two Picos are usually within 0.00006
+CYCLE_US = 1 / 125          # the listening Pico's own clock
+LONG = 0x7FFF               # the longest time it reports
+MOST_RUNS = 6000            # more light and dark times than this in one burst is noise
+FORGET = 64                 # messages to remember, so that their repeats are ignored
+
+
+def code(setting):
+    return edgecode.get(SETTINGS[setting], REPAIR)
+
+
+def room(setting):
+    """Bytes of the message in each block"""
+    return code(setting).payload - HEAD
+
+
+# --- sending ---
+def bursts(message, number, setting="safe", rounds=ROUNDS):
+    """-> list of (kind, pulses, us in the air, with the pause). kind: "training" or "message" """
+    k, size, out = code(setting), room(setting), []
+
+    def add(kind, k, some):
+        burst = k.burst(some)
+        pulses = k.pulses(burst)
+        pulses[-1] = (pulses[-1][0], pulses[-1][0] + PAUSE)
+        out.append((kind, pulses, k.air_us(burst) + PAUSE * codec.TICK_US))
+
+    if k.fine or k.step < 4:
+        slow = code("safe")
+        for i in range(TRAINING):
+            add("training", slow, [slow.blocks.make(i, True, bytes(HEAD) + os.urandom(slow.payload - HEAD))])
+    parts = [message[i:i + size] for i in range(0, len(message), size)] or [b""]
+    head = number.to_bytes(2, "big") + len(parts).to_bytes(2, "big") + binascii.crc32(message).to_bytes(4, "big")
+    made = [k.blocks.make(i, i == len(parts) - 1, head + p) for i, p in enumerate(parts)]
+    for _ in range(rounds):
+        for i in range(0, len(made), PER_BURST):
+            add("message", k, made[i:i + PER_BURST])
+    return out
+
+
+class Sender:
+    def __init__(self, beam):
+        self.beam, self.number = beam, int.from_bytes(os.urandom(2), "big")     # random, so that a restart is not taken for a repeat
+
+    def send(self, message, setting="safe", rounds=ROUNDS):
+        """-> what was sent. Whether it arrived, only the other side knows"""
+        self.number = (self.number + 1) % 65536
+        plan, t = bursts(message, self.number, setting, rounds), time.time()
+        for _, pulses, _ in plan:
+            self.beam.transmit(pulses)
+        time.sleep(plan[-1][2] / 1e6)                       # the last one is still in the air
+        air = sum(us for _, _, us in plan)
+        return {"number": self.number, "flashes": sum(len(p) for _, p, _ in plan), "air_us": air,
+                "seconds": time.time() - t, "kbits": len(message) * 8000 / air}
+
+
+# --- receiving ---
+def clock_ratio(on, off, step_us):
+    """-> (by how much the sender's clock looks slow, as a share: 1e-4 is 100 parts per million; how well the edges line up, 0 to 1).
+    Edges land on the sender's grid, so the right ratio is the one where they all sit the same way between two lines."""
+    t0, span = on[0], off[-1] - on[0]
+    most = WIDEST * span / step_us                          # steps gained over the whole burst
+    if most < 0.25:
+        return 0.0, 1.0
+    turns = np.linspace(-most, most, 2 * int(np.ceil(4 * most)) + 1)
+    a, b = (on - t0) / span, (off - t0) / span
+    def size(turns):
+        return sum(np.abs(np.exp(2j * np.pi * (np.outer(np.ones(len(turns)), (t - t0) / step_us) - np.outer(turns, s))).sum(1))
+                   for t, s in ((on, a), (off, b)))
+    best = turns[size(turns).argmax()]
+    near = best + np.linspace(-0.25, 0.25, 21)
+    sizes = size(near)
+    return float(near[sizes.argmax()] * step_us / span), float(sizes.max() / (len(on) + len(off)))
+
+
+def edges(runs):
+    """Light and dark times of one burst, light first -> (times the light came on, times it went off) in us"""
+    runs = np.asarray(runs).astype(int)
+    lit = runs >> 15 == 1
+    us = (2 * (runs & LONG) + np.where(lit, 3, 4)) * CYCLE_US
+    t = np.concatenate(([0], np.cumsum(us)))
+    if us.min() > 2 and (lit[::2]).all() and not lit[1::2].any():
+        return t[:-1][lit], t[1:][lit]
+    # the light flickers near the threshold: look at the recording as a whole, as with one Pico
+    rate = 25
+    at = np.round(t * rate).astype(int)
+    return edgecode.find_edges(np.repeat(lit, np.diff(at)), rate)
+
+
+def hear(pico):
+    """What Pico.listen() yields, read in the background. Working out a message can take longer than its light lasted,
+    and if nobody reads the USB cable meanwhile, the Pico runs out of room."""
+    found, stop = queue.Queue(), threading.Event()
+    def read():
+        try:
+            for item in pico.listen():
+                found.put(item)
+                if stop.is_set():
+                    break
+        except Exception as e:
+            found.put(e)
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    try:
+        while True:
+            try:
+                item = found.get(timeout=0.2)           # with a limit, so that Ctrl+C gets through on Windows
+            except queue.Empty:
+                continue
+            if isinstance(item, Exception):
+                raise item
+            yield item
+    finally:
+        stop.set()
+        reader.join(5)
+
+
+class Listener:
+    """Give it what Pico.listen() yields. It calls
+    on_block(number, total, blocks so far as {block number: data}) for every new block, and
+    on_message(data, stats) once for every message that arrived whole."""
+
+    def __init__(self, on_message, on_block=None):
+        self.on_message, self.on_block = on_message, on_block or (lambda *a: None)
+        self.runs, self.open, self.done = [], {}, []
+        self.fix, self.known, self.taught = edgecode.EdgeFix(), [], False
+        self.like, self.clock = "safe", None                # the setting that worked last, and the clock ratio seen last
+        self.stats = {"bursts": 0, "unread": 0, "blocks": 0, "flashes": 0}
+
+    def take(self, kind, value=None):
+        if kind == "runs":
+            self._runs(value)
+        elif kind == "quiet":
+            self._burst()
+        elif kind == "lost":                                # what came before and what comes next do not belong together
+            self.runs = []
+
+    def _runs(self, new):
+        """Cut the stream at every long dark or long light"""
+        new = np.asarray(new)
+        start = 0
+        for cut in np.flatnonzero((new & LONG) * 2 * CYCLE_US >= 500).tolist():
+            self.runs.append(new[start:cut])
+            self._burst()
+            start = cut + 1
+        self.runs.append(new[start:])
+        if sum(map(len, self.runs)) > MOST_RUNS:
+            self._burst()
+
+    def _burst(self):
+        runs, self.runs = (np.concatenate(self.runs) if self.runs else np.zeros(0, int)), []
+        if len(runs) and not runs[0] >> 15:
+            runs = runs[1:]
+        if len(runs) and not runs[-1] >> 15:
+            runs = runs[:-1]
+        if len(runs) < 20:                                  # too little to hold a block: a hand in the beam, or the lamp
+            return
+        on, off = edges(runs)
+        lit, dark = off - on, on[1:] - off[:-1]
+        if len(on) < 10 or np.mean((lit > 8) & (lit < 33)) < 0.6 or np.mean(dark > 8) < 0.6:    # flicker, not a burst
+            return
+        self.stats["bursts"] += 1
+        self.stats["flashes"] += len(on)
+        if not self._read(on, off):
+            self.stats["unread"] += 1
+
+    def _read(self, on, off):
+        """One burst. -> True if any block could be read"""
+        wide = np.count_nonzero((off - on > 26.5) & (off - on < 32))        # only the safe setting has flashes this long
+        if wide >= 3:
+            return self._try("safe", on, off)
+        others = [s for s in SETTINGS if s != "safe"]
+        others.sort(key=lambda s: s != self.like)
+        if not self.taught and len(self.known) >= 4:
+            self._learn()
+        return any(self._try(s, on, off) for s in others)
+
+    def _try(self, setting, on, off):
+        k = code(setting)
+        a, b = (on, off) if setting == "safe" else self.fix(on, off)
+        clock, together = clock_ratio(a, b, k.step_us)
+        if k.step > 1 and together < 0.25:                  # these edges are on no grid. With 0.2 us steps it is hard to tell
+            return False
+        a, b = a[0] + (a - a[0]) * (1 - clock), a[0] + (b - a[0]) * (1 - clock)
+        got, _ = k.decode(a, b)
+        got = {i: v for i, v in got.items() if len(v[1]) >= HEAD}
+        if not got:
+            return False
+        self.clock = clock
+        if setting != "safe":
+            self.like = setting
+        elif len(self.known) < 40:
+            self._teach(k, got, on, off, clock)
+        for index, (last, data) in sorted(got.items()):
+            self._block(index, last, data)
+        return True
+
+    # ---- learning how the laser switches, from bursts that have been read
+    def _teach(self, k, got, on, off, clock):
+        order = sorted(got)
+        burst = k.burst([k.blocks.make(i, *got[i]) for i in order])
+        sent = [t * (1 + clock) for t in k.times(burst)]
+        run = edgecode.match(on, off, *sent)
+        if run and len(run[0]) > 0.9 * len(burst):
+            self.known.append(run)
+
+    def _learn(self):
+        self.fix = edgecode.EdgeFix().learn(self.known[-12:])
+        self.taught = True
+
+    # ---- putting messages together
+    def _block(self, index, last, data):
+        number, total, check = (int.from_bytes(data[a:b], "big") for a, b in ((0, 2), (2, 4), (4, 8)))
+        if not total or index >= total or last != (index == total - 1):     # training, or not one of ours
+            return
+        self.stats["blocks"] += 1
+        key = number, total, check
+        if key in self.done:
+            return
+        m = self.open.setdefault(key, {"parts": {}, "since": time.time()})
+        if index in m["parts"]:
+            return
+        m["parts"][index] = data[HEAD:]
+        if len(m["parts"]) == total:
+            whole = b"".join(m["parts"][i] for i in range(total))
+            del self.open[key]
+            if binascii.crc32(whole) != check:                              # never seen, but never shown either
+                return
+            self.done = (self.done + [key])[-FORGET:]
+            self.on_block(number, total, m["parts"])
+            self.on_message(whole, {"number": number, "blocks": total, "clock": self.clock, "seconds": time.time() - m["since"]})
+        else:
+            self.on_block(number, total, m["parts"])
+            while len(self.open) > 4:                                       # a message that never got finished
+                del self.open[next(iter(self.open))]
+
+
+def main():
+    ap = argparse.ArgumentParser(description="One Pico sends by laser, another one listens")
+    ap.add_argument("job", choices=("aim", "listen", "send"))
+    ap.add_argument("message", nargs="*")
+    ap.add_argument("--port", help="the Pico's serial port, found automatically if left out")
+    ap.add_argument("--setting", choices=SETTINGS, default="safe")
+    ap.add_argument("--rounds", type=int, default=ROUNDS, help=f"times to send the message (default {ROUNDS})")
+    a = ap.parse_args()
+    port = a.port
+    if not port:
+        from serial.tools import list_ports
+        ports = [p.device for p in list_ports.comports() if p.vid == 0x2E8A]
+        if len(ports) != 1:
+            sys.exit(f"There are {len(ports)} Picos here: {', '.join(ports)}. Say which one: --port {ports[0]}" if ports
+                     else "No Pico found. Plug it in with a data USB cable")
+        port = ports[0]
+    try:
+        pico = Pico(port)
+        pico.check()
+        if a.job == "send":
+            s = Sender(pico).send(" ".join(a.message).encode(), a.setting, max(1, a.rounds))
+            print(f"Sent {a.rounds} times: {s['flashes']} flashes, {s['air_us'] / 1000:.0f} ms of laser time, {s['seconds']:.1f} s in all. "
+                  f"{s['kbits']:.1f} kbit/s with the repeats and training counted")
+        elif a.job == "aim":
+            print("The laser is on. Press Ctrl+C to turn it off")
+            while True:
+                pico.hold()
+        else:
+            show(pico)
+    except KeyboardInterrupt:
+        print("\nStopped")
+    except OSError as e:
+        sys.exit(f"{e}\nClose Thonny and the other Laser Link programs, and check the cable")
+
+
+def show(pico):
+    def arrived(data, s):
+        print(f"\r{data.decode('utf-8', 'replace')}\n   [message {s['number']}, {s['blocks']} blocks, clocks {s['clock'] * 1e6:+.0f} ppm apart]")
+    ear = Listener(arrived)
+    print("Listening. Aimed when the sensor is above 3 V with the laser held on. Ctrl+C stops")
+    for kind, value in hear(pico):
+        if kind == "volts":
+            print(f"\rSensor {value:.2f} V, {ear.stats['bursts']} bursts seen, {ear.stats['unread']} not read ", end="", flush=True)
+        else:
+            ear.take(kind, value)
+
+
+if __name__ == "__main__":
+    main()

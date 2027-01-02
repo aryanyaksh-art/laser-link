@@ -12,6 +12,7 @@ import binascii
 import machine
 import rp2
 import time
+import uctypes
 from machine import Pin
 
 machine.freq(125_000_000)
@@ -23,6 +24,8 @@ OFF_US = 10             # shortest dark time
 TX_FIFO = 0x50200010    # PIO0 state machine 0
 RX_FIFO = 0x50300020    # PIO1 state machine 0
 REC_FIFO = 0x50300024   # PIO1 state machine 1
+RUNS_FIFO = 0x50300028  # PIO1 state machine 2
+RING = 4096             # light and dark times the listener can hold before the laptop has read them
 
 
 @rp2.asm_pio(set_init=rp2.PIO.OUT_LOW, out_shiftdir=rp2.PIO.SHIFT_RIGHT)
@@ -65,6 +68,42 @@ def _rx():
 def _rec():
     # records the pin on every cycle, 32 samples to a word, earliest in the lowest bit
     in_(pins, 1)
+
+
+@rp2.asm_pio(fifo_join=rp2.PIO.JOIN_RX)
+def _runs():
+    # times every stretch of light and of dark, without a break, in loops of 2 cycles
+    # light: pushes n, lasted 2n + 3 cycles. dark: pushes the inverse of n, lasted 2n + 4 cycles
+    wrap_target()
+    mov(x, invert(null))
+    label("dark")
+    jmp(pin, "lit")
+    jmp(x_dec, "dark")
+    label("lit")
+    mov(isr, x)
+    push(noblock)
+    mov(x, invert(null))
+    label("light")
+    jmp(x_dec, "light2")
+    label("light2")
+    jmp(pin, "light")
+    mov(isr, invert(x))
+    push(noblock)
+    wrap()
+
+
+@micropython.viper
+def _pack(ring: ptr32, first: int, n: int, out: ptr16):
+    # two bytes each: the top bit is 1 for light, the rest is the length, at most 0x7FFF (0.52 ms or more)
+    for i in range(n):
+        v = ring[(first + i) & 4095]
+        lit = 0x8000
+        if v < 0:
+            v = -1 - v
+            lit = 0
+        if v > 0x7FFF or v < 0:
+            v = 0x7FFF
+        out[i] = v | lit
 
 
 class Link:
@@ -172,6 +211,7 @@ class Link:
         """Set aside memory once, at start-up. Asking for it on every burst fails after a while."""
         self.words = array.array("I", bytearray(4 * words))
         self.samples = array.array("I", bytearray(samples // 8))
+        self.out, self.turn = (bytearray(4 * 800), bytearray(4 * 800)), 0
 
     def record(self, count, microseconds, rate):
         """Send the first `count` pulses in self.words and record the receiver pin.
@@ -198,6 +238,43 @@ class Link:
         if late:                    # the buffer still holds the burst before
             raise OSError("recording did not finish")
         return memoryview(buf)[:n]
+
+    # ---- two Picos: one only sends, the other only listens
+    def transmit(self, pulses):
+        """Send pulse words (bytes, 4 for each flash). Returns once they are on their way, so the next burst
+        can be loaded while this one is in the air. End each burst with a long dark time to keep them apart."""
+        if len(pulses) > 4 * 800:
+            raise ValueError("burst too long")
+        self.turn ^= 1
+        buf = self.out[self.turn]
+        buf[:len(pulses)] = pulses
+        d = self.tx_dma
+        t0 = time.ticks_ms()
+        while d.active():
+            if time.ticks_diff(time.ticks_ms(), t0) > 1000:
+                raise OSError("the last burst did not finish")
+        d.config(read=buf, write=TX_FIFO, count=len(pulses) // 4, trigger=True,
+                 ctrl=d.pack_ctrl(size=2, inc_read=True, inc_write=False, treq_sel=0))
+
+    def listen(self):
+        """Start timing the light in the background. It goes on by itself, around and around in a ring."""
+        at = uctypes.addressof(self.samples)
+        skip = (-at % (4 * RING)) // 4              # the chip needs the ring to start at a multiple of its size
+        self.ring = memoryview(self.samples)[skip:skip + RING]
+        self.ears = rp2.StateMachine(6, _runs, freq=125_000_000, jmp_pin=self.rx_pin)
+        d = self.rx_dma
+        # treq 14 = PIO1 state machine 2 receive
+        d.config(read=RUNS_FIFO, write=self.ring, count=0x3FFFFFFF, trigger=True,
+                 ctrl=d.pack_ctrl(size=2, inc_read=False, inc_write=True, ring_sel=True, ring_size=14, treq_sel=14))
+        self.ears.active(1)
+
+    def heard(self):
+        """How many light and dark times there have been since listen()"""
+        return 0x3FFFFFFF - self.rx_dma.count
+
+    def deaf(self):
+        self.ears.active(0)
+        self.rx_dma.active(0)
 
     def loopback(self, data):
         """Send a frame and receive it on the same Pico. -> (data, microseconds)"""

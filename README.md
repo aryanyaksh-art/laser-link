@@ -139,6 +139,7 @@ Follow the **[picture build guide](docs/build-guide.md)**: one wire, then an LED
 | [`receive.py`](software/receive.py) | Finds the flashes in a recording |
 | [`link.py`](software/link.py) | Talks to the Pico and runs the link |
 | [`talk.py`](software/talk.py), [`photo.py`](software/photo.py) | Send messages, files and pictures |
+| [`oneway.py`](software/oneway.py) | Two Picos: one only sends, the other only listens. `python oneway.py listen` and `python oneway.py send hello` |
 | [`compare_codes.py`](software/compare_codes.py) | Runs every method on the same beam |
 | [`check_parts.py`](software/check_parts.py) | Tests each build step |
 | [`dashboard.py`](software/dashboard.py) | Live voltage and flash readings from the Pico in the browser, with a button that holds the laser on for aiming. Try `python dashboard.py --demo` |
