@@ -8,6 +8,7 @@ import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
 from functools import lru_cache
+from unittest import mock
 
 import numpy as np
 
@@ -96,7 +97,12 @@ def test_reads_damaged_bursts_the_same(setting, damage):
     return f"{total} bursts read the same: {total - part - none} whole, {part} in part, {none} not at all"
 
 
-def test_same_numbers_along_the_way():
+def test_same_numbers_along_the_way(seed=5):
+    with mock.patch("os.urandom", np.random.default_rng(seed).bytes):
+        same_numbers()
+
+
+def same_numbers():
     for seed, slow in enumerate((None, (2, 2, 0.5), (3, 2, 0.4))):
         air = ow.Air(20 + seed, ppm=70, wobble=0.03, slow=slow)
         air.send([("", k.pulses(k.burst([k.blocks.make(0, True, os.urandom(50))])) , 0) for k in [ow.code("safe")]])
@@ -114,7 +120,8 @@ def test_same_numbers_along_the_way():
     ear._learn()
     slow, longer, line, a, b = page().ask("learn", runs=[[x.tolist() for x in run] for run in ear.known[-12:]], on=on, off=off)
     mine = ear.fix(on, off)
-    assert len(ear.known) >= 7 and np.allclose(slow, ear.fix.slow, rtol=1e-3) and line == (ear.fix.line is not None)
+    assert len(ear.known) >= 7 and (slow is None) == (ear.fix.slow is None)              # None: no slow switching to correct
+    assert (slow is None or np.allclose(slow, ear.fix.slow, rtol=1e-3)) and line == (ear.fix.line is not None)
     assert abs(longer - ear.fix.longer) < 1e-4 and np.abs(np.array([a, b]) - mine).max() < 1e-3      # 1 ns
 
 
