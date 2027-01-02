@@ -232,8 +232,14 @@ async function start(port) {
     else trouble(e);
   }
 }
+let awake = null;
+async function stay_awake() {                                          // a screen that goes dark would stop the listening
+  if (job !== "listen" || !pico || document.hidden || (awake && !awake.released)) return;
+  try { awake = await navigator.wakeLock.request("screen"); } catch {}  // not every browser can, and it works without
+}
 async function let_go() {
   const p = pico;
+  if (awake) { awake.release(); awake = null; }
   pico = null; lit = false;
   if (p) await p.close();
 }
@@ -322,6 +328,7 @@ async function listen(mine) {
     show(kept = {state: "arrived", n, parts: [m.done || " "], text: "Arrived by light", bits: [m.s.blocks === 1 ? "1 block, checked" : num(m.s.blocks) + " blocks, all checked"]});
   };
   waiting();
+  stay_awake();
   await pico.listen((kind, value) => {
     if (kind !== "volts") { ear.postMessage([kind, value]); return; }
     volts = value;
@@ -360,9 +367,10 @@ document.forms[0].onsubmit = e => {
   $("typed").value = "";
   send(text);
 };
-document.addEventListener("visibilitychange", () => { if (document.hidden && lit) $("laser").onclick(); });      // nobody is looking at the switch
+document.addEventListener("visibilitychange", () => { if (document.hidden && lit) $("laser").onclick(); stay_awake(); });      // nobody is looking at the switch
 const room = new ResizeObserver(fit);
 for (const e of ["stage", "line", "again"]) room.observe($(e));
+if (location.protocol.startsWith("http") && "serviceWorker" in navigator) navigator.serviceWorker.register("offline.js").catch(() => {});
 if (Pico.able) {
   navigator.serial.addEventListener("connect", e => { if (job && !pico && ["unplugged", "problem"].includes(now.state)) start(e.target); });
   navigator.serial.addEventListener("disconnect", e => { if (pico && pico.port === e.target) trouble(new Error("unplugged")); });

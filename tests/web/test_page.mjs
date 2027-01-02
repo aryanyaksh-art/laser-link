@@ -9,6 +9,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import {fileURLToPath, pathToFileURL} from "url";
+import http from "http";
 import {picos, webSerial} from "./picos.mjs";
 
 const option = name => process.argv.find(a => a.startsWith(`--${name}`))?.split("=")[1] ?? process.argv.includes(`--${name}`);
@@ -46,7 +47,7 @@ class Tab {
     await t.call("Runtime.enable"); await t.call("Page.enable");
     await t.call("Emulation.setDeviceMetricsOverride", {width: 1100, height: 700, deviceScaleFactor: 2, mobile: false});
     await t.call("Page.addScriptToEvaluateOnNewDocument", {source: before || `(${webSerial})(${JSON.stringify(link.url + wire)}, ${emulated ? 20 : 1})`});
-    await t.call("Page.navigate", {url: pathToFileURL(page).href});
+    await t.call("Page.navigate", {url: page.startsWith("http") ? page : pathToFileURL(page).href});
     await t.until("document.readyState === 'complete' && document.getElementById('message').textContent", x => x);
     return t;
   }
@@ -223,6 +224,32 @@ const tests = {
       const t = await Tab.open("", "", alone);
       assert.match(await t.get("document.body.innerText"), /extract the whole folder/);
       problems.length = 0;
+    },
+    async "opened from a web address once, it works without internet, and takes a newer page when there is one"() {
+      const site = path.join(folder, "site");
+      fs.cpSync(path.dirname(PAGE), site, {recursive: true});
+      const serve = port => new Promise(done => {
+        const s = http.createServer((q, r) => {
+          const file = path.join(site, new URL(q.url, "http://x").pathname.replace(/\/$/, "/index.html"));
+          if (!fs.existsSync(file)) { r.statusCode = 404; r.end(); return; }
+          r.setHeader("Content-Type", file.endsWith(".js") ? "text/javascript" : "text/html"); r.setHeader("Cache-Control", "no-store"); r.end(fs.readFileSync(file));
+        }).listen(port, "127.0.0.1", () => done(s));
+      });
+      let server = await serve(0);
+      const {port} = server.address(), stop = () => new Promise(done => { server.close(done); server.closeAllConnections(); });
+      const t = await Tab.open("listener", "", `http://127.0.0.1:${port}/`);
+      await t.get("navigator.serviceWorker.ready.then(() => 0)");
+      await t.until("!!navigator.serviceWorker.controller", x => x);
+      await stop();
+      await t.call("Page.navigate", {url: `http://127.0.0.1:${port}/?setting=quick`});
+      await t.until("location.search + (window.SETTING ?? SETTING) + now.state", x => x === "?setting=quickquickhome");
+      fs.appendFileSync(path.join(site, "index.html"), "<i id=newer></i>");
+      server = await serve(port);
+      await t.call("Page.navigate", {url: `http://127.0.0.1:${port}/`});
+      await t.until("!!document.getElementById('newer')", x => x);
+      await stop();
+      await t.call("Page.navigate", {url: `http://127.0.0.1:${port}/?again`});
+      await t.until("location.search + !!document.getElementById('newer') + now.state", x => x === "?againtruehome");
     },
     async "every state fits a phone, upright and sideways, and a small window"() {
       const t = await Tab.open("sender"), long = "A rather long message, as people like to send. ".repeat(3);
